@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { fields, reviewSummary, type Extraction } from "../lib/studentPdfImport/schema";
+const cells = Object.fromEntries(fields.map(field => [field, {text: field === "nationalId" ? "001234567890" : "مُحَمَّد", bbox: [0,0,10,10], verified: true}]));
+const extraction = {version:1,profile:"tn-student-register-v1",sourceSha256:"a".repeat(64),pageCount:1,rows:[{id:"p1-r1",page:1,row:1,cells,issues:[]}],issues:[],ignoredFields:["registrationDate"]} as unknown as Extraction;
+assert.equal(reviewSummary(extraction, 1).extractionValid, true);
+assert.equal(reviewSummary(extraction, null).countMatches, false);
+assert.equal(reviewSummary(extraction, 498).countMatches, false);
+assert.equal(reviewSummary(extraction, 1).countMatches, true);
+assert.equal(reviewSummary(extraction, 1).manualReviewRequired, true);
+assert.equal(reviewSummary(extraction, 1).canCommit, false);
+assert.equal(extraction.rows[0].cells.nationalId.text, "001234567890");
+assert.equal(extraction.rows[0].cells.name.text, "مُحَمَّد");
+console.log("PDF manual review staging checks passed");
