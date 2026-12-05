@@ -77,4 +77,4 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
-2026-11-27 — Students search now matches Arabic names with or without diacritics and elongation marks, using a browser-side index. See [the change log](docs/agents/change-log.md#2026-11-27--enable-instant-arabic-student-search) for checks and deployment status.
+2026-12-05 — Made the [Audit Log panel compact](docs/agents/change-log.md#2026-12-05--compact-the-audit-log) and confirmed the missing production payment column also blocks partial-payment collection.

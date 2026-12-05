@@ -68,3 +68,15 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Verification: TypeScript and targeted ESLint passed. Offline assertions covered Arabic marks and letter variants, French accents, empty normalized input and leading zeros.
 - Operations: code-only release through Git. See Git history for push status. Production deployment is unverified.
 - Remaining work: confirm with the school's roster after normal deployment.
+
+## 2026-12-05 — Compact the Audit Log
+
+- Request/reason: the panel showed a large white area below short results.
+- Changes: `src/app/(dashboard)/admin/audit/page.tsx` sizes the panel to its content, wraps the toolbar, provides a localized empty state, and displays pagination only for multiple pages. Stale page links return to the first page with filters preserved.
+- Verification: TypeScript, targeted ESLint and offline render checks passed for empty, single-page, multi-page and stale filtered page states.
+- Operations: local working-tree change; no deployment.
+
+## 2026-12-05 — Diagnose failed partial tuition collection
+
+- Verification: a read-only request to the demo database reproduced Prisma P2022 for `Payment.overtimeFixedAmount` on the same full-record lookup used by `receiveStudentPayment`. The demo row remained partial and had no linked recovery income or payment audit entry.
+- Operations: diagnostic only. No payment was submitted and no migration applied. Review the existing `20261106140000_teacher_overtime_fixed_amount` migration before a production schema repair.

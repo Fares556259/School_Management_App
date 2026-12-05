@@ -58,6 +58,7 @@ Schema findings and repair status (historical failures are not all still open):
 - StudentServiceAssignment: previously missing, restored with the 2026-11-22 billing repair. The student-list compatibility fallback remains in code.
 - ParentAccessRequest: child-link inbox displays a schema-required state until the corresponding schema is restored; the prepared repair is not confirmed applied.
 - StudentChargeCategory and Payment.overtimeHours: restored with the 2026-11-22 billing repair, together with StudentCharge, StudentChargePayment, StudentBillingReceipt and Payment.overtimeRate. See the billing section below.
+- Payment.overtimeFixedAmount: read-only checks on 2026-12-05 confirmed the missing production column blocks the partial tuition collection action before its write. Migration `20261106140000_teacher_overtime_fixed_amount` exists and remains unapplied in the verified database.
 
 The student list must not show a query failure as a genuine zero-student result. Core fallback failures now throw an error instead.
 

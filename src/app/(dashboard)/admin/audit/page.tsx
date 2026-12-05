@@ -4,7 +4,6 @@ import { supabaseAdmin } from "@/utils/supabase/admin";
 
 import { getRole } from "@/lib/role";
 import { redirect } from "next/navigation";
-import { createClient } from "@/utils/supabase/server";
 import { Prisma } from "@prisma/client";
 import TableSearch from "@/components/TableSearch";
 import Pagination from "@/components/Pagination";
@@ -39,7 +38,8 @@ const AuditPage = async (
 
   const safeSearchParams = searchParams || {};
   const { page, search, user: filterUser, action: actionType, from, to } = safeSearchParams;
-  const p = page ? parseInt(page) : 1;
+  const requestedPage = Number(page ?? 1);
+  const p = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
   // URL QUERY PARAMS CONDITION
   const { getSchoolId } = await import("@/lib/school");
@@ -92,6 +92,15 @@ const AuditPage = async (
     }),
     prisma.auditLog.count({ where: query }),
   ]);
+
+  if (p > Math.max(1, Math.ceil(count / ITEM_PER_PAGE))) {
+    const filters = new URLSearchParams();
+    for (const [key, value] of Object.entries(safeSearchParams)) {
+      if (key !== "page" && value) filters.set(key, value);
+    }
+    const queryString = filters.toString();
+    redirect(queryString ? `/admin/audit?${queryString}` : "/admin/audit");
+  }
 
   // Resolve Performer IDs to Human-Readable Names and Roles
   const uniqueIds = Array.from(new Set(logs.map((l) => l.performedBy).filter((id) => id && id !== "unknown")));
@@ -235,19 +244,16 @@ const AuditPage = async (
   }
 
   return (
-    <div className="bg-white p-6 rounded-2xl flex-1 m-4 mt-0 shadow-sm border border-slate-100 relative overflow-hidden min-h-[calc(100vh-100px)]">
-      {/* BACKGROUND DECORATION */}
-      <div className="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-slate-200/50 to-transparent rounded-full blur-3xl -z-10 pointer-events-none" />
-
-      <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-8 border-b border-slate-100 pb-5">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            {(t as any).auditLogPage?.pageTitle || "Master Audit Trail"}
-            <span className="bg-slate-100 text-slate-500 text-xs px-2 py-0.5 rounded-full font-medium ml-2">{count}</span>
+    <section className="ss-panel min-w-0 p-4 sm:p-6 lg:mx-4">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-800">
+            {t.auditLogPage.pageTitle}
+            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-500">{count}</span>
           </h1>
           <p className="text-sm text-slate-500 font-medium mt-1">{t.auditLogPage.pageDesc}</p>
         </div>
-        <div className="flex flex-col md:flex-row items-center gap-3 w-full md:w-auto">
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-3">
           <TableSearch />
           <div className="flex items-center gap-3 self-end md:self-auto">
             <AuditFilter />
@@ -258,13 +264,17 @@ const AuditPage = async (
           </div>
         </div>
       </div>
-      <div className="bg-white rounded-xl border border-slate-100 overflow-hidden shadow-[0_2px_10px_-3px_rgba(6,81,237,0.05)]">
-        <AuditLogTableClient logs={logs} performerMap={performerMap} columns={getColumns(t)} locale={locale} />
-      </div>
-      <div className="mt-6">
-        <Pagination page={p} count={count} />
-      </div>
-    </div>
+      {logs.length ? (
+        <div className="overflow-hidden rounded-xl border border-slate-100">
+          <AuditLogTableClient logs={logs} performerMap={performerMap} columns={getColumns(t)} locale={locale} />
+        </div>
+      ) : (
+        <p className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-500">
+          {locale === "fr" ? "Aucune entrée dans le journal d’audit." : locale === "ar" ? "لا توجد سجلات تدقيق." : "No audit entries found."}
+        </p>
+      )}
+      {count > ITEM_PER_PAGE && <Pagination page={p} count={count} />}
+    </section>
   );
 };
 
