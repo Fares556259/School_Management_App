@@ -152,7 +152,7 @@ export default function ReportCardClient({
       </div>
 
       {/* ── REPORT CARD CONTAINER ── */}
-      <div className="max-w-[840px] mx-auto bg-white p-5 md:p-7 shadow-lg border border-slate-300 rounded-sm print-block print:p-0 print:border-none print:shadow-none print:max-w-none">
+      <div className="max-w-[840px] mx-auto overflow-x-auto bg-white p-5 md:p-7 shadow-lg border border-slate-300 rounded-sm print-block print:overflow-visible print:p-0 print:border-none print:shadow-none print:max-w-none">
         <OfficialTunisianReportCard report={data} />
       </div>
     </div>

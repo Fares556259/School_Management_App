@@ -243,8 +243,6 @@ const computeLeftColumn = (L: DomainLayout[], r: number, totalH: number) => {
   const avgValH = Math.max(1.9 * r, 11);
   const avgBottom = avgValTop + avgValH;
 
-  let boxes: [Span, Span, Span, Span];
-
   if (L.length >= 4) {
     const [, d1, d2, d3] = L;
     const notes = { top: Math.max(d0.bottom - 0.5 * r, avgBottom + MIN_GAP), bottom: d1.bodyTop + r };
@@ -254,23 +252,22 @@ const computeLeftColumn = (L: DomainLayout[], r: number, totalH: number) => {
       bottom: d3.top + BANNER_H + BANNER_GAP + 0.5,
     };
     const parent = { top: Math.max(d3.bodyTop + 0.55 * r, principal.bottom + MIN_GAP), bottom: d3.bottom };
-    boxes = [notes, cert, principal, parent];
-  } else {
-    // Fewer domains (e.g. 1st/2nd year): spread the four boxes below the average block.
-    const start = avgBottom + MIN_GAP;
-    const end = Math.max(totalH, start + 4 * 14 + 3 * MIN_GAP);
-    const weights = [0.24, 0.18, 0.34, 0.24];
-    const usable = end - start - 3 * MIN_GAP;
-    let y = start;
-    boxes = weights.map((w) => {
-      const b = { top: y, bottom: y + usable * w };
-      y = b.bottom + MIN_GAP;
-      return b;
-    }) as [Span, Span, Span, Span];
+    const boxes = [notes, cert, principal, parent];
+    if (boxes.every((box, index) => box.bottom - box.top >= (index === 2 ? 19 : 12))) {
+      return { avgTabsTop, avgTabsH, avgValTop, avgValH, boxes };
+    }
   }
 
-  boxes.forEach((b) => {
-    if (b.bottom < b.top + 12) b.bottom = b.top + 12;
+  // Sparse reports need enough room for every label and signature box.
+  const start = avgBottom + MIN_GAP;
+  const minimumHeights = [14, 12, 20, 14];
+  const minimumHeight = minimumHeights.reduce((sum, height) => sum + height, 0);
+  const extra = Math.max(0, totalH - start - 3 * MIN_GAP - minimumHeight) / minimumHeights.length;
+  let y = start;
+  const boxes = minimumHeights.map((height) => {
+    const box = { top: y, bottom: y + height + extra };
+    y = box.bottom + MIN_GAP;
+    return box;
   });
 
   return { avgTabsTop, avgTabsH, avgValTop, avgValH, boxes };
@@ -575,6 +572,7 @@ export default function OfficialTunisianReportCard({
   const { header, domains } = report;
   const { layouts, r, totalH } = computeLayout(domains || []);
   const left = computeLeftColumn(layouts, r, totalH);
+  const bodyHeight = Math.max(totalH + B, left.boxes[3].bottom);
   const years = parseYears(header.academicYear);
   const certificate = getCertificate(header.generalAverage);
 
@@ -696,7 +694,7 @@ export default function OfficialTunisianReportCard({
       </div>
 
       {/* ── Body: domains (right) + administrative boxes (left) ── */}
-      <div style={{ position: "relative", width: mm(PAGE_W), height: mm(totalH) }}>
+      <div style={{ position: "relative", width: mm(PAGE_W), height: mm(bodyHeight) }}>
         {/* Right column */}
         <div style={{ position: "absolute", top: 0, right: 0, width: mm(RIGHT_W), height: mm(totalH) }}>
           {layouts.map((L, i) => (
@@ -705,7 +703,7 @@ export default function OfficialTunisianReportCard({
         </div>
 
         {/* Left column */}
-        <div style={{ position: "absolute", top: 0, left: 0, width: mm(LEFT_W), height: mm(totalH) }}>
+        <div style={{ position: "absolute", top: 0, left: 0, width: mm(LEFT_W), height: mm(bodyHeight) }}>
           {/* Term average: tabs */}
           <div style={{ position: "absolute", top: mm(left.avgTabsTop), right: 0, width: mm(LEFT_W), height: mm(left.avgTabsH) }}>
             <Cell

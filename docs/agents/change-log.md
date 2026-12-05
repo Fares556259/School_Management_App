@@ -87,3 +87,10 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - The shadcn dashboard registry informed the layout. Implementation uses the existing UI and chart components. The workspace tokens are in `src/app/globals.css`. Overview components live under `src/app/(dashboard)/admin/components/`, and the shell and shared table are under `src/components/`.
 - TypeScript and targeted ESLint passed. Playwright rendered the UI with fictional data, inspected English desktop and Arabic mobile screenshots, checked layout from 320 to 1440 pixels, and exercised the date picker, mobile drawer and transaction links. The date picker switches to one month where the two-month calendar would clip.
 - The redesign is a code-only change on `completed`. Production deployment and end-to-end verification are pending. The implementation uses the existing data and actions.
+
+## 2026-12-05 — Keep report card signatures inside the sheet
+
+- The shared report card template measures both columns when sizing the sheet. Sparse cards space the administrative boxes below the term average when the grade sections leave insufficient room for the usual anchors.
+- Individual and class previews contain horizontal scrolling on narrow screens. Both use the shared template for A4 printing.
+- TypeScript, targeted lint and whitespace checks passed. Playwright used fictional data to check sparse and populated cards for all six primary levels, including horizontal overflow at 390 pixels. Chromium produced one A4 page for the individual card and eight A4 pages for eight class cards. Rendered PDF inspection covered a sparse card and a populated sixth-year card.
+- Code-only fix on `completed`. Production verification is pending.

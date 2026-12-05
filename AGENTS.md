@@ -77,4 +77,4 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
-2026-12-05 — [Redesigned the school overview and shared dashboard shell](docs/agents/change-log.md#2026-12-05--redesign-the-school-overview). The local changes have TypeScript, lint and offline Playwright coverage.
+2026-12-05 — [Kept report card signature boxes inside the sheet](docs/agents/change-log.md#2026-12-05--keep-report-card-signatures-inside-the-sheet). Verified individual and class print layouts with fictional data.

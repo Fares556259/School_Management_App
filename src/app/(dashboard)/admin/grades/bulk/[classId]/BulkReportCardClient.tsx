@@ -163,7 +163,7 @@ export default function BulkReportCardClient({
         {data.map((report, idx) => (
           <div
             key={report.header?.studentName || idx}
-            className="print-card-wrapper bg-white p-5 md:p-7 shadow-lg border border-slate-300 rounded-sm print:p-0 print:border-none print:shadow-none"
+            className="print-card-wrapper overflow-x-auto bg-white p-5 md:p-7 shadow-lg border border-slate-300 rounded-sm print:overflow-visible print:p-0 print:border-none print:shadow-none"
           >
             <OfficialTunisianReportCard report={report} />
           </div>
