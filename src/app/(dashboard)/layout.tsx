@@ -82,14 +82,14 @@ export default async function DashboardLayout({
 
   return (
     <QueryProvider>
-      <div className="ss-app flex h-screen bg-paper text-ink-900 print:block print:h-auto">
+      <div className="ss-app ss-workspace flex h-dvh text-ink-900 print:block print:h-auto">
         {/* LEFT SIDEBAR — hidden on mobile, visible md+ */}
-        <aside className="ss-sidebar sticky top-0 z-30 hidden h-screen w-20 shrink-0 flex-col border-e border-ink-200 bg-white p-3.5 text-ink-800 transition-all duration-300 md:flex lg:w-[260px] lg:p-4 xl:w-[275px] print:hidden">
-          <div className="flex items-center justify-center lg:justify-between mb-6 px-1 shrink-0">
+        <aside className="ss-sidebar sticky top-0 z-30 hidden h-dvh w-[4.5rem] shrink-0 flex-col border-e border-ink-200 bg-white p-2 text-ink-800 md:flex lg:w-60 lg:p-3 print:hidden">
+          <div className="mb-3 flex min-h-12 shrink-0 items-center justify-center border-b border-ink-100 px-1 pb-2 lg:justify-start lg:px-2">
             <Link
               href={role === "superadmin" || role === "superuser" ? "/superadmin" : (role ? `/${role}` : "/")}
               prefetch={true}
-              className="flex items-center gap-2.5 min-w-0"
+              className="flex min-w-0 items-center gap-2.5 rounded-control focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
             >
               <Image
                 src={schoolConfig?.schoolLogo || "/logo.png"}
@@ -98,12 +98,12 @@ export default async function DashboardLayout({
                 height={32}
                 className="h-8 w-8 shrink-0 rounded-control border border-ink-200 bg-white object-contain"
               />
-              <span className="hidden max-w-[170px] truncate text-[15px] font-semibold tracking-tight text-ink-900 lg:block">
+              <span className="hidden truncate text-sm font-bold tracking-tight text-ink-900 lg:block" title={schoolConfig?.schoolName || "SnapSchool"}>
                 {schoolConfig?.schoolName || "SnapSchool"}
               </span>
             </Link>
           </div>
-          <div className="custom-scrollbar -me-1 flex-1 overflow-y-auto pe-1">
+          <div className="custom-scrollbar -me-1 min-h-0 flex-1 overflow-y-auto pe-1">
             <Menu role={role!} adminData={adminProfile} schoolConfig={schoolConfig} />
           </div>
         </aside>
@@ -113,7 +113,7 @@ export default async function DashboardLayout({
           {/* DashboardShellClient owns mobile drawer state + wires hamburger → drawer */}
           <DashboardShellClient role={role!} adminData={adminProfile} schoolConfig={schoolConfig}>
             <PageTransition>
-              <div className="ss-page-content p-3 md:p-6 lg:p-8 print:m-0 print:p-0">
+              <div className="ss-page-content min-w-0 p-3 sm:p-5 xl:p-6 print:m-0 print:p-0">
                 {children}
               </div>
             </PageTransition>

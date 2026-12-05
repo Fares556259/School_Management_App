@@ -46,6 +46,19 @@ Both families are bundled locally under `src/fonts`, including their OFL license
 
 New screens should use these classes or the token-backed UI components before adding page-specific styles.
 
+## School workspace
+
+`ss-workspace` defines semantic surface, divider and muted-text tokens in `src/app/globals.css`. The overview uses these with the shared panel and control classes. Keep summaries compact, reserve the dark surface for the net result, and let each table scroll within its own panel when its columns need more width.
+
+| Chart series | Token | Color |
+| --- | --- | --- |
+| Revenue | `--ss-chart-revenue` | SnapSchool blue |
+| Expenses | `--ss-chart-expense` | Apricot with a dark orange outline |
+| Net result | `--ss-chart-net` | Emerald |
+| Negative net result in the tooltip | `--ss-chart-negative` | Rose |
+
+Use a labeled legend and distinguish series by mark type where possible. The overview switches from stacked to side-by-side financial panels when the content has room, including when the sidebar takes up part of the viewport. Use logical start and end alignment for Arabic. Keep the time axis in chronological order.
+
 ## Interaction rules
 
 - Every interactive element needs a visible focus state.

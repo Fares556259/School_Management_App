@@ -110,6 +110,72 @@
     @apply rounded-panel border border-ink-200 bg-white shadow-panel;
   }
 
+  .ss-workspace {
+    --ss-workspace-surface: theme(colors.ink.50);
+    --ss-workspace-rule: theme(colors.ink.200);
+    --ss-workspace-muted: theme(colors.ink.500);
+    --ss-chart-revenue: theme(colors.brand.500);
+    --ss-chart-expense: theme(colors.apricot);
+    --ss-chart-net: theme(colors.emerald.700);
+    --ss-chart-negative: theme(colors.rose.700);
+    --ss-chart-expense-ink: theme(colors.orange.800);
+    --ss-chart-grid: var(--ss-workspace-rule);
+    --ss-chart-label: var(--ss-workspace-muted);
+    background: var(--ss-workspace-surface);
+  }
+
+  .ss-overview {
+    container-type: inline-size;
+    @apply mx-auto flex w-full max-w-[1440px] min-w-0 flex-col gap-5 sm:gap-6;
+  }
+
+  .ss-finance-grid {
+    @apply grid min-w-0 items-start gap-4;
+  }
+
+  @media (max-width: 1279px) {
+    .ss-date-picker .rdrDateRangePickerWrapper {
+      width: 100%;
+      flex-direction: column-reverse;
+    }
+
+    .ss-date-picker .rdrCalendarWrapper,
+    .ss-date-picker .rdrMonth,
+    .ss-date-picker .rdrDefinedRangesWrapper {
+      width: 100%;
+    }
+
+    .ss-date-picker .rdrDefinedRangesWrapper {
+      border-top: 1px solid theme(colors.ink.200);
+      border-right: 0;
+    }
+
+    .ss-date-picker .rdrStaticRanges {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .ss-date-picker .rdrStaticRangeLabel {
+      padding-inline: 12px;
+    }
+  }
+
+  @container (min-width: 49rem) {
+    .ss-overview .ss-kpi-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @container (min-width: 60rem) {
+    .ss-finance-grid {
+      grid-template-columns: minmax(0, 2.1fr) minmax(16rem, 1fr);
+    }
+
+    .ss-finance-grid .ss-category-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   .ss-dialog {
     @apply rounded-dialog border border-ink-200 bg-white shadow-overlay;
   }

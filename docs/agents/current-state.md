@@ -8,6 +8,10 @@ Run `git status --short`. At this handoff, unrelated local work existed in Hnia 
 
 The active development branch in this session is `completed`. Work has been pushed to origin, but verify the current branch and remote before publishing. The workspace also contains separate mobile and voice-agent projects.
 
+## School overview and dashboard shell
+
+Start at `src/app/(dashboard)/admin/page.tsx` for the December 5 overview redesign and `src/app/(dashboard)/layout.tsx` for the shared shell. The overview uses content-width breakpoints, the shell uses a tablet icon rail and a mobile drawer, and wide tables scroll inside their own panels. Shared workspace and chart tokens are documented in [the brand system](../brand-system.md#school-workspace). The design was checked with fictional data in Playwright. Production verification is pending.
+
 ## Student and parent PDF importing
 
 Implemented: authenticated deterministic PyMuPDF extraction, source-coordinate evidence, exact Unicode preservation, review/export, manual verification, and transactional creation/reuse of students and parents. The in-app AI audit was explicitly removed at the user's request.

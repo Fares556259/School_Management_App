@@ -28,9 +28,9 @@ const AdminPage = async (
   const rawLocale = cookieStore.get("NEXT_LOCALE")?.value || "en";
   const locale = (["en", "fr", "ar"].includes(rawLocale) ? rawLocale : "en") as Locale;
   const copy = {
-    fr: { title: 'Vue d’ensemble' },
-    en: { title: 'Overview' },
-    ar: { title: 'نظرة عامة' },
+    fr: { title: 'Vue d’ensemble', context: 'Finances et effectifs de votre établissement' },
+    en: { title: 'School overview', context: 'Finances and enrolment for your school' },
+    ar: { title: 'نظرة عامة على المدرسة', context: 'الوضع المالي وأعداد المسجّلين في مدرستك' },
   }[locale];
 
   const { 
@@ -166,20 +166,21 @@ const AdminPage = async (
   const recoveryPeriod = new Date(Date.UTC(targetYear, targetMonth - 1, 1)).toISOString();
 
   return (
-    <div className="flex min-h-screen flex-col gap-5 p-4 md:p-6">
+    <main className="ss-overview">
       {/* 1. HEADER SECTION */}
-      <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight text-slate-900">{copy.title}</h1>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-[clamp(1.625rem,4vw,2.125rem)] font-extrabold leading-tight tracking-tight text-ink-950">{copy.title}</h1>
+          <p className="mt-1 text-sm text-ink-500">{copy.context}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
            <DateRangeFilter activeStartDate={isCustomRange ? queryStart : undefined} activeEndDate={isCustomRange ? queryEnd : undefined} />
            <QuickActionBar />
         </div>
-      </div>
+      </header>
 
       {/* 2. UNIFIED COMMAND CENTER (PRIMARY KPIs) */}
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         <FinancialKpiSection 
           currentIncome={currentIncome}
           prevIncome={prevIncome}
@@ -215,7 +216,7 @@ const AdminPage = async (
            pendingYear={pendingYear}
         />
       </Suspense>
-    </div>
+    </main>
   );
 };
 

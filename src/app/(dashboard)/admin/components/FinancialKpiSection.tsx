@@ -11,6 +11,7 @@ interface KpiCardProps {
   value: string;
   suffix?: string;
   isNegative?: boolean;
+  featured?: boolean;
   extra?: React.ReactNode;
 }
 
@@ -21,28 +22,29 @@ const KpiCard: React.FC<KpiCardProps> = ({
   value, 
   suffix,
   isNegative = false,
+  featured = false,
   extra
 }) => {
   return (
     <div
-      className="min-w-0 bg-white px-4 py-3.5 sm:py-4 flex flex-col gap-2"
+      className={`flex min-w-0 flex-col gap-3 rounded-panel border px-3 py-3 sm:px-4 sm:py-4 ${featured ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-200 bg-white shadow-panel'}`}
     >
       <div className="flex items-center gap-2">
         <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${iconBg}`}>
           {icon}
         </div>
-        <span className="text-sm font-medium text-slate-600">
+        <span className={`text-xs font-semibold sm:text-sm ${featured ? 'text-ink-100' : 'text-ink-600'}`}>
           {title}
         </span>
       </div>
       
       <div className="flex flex-col justify-end">
         <div className="flex items-baseline flex-wrap gap-x-1.5">
-          <span className={`break-words [overflow-wrap:anywhere] text-xl sm:text-[22px] font-semibold tabular-nums tracking-tight ${isNegative ? 'text-rose-700' : 'text-slate-900'}`}>
+          <span className={`break-words [overflow-wrap:anywhere] text-2xl font-extrabold leading-tight tabular-nums tracking-tight sm:text-[1.75rem] ${featured ? (isNegative ? 'text-rose-300' : 'text-white') : 'text-ink-950'}`}>
             {value}
           </span>
           {suffix && (
-            <span className="text-xs font-medium text-slate-500">
+            <span className={`text-xs font-medium ${featured ? 'text-ink-200' : 'text-ink-500'}`}>
               {suffix}
             </span>
           )}
@@ -114,7 +116,7 @@ export default function FinancialKpiSection({
   }).format(recoveryRate);
 
   return (
-    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-slate-200 bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="ss-kpi-grid grid grid-cols-2 gap-2.5 sm:gap-3">
       {/* 1. Chiffre d'affaires */}
       <KpiCard 
         icon={<Wallet className="w-4 h-4 text-emerald-600 stroke-[2.2]" />}
@@ -135,13 +137,14 @@ export default function FinancialKpiSection({
 
       {/* 3. Bénéfice net */}
       <KpiCard 
-        icon={<TrendingUp className="w-4 h-4 text-sky-500 stroke-[2.2]" />}
-        iconBg="bg-sky-50 text-sky-500"
+        icon={<TrendingUp className="h-4 w-4 text-ink-100" />}
+        iconBg="bg-white/10"
         title={locale === 'ar' ? 'النتيجة الصافية' : locale === 'fr' ? 'Résultat net' : 'Net result'}
         value={formatMoney(currentBalance)}
         suffix={currency}
         isNegative={currentBalance < 0}
-        extra={currentIncome > 0 ? <span className="mt-1 text-xs text-slate-600">{t.adminWidgets.profitMargin} · {isMarginNegative ? '−' : ''}{formattedMargin}%</span> : undefined}
+        featured
+        extra={currentIncome > 0 ? <span className="mt-1 text-xs text-ink-200">{t.adminWidgets.profitMargin} · {isMarginNegative ? '−' : ''}{formattedMargin}%</span> : undefined}
       />
 
       {/* 5. Taux de recouvrement */}

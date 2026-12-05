@@ -19,8 +19,10 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
+  const [calendarMonths, setCalendarMonths] = useState(1);
   const { t, locale } = useLanguage();
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const dfnsLocale = locale === 'ar' ? ar : locale === 'fr' ? fr : enUS;
 
@@ -45,6 +47,25 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1280px)");
+    const update = () => setCalendarMonths(media.matches ? 2 : 1);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [isOpen]);
 
   const handleApply = () => {
     const params = new URLSearchParams(searchParams.toString());
@@ -80,12 +101,13 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
     <div className="relative flex items-center gap-1" ref={containerRef}>
       <button 
         type="button"
+        ref={triggerRef}
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-2 px-4 py-2.5 bg-[#ffffff] rounded-[4px] border transition-all ${isFiltered ? 'border-[#080808] ring-1 ring-[#080808]' : 'border-[#d8d8d8] hover:bg-[#f9f9f9]'}`}
+        className={`ss-button-secondary min-h-11 text-start ${isFiltered ? 'border-brand-300 bg-brand-50' : ''}`}
       >
-        {isPending ? <Loader2 size={16} className="text-[#080808] animate-spin" /> : <Calendar size={16} className="text-[#080808]" />}
-        <span className="text-[14px] font-medium text-[#080808] tracking-tight">
+        {isPending ? <Loader2 size={16} aria-hidden="true" className="shrink-0 animate-spin" /> : <Calendar size={16} aria-hidden="true" className="shrink-0" />}
+        <span className="text-sm font-medium">
           {isFiltered ? `${format(initialStartDate, 'PP', {locale: dfnsLocale})} – ${format(initialEndDate, 'PP', {locale: dfnsLocale})}` : locale === 'fr' ? 'Toutes les dates' : locale === 'ar' ? 'كل التواريخ' : 'All dates'}
         </span>
       </button>
@@ -96,12 +118,12 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
       ) : null}
 
       {isOpen && (
-        <div className="absolute top-full right-0 mt-2 bg-white rounded-xl shadow-[0_10px_40px_-10px_rgba(0,0,0,0.15)] border border-slate-100 z-50 animate-in fade-in slide-in-from-top-2 overflow-hidden flex flex-col">
-          <div className="overflow-x-auto no-scrollbar">
+        <div className="ss-dialog ss-date-picker fixed inset-x-3 top-20 z-50 mx-auto flex max-h-[calc(100dvh-6rem)] max-w-md flex-col overflow-hidden xl:top-24 xl:w-max xl:max-w-[calc(100vw-2rem)] xl:max-h-[calc(100dvh-7rem)]">
+          <div className="min-h-0 overflow-auto" tabIndex={0}>
             <DateRangePicker
               onChange={(item: any) => setState([item.selection])}
               moveRangeOnFirstSelection={false}
-              months={2}
+              months={calendarMonths}
               ranges={state}
               direction="horizontal"
               locale={dfnsLocale}
@@ -110,16 +132,16 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
               inputRanges={defaultInputRanges}
             />
           </div>
-          <div className="border-t border-slate-100 p-3 bg-slate-50 flex items-center justify-between">
-             <div className="text-sm font-medium text-slate-700 ml-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-ink-100 bg-ink-50 p-3">
+             <div className="text-sm font-medium text-ink-700">
                 {format(state[0].startDate, 'MMM d', {locale: dfnsLocale})} - {format(state[0].endDate, 'MMM d', {locale: dfnsLocale})}
              </div>
              <div className="flex gap-2">
-                <button onClick={() => setIsOpen(false)} className="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition-colors">
-                   Cancel
+                <button type="button" onClick={() => { setIsOpen(false); triggerRef.current?.focus(); }} className="ss-button-secondary">
+                   {locale === "fr" ? "Annuler" : locale === "ar" ? "إلغاء" : "Cancel"}
                 </button>
-                <button onClick={handleApply} className="px-4 py-2 rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors">
-                   Apply
+                <button type="button" onClick={handleApply} className="ss-button-primary">
+                   {locale === "fr" ? "Appliquer" : locale === "ar" ? "تطبيق" : "Apply"}
                 </button>
              </div>
           </div>

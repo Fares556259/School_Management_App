@@ -47,7 +47,7 @@ const DashboardShellClient = ({
       />
 
       {/* Top navbar with hamburger wired in */}
-      <div className="sticky top-0 z-20 border-b border-ink-200/70 bg-paper/90 backdrop-blur-md print:hidden">
+      <div className="sticky top-0 z-20 shrink-0 border-b border-ink-200 bg-white print:hidden">
         <Navbar adminData={adminData} role={role!} onMobileMenuOpen={openDrawer} />
       </div>
 

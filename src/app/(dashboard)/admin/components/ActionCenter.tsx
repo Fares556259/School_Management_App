@@ -389,11 +389,10 @@ export default function ActionCenter({
       </div>
 
       {/* 1. Cartes de synthèse supérieures */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid gap-3 sm:grid-cols-2">
         {/* Rémunérations en attente */}
-        <div className="bg-[#ffffff] rounded-[8px] p-6 border border-[#dddddd] shadow-sm flex flex-col gap-2 relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-[4px] h-full bg-rose-500 rounded-l-[8px]" />
-          <div className="flex items-center justify-between">
+        <div className="ss-panel flex min-w-0 flex-col gap-2 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-rose-600">
               <Wallet size={16} />
               <p className="text-[14px] font-medium capitalize tracking-wide text-[#41454d]">
@@ -404,18 +403,17 @@ export default function ActionCenter({
               {activeEmployees.length} {t.actionCenter.pending}
             </span>
           </div>
-          <h2 className="text-[32px] font-normal text-[#181d26] leading-[1.2]">
+          <p className="text-2xl font-bold leading-tight tabular-nums text-ink-900">
             {`\u202A${calculatedUnpaidEmployeesTotal.toLocaleString()} DT\u202C`}
-          </h2>
+          </p>
           <span className="text-[12px] text-[#5a5a5a]">
             {monthLabel} {t.actionCenter.only?.toLowerCase()}
           </span>
         </div>
 
         {/* Scolarités en souffrance */}
-        <div className="bg-[#ffffff] rounded-[8px] p-6 border border-[#dddddd] shadow-sm flex flex-col gap-2 relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-[4px] h-full bg-emerald-500 rounded-l-[8px]" />
-          <div className="flex items-center justify-between">
+        <div className="ss-panel flex min-w-0 flex-col gap-2 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-emerald-600">
               <HandCoins size={16} />
               <p className="text-[14px] font-medium capitalize tracking-wide text-[#41454d]">
@@ -426,9 +424,9 @@ export default function ActionCenter({
               {activeFees.length} {t.actionCenter.pending}
             </span>
           </div>
-          <h2 className="text-[32px] font-normal text-[#181d26] leading-[1.2]">
+          <p className="text-2xl font-bold leading-tight tabular-nums text-ink-900">
             {`\u202A${calculatedUncollectedFeesTotal.toLocaleString()} DT\u202C`}
-          </h2>
+          </p>
           <span className="text-[12px] text-[#5a5a5a]">
             {monthLabel} {t.actionCenter.only?.toLowerCase()}
           </span>
@@ -436,11 +434,11 @@ export default function ActionCenter({
       </div>
 
       {/* 2. Deux Colonnes d'Action Opérationnelles */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full">
+      <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
         {/* COLONNE GAUCHE : Employés & Salaires */}
-        <div className="bg-[#ffffff] rounded-[8px] shadow-sm border border-[#dddddd] flex flex-col overflow-hidden">
+        <div className="ss-panel flex min-w-0 flex-col overflow-hidden">
           {/* Entête */}
-          <div className="p-5 border-b border-[#dddddd] bg-[#ffffff] flex justify-between items-center">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 p-4">
             <div className="flex flex-col gap-1">
               <h3 className="font-medium text-[#181d26] text-[16px] tracking-tight">
                 {t.actionCenter.unpaidEmployees}
@@ -465,11 +463,11 @@ export default function ActionCenter({
           </div>
 
           {/* Barre de Recherche et Filtres */}
-          <div className="p-3 bg-[#fafafa] border-b border-[#dddddd] flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap gap-2 border-b border-ink-100 bg-ink-50 p-3">
+            <div className="relative min-w-0 flex-[1_1_9rem]">
               <Search
                 size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-500"
               />
               <input
                 type="text"
@@ -478,10 +476,11 @@ export default function ActionCenter({
                 }
                 value={employeeSearch}
                 onChange={(e) => setEmployeeSearch(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-[13px] bg-white border border-[#dddddd] rounded-[6px] outline-none focus:border-[#181d26] transition-colors"
+                aria-label={t.actionCenter.searchPlaceholder || "Search"}
+                className="ss-field ps-8"
               />
             </div>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               <button
                 type="button"
                 onClick={() => setRoleFilter("ALL")}
@@ -519,13 +518,13 @@ export default function ActionCenter({
           </div>
 
           {/* Liste déroulante des employés */}
-          <div className="p-4 space-y-2.5 flex-1 flex flex-col min-h-[300px]">
+          <div className="flex flex-1 flex-col p-3">
             {filteredEmployees.length > 0 ? (
-              <div className="max-h-[460px] overflow-y-auto pr-1 space-y-2 scrollbar-slim">
+              <div className="max-h-[460px] divide-y divide-ink-100 overflow-y-auto pe-1 scrollbar-slim">
                 {filteredEmployees.map((item) => (
                   <div
                     key={item.id}
-                    className="flex justify-between items-center p-3 border border-[#dddddd]/70 rounded-[8px] hover:bg-[#f8fafc] hover:border-[#dddddd] transition-all group"
+                    className="flex flex-wrap items-center justify-between gap-2 px-2 py-3 transition-colors hover:bg-ink-50"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center border border-[#dddddd] text-[#5a5a5a] shrink-0">
@@ -575,7 +574,7 @@ export default function ActionCenter({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0 ml-3">
+                    <div className="ms-auto flex flex-wrap items-center gap-2">
                       <span className="text-[14px] font-bold text-[#181d26] whitespace-nowrap">
                         {`\u202A${item.amount.toLocaleString()} DT\u202C`}
                       </span>
@@ -628,9 +627,9 @@ export default function ActionCenter({
         </div>
 
         {/* COLONNE DROITE : Frais & Scolarités */}
-        <div className="bg-[#ffffff] rounded-[8px] shadow-sm border border-[#dddddd] flex flex-col overflow-hidden">
+        <div className="ss-panel flex min-w-0 flex-col overflow-hidden">
           {/* Entête */}
-          <div className="p-5 border-b border-[#dddddd] bg-[#ffffff] flex justify-between items-center">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ink-100 p-4">
             <div className="flex flex-col gap-1">
               <h3 className="font-medium text-[#181d26] text-[16px] tracking-tight">
                 {t.actionCenter.uncollectedFees}
@@ -655,11 +654,11 @@ export default function ActionCenter({
           </div>
 
           {/* Barre de Recherche et Filtre par Classe */}
-          <div className="p-3 bg-[#fafafa] border-b border-[#dddddd] flex flex-col sm:flex-row gap-2">
-            <div className="relative flex-1">
+          <div className="flex flex-wrap gap-2 border-b border-ink-100 bg-ink-50 p-3">
+            <div className="relative min-w-0 flex-[1_1_9rem]">
               <Search
                 size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-500"
               />
               <input
                 type="text"
@@ -668,7 +667,8 @@ export default function ActionCenter({
                 }
                 value={studentSearch}
                 onChange={(e) => setStudentSearch(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 text-[13px] bg-white border border-[#dddddd] rounded-[6px] outline-none focus:border-[#181d26] transition-colors"
+                aria-label={t.actionCenter.searchPlaceholder || "Search"}
+                className="ss-field ps-8"
               />
             </div>
             {availableClasses.length > 0 && (
@@ -692,9 +692,9 @@ export default function ActionCenter({
           </div>
 
           {/* Liste déroulante des élèves */}
-          <div className="p-4 space-y-2.5 flex-1 flex flex-col min-h-[300px]">
+          <div className="flex flex-1 flex-col p-3">
             {filteredFees.length > 0 ? (
-              <div className="max-h-[460px] overflow-y-auto pr-1 space-y-2 scrollbar-slim">
+              <div className="max-h-[460px] divide-y divide-ink-100 overflow-y-auto pe-1 scrollbar-slim">
                 {filteredFees.map((item) => {
                   const waUrl = getWhatsAppUrl(
                     item.phone,
@@ -711,7 +711,7 @@ export default function ActionCenter({
                   return (
                     <div
                       key={item.id}
-                      className="flex justify-between items-center p-3 border border-[#dddddd]/70 rounded-[8px] hover:bg-[#f8fafc] hover:border-[#dddddd] transition-all group"
+                      className="flex flex-wrap items-center justify-between gap-2 px-2 py-3 transition-colors hover:bg-ink-50"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-full bg-slate-100 flex items-center justify-center border border-[#dddddd] text-[#5a5a5a] shrink-0">
@@ -755,7 +755,7 @@ export default function ActionCenter({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0 ml-3">
+                      <div className="ms-auto flex flex-wrap items-center gap-2">
                         {/* Actions de contact rapide */}
                         {item.phone && (
                           <div className="flex items-center gap-1 mr-1">

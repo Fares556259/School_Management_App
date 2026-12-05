@@ -332,25 +332,19 @@ export default async function DashboardAppendage({
 
   return (
     <>
-      <section className="mt-8">
-        <FiscalDistribution 
-          incomeData={incomeBreakdown}
-          expenseData={expenseBreakdown}
-        />
-      </section>
-
-      <section className="mt-8">
-        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-slate-100 shadow-sm flex flex-col">
+      <div className="ss-finance-grid">
+        <section className="ss-panel min-w-0 p-3 sm:p-5">
           <GrowthAnalyticsChart 
             data={trendData} 
             currentIncome={currentIncome} 
             currentExpense={currentExpense} 
             is12Months={isAllTime}
           />
-        </div>
-      </section>
+        </section>
+        <FiscalDistribution incomeData={incomeBreakdown} expenseData={expenseBreakdown} />
+      </div>
 
-      <section id="pending-finance" className="scroll-mt-24 border-t border-slate-100 pt-8 mt-8">
+      <section id="pending-finance" className="min-w-0 scroll-mt-20">
         <ActionCenter 
           unpaidFees={unpaidFees}
           unpaidEmployees={unpaidEmployees}

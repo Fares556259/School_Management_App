@@ -4,6 +4,7 @@ Paths are relative to the web repository root. Follow actual imports before edit
 
 | Task | Start with | Rules/dependencies |
 |---|---|---|
+| School overview and dashboard navigation | `src/app/(dashboard)/admin/page.tsx`, `src/app/(dashboard)/layout.tsx` | Overview components in `admin/components/`; shared navigation in `src/components/Menu.tsx` and `Navbar.tsx`; workspace tokens in `src/app/globals.css` |
 | Student list, search and class filter | `src/app/(dashboard)/list/students/page.tsx`, `StudentListClient.tsx` | Tenant-scoped server query; optional service-relation fallback; instant client search via `src/lib/studentListSearch.ts` |
 | PDF import UI | `src/app/(dashboard)/list/students/StrictPdfImport.tsx` | `src/app/api/admin/student-pdf-import/route.ts` |
 | PDF source extraction | `src/lib/studentPdfImport/extract.ts`, `api/student_pdf.py` | `services/student-pdf-import/extract.py`, pinned `requirements.txt`; signed internal call |

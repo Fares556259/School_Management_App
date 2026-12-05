@@ -20,10 +20,10 @@ function CategoryBreakdown({ title, items, tone }: { title: string; items: Categ
   const scale = rows.reduce((largest, item) => Math.max(largest, Math.abs(item.value)), 0);
 
   return (
-    <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5">
-      <h3 className="font-semibold text-slate-900">{title}</h3>
+    <section className="ss-panel min-w-0 p-4">
+      <h2 className="text-sm font-bold text-ink-900">{title}</h2>
       {rows.length ? (
-        <ul className="mt-4 space-y-3">
+        <ul className="mt-3 space-y-2.5">
           {rows.map((item, index) => (
             <li key={index === 5 ? 'other' : `category-${item.name}`}>
               <div className="mb-1 flex flex-wrap justify-between gap-x-3 text-sm">
@@ -37,7 +37,7 @@ function CategoryBreakdown({ title, items, tone }: { title: string; items: Categ
           ))}
         </ul>
       ) : <p className="mt-4 text-sm text-slate-500">{locale === 'fr' ? 'Aucune donnée pour cette période' : locale === 'ar' ? 'لا توجد بيانات لهذه الفترة' : 'No data for this period'}</p>}
-      <div className="mt-4 flex justify-between gap-3 border-t border-slate-100 pt-3 text-sm font-semibold text-slate-900">
+      <div className="mt-3 flex justify-between gap-3 border-t border-ink-100 pt-2.5 text-sm font-semibold text-ink-900">
         <span>{t.fiscalDistribution.totalAmount}</span><span className="tabular-nums">{money.format(total)}</span>
       </div>
     </section>
@@ -47,9 +47,9 @@ function CategoryBreakdown({ title, items, tone }: { title: string; items: Categ
 export default function FiscalDistribution({ incomeData, expenseData }: { incomeData: Category[]; expenseData: Category[] }) {
   const { t } = useLanguage();
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <CategoryBreakdown title={t.fiscalDistribution.revenueDistribution} items={incomeData} tone="bg-blue-600" />
-      <CategoryBreakdown title={t.fiscalDistribution.expenseDistribution} items={expenseData} tone="bg-slate-500" />
+    <div className="ss-category-grid grid min-w-0 gap-3 sm:grid-cols-2">
+      <CategoryBreakdown title={t.fiscalDistribution.revenueDistribution} items={incomeData} tone="bg-[var(--ss-chart-revenue)]" />
+      <CategoryBreakdown title={t.fiscalDistribution.expenseDistribution} items={expenseData} tone="bg-[var(--ss-chart-expense)]" />
     </div>
   );
 }

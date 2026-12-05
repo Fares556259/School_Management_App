@@ -77,4 +77,4 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
-2026-12-05 — Made the [Audit Log panel compact](docs/agents/change-log.md#2026-12-05--compact-the-audit-log) and confirmed the missing production payment column also blocks partial-payment collection.
+2026-12-05 — [Redesigned the school overview and shared dashboard shell](docs/agents/change-log.md#2026-12-05--redesign-the-school-overview). The local changes have TypeScript, lint and offline Playwright coverage.

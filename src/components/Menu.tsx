@@ -310,15 +310,16 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
                 onClick={() => setPendingHref(targetHref)}
                 onMouseEnter={() => router.prefetch(targetHref)}
                 key={item.label}
+                aria-label={(t.menu as any)[labelToKey[item.label]] || item.label}
                 aria-current={isActive ? "page" : undefined}
-                className={`group relative flex items-center gap-3 rounded-control px-3 py-2.5 transition-colors duration-150 ${mobile ? "justify-start" : "justify-center lg:justify-start"} ${
+                className={`group relative flex min-h-11 items-center gap-2.5 rounded-control px-2.5 py-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ${mobile ? "justify-start" : "justify-center lg:justify-start"} ${
                   isActive
-                    ? "bg-brand-600 font-semibold text-white"
+                    ? "bg-brand-50 font-semibold text-brand-800 ring-1 ring-inset ring-brand-100"
                     : "font-medium text-ink-600 hover:bg-ink-50 hover:text-ink-900"
                 }`}
               >
                 <div className="transition-transform duration-200 shrink-0">
-                  <item.icon size={19} strokeWidth={1.75} className={isActive ? "text-white" : "text-ink-500 group-hover:text-ink-800"} />
+                  <item.icon size={18} strokeWidth={1.75} className={isActive ? "text-brand-700" : "text-ink-500 group-hover:text-ink-800"} />
                 </div>
                 <span className={`${mobile ? "block" : "hidden lg:block"} text-[14px] tracking-tight`}>
                   {(t.menu as any)[labelToKey[item.label]] || item.label}{item.label === 'Parent Requests' && parentRequestCount > 0 && <span className="ms-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">{parentRequestCount}</span>}
@@ -352,7 +353,8 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
                   });
                 }}
                 aria-expanded={Boolean(isExpanded)}
-                className={`group flex w-full cursor-pointer select-none items-center rounded-control px-3 py-2 transition-colors duration-150 ${mobile ? "justify-between" : "justify-center lg:justify-between"} ${
+                aria-label={(t.menu as any)?.[section.title.toLowerCase()] || section.title}
+                className={`group flex min-h-10 w-full cursor-pointer select-none items-center rounded-control px-2.5 py-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ${mobile ? "min-h-11 justify-between" : "justify-center lg:justify-between"} ${
                   isExpanded
                     ? "bg-ink-100 font-semibold text-ink-900"
                     : "font-medium text-ink-600 hover:bg-ink-50 hover:text-ink-900"
@@ -380,9 +382,7 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
               {/* Sub-items list */}
               <div
                 aria-hidden={!isExpanded}
-                className={`flex flex-col gap-0.5 overflow-hidden transition-all duration-200 ease-out ${
-                  isExpanded ? `max-h-[500px] opacity-100 mt-1 ${mobile ? "ps-3" : "lg:ps-3"}` : 'max-h-0 opacity-0'
-                }`}
+                className={isExpanded ? `mt-1 flex flex-col ${mobile ? "ps-3" : "lg:ps-3"}` : "hidden"}
               >
                 <div className={`flex flex-col gap-1 border-s border-ink-200 py-1 ps-2.5 ${!mobile ? "max-lg:border-0 max-lg:ps-0" : ""}`}>
                   {visibleItems.map((item) => {
@@ -418,8 +418,9 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
                         onClick={() => setPendingHref(targetHref)}
                         onMouseEnter={() => router.prefetch(targetHref)}
                         key={item.label}
+                        aria-label={(t.menu as any)[labelToKey[item.label]] || item.label}
                         aria-current={isActive ? "page" : undefined}
-                        className={`group relative flex items-center gap-2.5 rounded-control px-2.5 py-2 transition-colors duration-150 ${mobile ? "justify-start" : "justify-center lg:justify-start"} ${
+                        className={`group relative flex items-center gap-2 rounded-control px-2 py-1.5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600 ${mobile ? "min-h-11 justify-start" : "min-h-9 justify-center lg:justify-start"} ${
                           isActive
                             ? "bg-brand-50 font-semibold text-brand-700 ring-1 ring-inset ring-brand-100"
                             : "font-normal text-ink-600 hover:bg-ink-50 hover:text-ink-900"
@@ -464,10 +465,10 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
               </div>
               <div className="flex flex-col min-w-0">
                 <span className="truncate text-[12px] font-semibold leading-tight text-ink-800">
-                  Application Mobile
+                  {t.menu.mobileApp}
                 </span>
                 <span className="text-[11px] leading-tight text-ink-500">
-                  Accès Parents & Profs
+                  {locale === "ar" ? "للأولياء والمدرّسين" : locale === "en" ? "For parents and teachers" : "Pour les parents et les enseignants"}
                 </span>
               </div>
             </div>

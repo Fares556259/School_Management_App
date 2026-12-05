@@ -80,3 +80,10 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 
 - Verification: a read-only request to the demo database reproduced Prisma P2022 for `Payment.overtimeFixedAmount` on the same full-record lookup used by `receiveStudentPayment`. The demo row remained partial and had no linked recovery income or payment audit entry.
 - Operations: diagnostic only. No payment was submitted and no migration applied. Review the existing `20261106140000_teacher_overtime_fixed_amount` migration before a production schema repair.
+
+## 2026-12-05 — Redesign the school overview
+
+- The overview uses a compact KPI grid, a chart with adjacent financial breakdowns on wide screens, a shorter operations summary and denser payment tables. The dashboard shell has a tighter desktop sidebar, tablet icon rail and mobile drawer.
+- The shadcn dashboard registry informed the layout. Implementation uses the existing UI and chart components. The workspace tokens are in `src/app/globals.css`. Overview components live under `src/app/(dashboard)/admin/components/`, and the shell and shared table are under `src/components/`.
+- TypeScript and targeted ESLint passed. Playwright rendered the UI with fictional data, inspected English desktop and Arabic mobile screenshots, checked layout from 320 to 1440 pixels, and exercised the date picker, mobile drawer and transaction links. The date picker switches to one month where the two-month calendar would clip.
+- The redesign is a code-only change on `completed`. Production deployment and end-to-end verification are pending. The implementation uses the existing data and actions.

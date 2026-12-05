@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import {
   ComposedChart,
@@ -33,15 +32,8 @@ const GrowthAnalyticsChart = ({
   currentExpense,
   is12Months = true,
 }: GrowthAnalyticsChartProps) => {
-  const [view, setView] = useState<"all" | "income" | "expense" | "profit">("all");
-  const { t } = useLanguage();
-
-  const lastIndex = data.length > 0 ? data.length - 1 : 0;
-  const lastIncome = currentIncome !== undefined ? currentIncome : (data[lastIndex]?.income || 0);
-  const lastExpense = currentExpense !== undefined ? currentExpense : (data[lastIndex]?.expense || 0);
-  const netProfit = lastIncome - lastExpense;
-  const isHealthy = netProfit >= 0;
-  const trend = isHealthy ? t.analyticsChart.healthyGrowth : t.analyticsChart.expensesGrowing;
+  const { t, locale } = useLanguage();
+  const axisNumber = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
 
   const chartData = data.map((d) => ({
     ...d,
@@ -59,14 +51,14 @@ const GrowthAnalyticsChart = ({
       const profit = income - expense;
 
       return (
-        <div className="bg-white/95 p-4 rounded-xl shadow-xl border border-slate-100 backdrop-blur-md min-w-[210px]">
+        <div dir="auto" className="ss-panel min-w-44 p-3 shadow-overlay">
           <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5 pb-1.5 border-b border-slate-100">
             {label}
           </p>
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-6">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-sm bg-[#38bdf8]" />
+                <div className="h-2.5 w-2.5 rounded-sm bg-[var(--ss-chart-revenue)]" />
                 <span className="text-xs font-semibold text-slate-600">{t.analyticsChart.revenue}</span>
               </div>
               <span className="text-xs font-bold text-slate-900">
@@ -75,7 +67,7 @@ const GrowthAnalyticsChart = ({
             </div>
             <div className="flex items-center justify-between gap-6">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-sm bg-[#c084fc]" />
+                <div className="h-2.5 w-2.5 rounded-sm bg-[var(--ss-chart-expense)]" />
                 <span className="text-xs font-semibold text-slate-600">{t.analyticsChart.expenses}</span>
               </div>
               <span className="text-xs font-bold text-slate-900">
@@ -84,7 +76,7 @@ const GrowthAnalyticsChart = ({
             </div>
             <div className="flex items-center justify-between gap-6 pt-1.5 border-t border-slate-100">
               <div className="flex items-center gap-2">
-                <div className="w-2.5 h-2.5 rounded-full bg-[#22c55e]" />
+                <div className="h-2.5 w-2.5 rounded-full bg-[var(--ss-chart-net)]" />
                 <span className="text-xs font-bold text-slate-700">{t.analyticsChart.netProfit}</span>
               </div>
               <span className={`text-xs font-extrabold ${profit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
@@ -100,26 +92,23 @@ const GrowthAnalyticsChart = ({
 
   return (
     <div className="w-full flex flex-col">
-      {/* Top Header matching reference design exactly */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2">
-        {/* Left: Title */}
-        <h2 className="text-lg sm:text-xl font-bold text-slate-800 tracking-tight">
+      <div className="flex flex-col gap-3 border-b border-ink-100 pb-3">
+        <h2 className="text-base font-bold tracking-tight text-ink-900 sm:text-lg">
           {is12Months ? (t.analyticsChart.title12Months || "Revenue VS Dépenses – 12 derniers mois") : (t.analyticsChart.titleGeneral || "Revenue VS Dépenses")}
         </h2>
 
-        {/* Right: Legend matching Image 1 */}
-        <div className="flex items-center gap-5 text-xs sm:text-sm font-semibold text-slate-600">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-semibold text-ink-600">
           <div className="flex items-center gap-2">
-            <span className="w-5 h-2 rounded-full bg-[#38bdf8]" />
+            <span className="h-2 w-3 rounded-sm bg-[var(--ss-chart-revenue)]" />
             <span>{t.analyticsChart.revenue}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-5 h-2 rounded-full bg-[#c084fc]" />
+            <span className="h-2 w-3 rounded-sm bg-[var(--ss-chart-expense)]" />
             <span>{t.analyticsChart.expenses}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-5 h-0.5 bg-[#22c55e] relative flex items-center justify-center">
-              <span className="w-2 h-2 rounded-full bg-[#22c55e] ring-2 ring-white" />
+            <span className="relative flex h-0.5 w-4 items-center justify-center bg-[var(--ss-chart-net)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--ss-chart-net)]" />
             </span>
             <span>{t.analyticsChart.netProfit}</span>
           </div>
@@ -127,26 +116,27 @@ const GrowthAnalyticsChart = ({
       </div>
 
       {/* Main Chart Container */}
-      <div className="w-full h-[360px] sm:h-[400px] mt-4">
+      <div dir="ltr" className="mt-3 h-[230px] min-w-0 sm:h-[290px]">
         {chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart
               data={chartData}
-              margin={{ top: 15, right: 15, left: -15, bottom: 5 }}
+              margin={{ top: 10, right: 8, left: 0, bottom: 4 }}
               barGap={4}
               barCategoryGap="22%"
             >
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
-                stroke="#E2E8F0"
+                stroke="var(--ss-chart-grid)"
                 strokeOpacity={0.7}
               />
               <XAxis
                 dataKey="month"
-                axisLine={{ stroke: "#E2E8F0", strokeWidth: 1 }}
+                axisLine={{ stroke: "var(--ss-chart-grid)", strokeWidth: 1 }}
                 tickLine={false}
-                tick={{ fill: "#64748B", fontSize: 11, fontWeight: 500 }}
+                tick={{ fill: "var(--ss-chart-label)", fontSize: 11, fontWeight: 500 }}
+                minTickGap={24}
                 dy={8}
               />
               <YAxis
@@ -154,38 +144,33 @@ const GrowthAnalyticsChart = ({
                 allowDataOverflow={false}
                 axisLine={false}
                 tickLine={false}
-                tick={{ fill: "#64748B", fontSize: 11, fontWeight: 500 }}
-                tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`}
-                dx={-4}
+                tick={{ fill: "var(--ss-chart-label)", fontSize: 11, fontWeight: 500 }}
+                tickFormatter={(value) => axisNumber.format(value)}
+                width={48}
+                dx={-2}
               />
-              <ReferenceLine y={0} stroke="#94A3B8" strokeWidth={1.5} />
+              <ReferenceLine y={0} stroke="var(--ss-chart-label)" strokeWidth={1} />
 
               <Tooltip
                 content={<CustomTooltip />}
-                cursor={{ fill: "rgba(241, 245, 249, 0.45)" }}
+                cursor={{ fill: "var(--ss-workspace-surface)" }}
               />
 
-              {/* Dépenses: Soft purple grouped bar on the left */}
               <Bar
                 dataKey="historicalExpense"
                 name={t.analyticsChart.expenses}
-                fill="#c084fc"
-                fillOpacity={0.65}
-                stroke="#a855f7"
-                strokeWidth={1.5}
+                fill="var(--ss-chart-expense)"
+                stroke="var(--ss-chart-expense-ink)"
+                strokeWidth={1}
                 radius={[4, 4, 0, 0]}
                 maxBarSize={30}
                 isAnimationActive={false}
               />
 
-              {/* Revenus: Sky blue grouped bar on the right */}
               <Bar
                 dataKey="historicalIncome"
                 name={t.analyticsChart.revenue}
-                fill="#38bdf8"
-                fillOpacity={0.65}
-                stroke="#0284c7"
-                strokeWidth={1.5}
+                fill="var(--ss-chart-revenue)"
                 radius={[4, 4, 0, 0]}
                 maxBarSize={30}
                 isAnimationActive={false}
@@ -196,7 +181,7 @@ const GrowthAnalyticsChart = ({
                 type="linear"
                 dataKey="historicalProfit"
                 name={t.analyticsChart.netProfit}
-                stroke="#22c55e"
+                stroke="var(--ss-chart-net)"
                 strokeWidth={2}
                 dot={(props: any) => {
                   const { cx, cy, payload, key } = props;
@@ -207,21 +192,21 @@ const GrowthAnalyticsChart = ({
                       key={key}
                       cx={cx}
                       cy={cy}
-                      r={4}
-                      fill={isNeg ? "#f43f5e" : "#22c55e"}
-                      stroke="#ffffff"
+                      r={3}
+                      fill={isNeg ? "var(--ss-chart-negative)" : "var(--ss-chart-net)"}
+                      stroke="white"
                       strokeWidth={1.5}
                     />
                   );
                 }}
-                activeDot={{ r: 6, fill: "#22c55e", stroke: "#ffffff", strokeWidth: 2 }}
+                activeDot={{ r: 5, fill: "var(--ss-chart-net)", stroke: "white", strokeWidth: 2 }}
                 isAnimationActive={false}
               />
             </ComposedChart>
           </ResponsiveContainer>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-slate-400 font-medium text-sm">
-            Aucune donnée disponible
+            {locale === "fr" ? "Aucune donnée disponible" : locale === "ar" ? "لا توجد بيانات" : "No data available"}
           </div>
         )}
       </div>
