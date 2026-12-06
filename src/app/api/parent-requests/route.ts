@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import {syncStudentCharges} from '@/lib/studentCharges';
-import { getSchoolId } from "@/lib/school";
 import { getParentAccessAdmin } from "@/lib/parentAccessAdmin";
 import { createAuditLog } from "@/lib/audit";
 
@@ -33,7 +32,7 @@ export async function GET() {
     });
 
     const classes = await prisma.class.findMany({
-      where: { id: { in: Array.from(allClassIds) } },
+      where: { id: { in: Array.from(allClassIds) }, schoolId },
       select: { id: true, name: true },
     });
     const classMap = new Map(classes.map((c) => [c.id, c.name]));
@@ -88,6 +87,20 @@ export async function POST(request: Request) {
     }
 
     if (action === "APPROVE") {
+      const children = Array.isArray(regRequest.childrenData) ? (regRequest.childrenData as any[]) : [];
+      const classIds = children.map((child) => Number(child.classId ?? regRequest.classId));
+      if (classIds.some((id) => !Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647)) {
+        return NextResponse.json({ error: "Classe non valide." }, { status: 400 });
+      }
+      const classes = await prisma.class.findMany({
+        where: { id: { in: classIds }, schoolId, level: { schoolId } },
+        select: { id: true, levelId: true },
+      });
+      const classesById = new Map(classes.map((item) => [item.id, item]));
+      if (classIds.some((id) => !classesById.has(id))) {
+        return NextResponse.json({ error: "Classe non trouvée." }, { status: 404 });
+      }
+
       const phoneClean = regRequest.parentPhone.replace(/\s+/g, "");
 
       // 1. Find or create Parent in Prisma
@@ -126,22 +139,14 @@ export async function POST(request: Request) {
       }
 
       // 2. Create Students for each child in childrenData
-      const children = Array.isArray(regRequest.childrenData) ? (regRequest.childrenData as any[]) : [];
       const createdStudentNames: string[] = [];
 
-      for (const child of children) {
+      for (const [index, child] of children.entries()) {
         const childName = (child.name || "").trim();
         const childSurname = (child.surname || parentLastName).trim();
         const childSex = child.sex === "FEMALE" ? "FEMALE" : "MALE";
         const childBirthday = child.birthday ? new Date(child.birthday) : new Date("2016-01-01");
-        const childClassId = parseInt(child.classId || String(regRequest.classId), 10);
-
-        // Fetch levelId for class
-        const targetClass = await prisma.class.findUnique({
-          where: { id: childClassId },
-          select: { levelId: true },
-        });
-        const levelId = targetClass?.levelId || 1;
+        const targetClass = classesById.get(classIds[index])!;
 
         const studentId = crypto.randomUUID();
         const username = `${childName.toLowerCase()}.${childSurname.toLowerCase()}.${Math.floor(Math.random() * 1000)}`;
@@ -158,8 +163,8 @@ export async function POST(request: Request) {
             birthday: childBirthday,
             sex: childSex,
             parentId: parent.id,
-            classId: childClassId,
-            levelId,
+            classId: targetClass.id,
+            levelId: targetClass.levelId,
           },
         });
 

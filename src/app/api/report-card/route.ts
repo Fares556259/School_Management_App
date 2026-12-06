@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { getSchoolId } from "@/lib/school";
+import { getStudentAdminSchool } from "@/lib/studentProfile";
 import { NextRequest, NextResponse } from "next/server";
 import { LEVEL_CONFIGS } from "@/lib/report-cards/level-config";
 
@@ -13,10 +13,23 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing studentId/classId or term" }, { status: 400 });
   }
 
-  const term = parseInt(termStr);
+  const term = Number(termStr);
+  const requestedClassId = Number(classId);
+  if (!/^[1-3]$/.test(termStr) || (!studentId && (
+    !classId || !/^\d+$/.test(classId) || !Number.isSafeInteger(requestedClassId) ||
+    requestedClassId < 1 || requestedClassId > 2_147_483_647
+  ))) {
+    return NextResponse.json({ error: "Invalid class or term" }, { status: 400 });
+  }
+
+  let schoolId: string;
+  try {
+    schoolId = await getStudentAdminSchool();
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   try {
-    const schoolId = await getSchoolId();
     // Fetch ALL subjects for this school, grouped by domain + institution info
     const [allSubjects, institution, school] = await Promise.all([
       prisma.subject.findMany({
@@ -33,24 +46,23 @@ export async function GET(req: NextRequest) {
 
     // 1. Fetch Students
     let studentsToProcess: any[] = [];
-    let targetClassId: number = 0;
+    let targetClassId: number | null = null;
 
     if (studentId) {
       const student = await prisma.student.findFirst({
-        where: { id: studentId },
+        where: { id: studentId, schoolId, OR: [{ classId: null }, { class: { schoolId } }] },
         include: { class: { include: { level: true } } },
       });
       if (!student) return NextResponse.json({ error: "Student not found" }, { status: 404 });
       studentsToProcess = [student];
-      targetClassId = student.classId!;
+      targetClassId = student.classId;
     } else if (classId) {
-      const classIdNum = parseInt(classId);
       const students = await prisma.student.findMany({
-        where: { classId: classIdNum },
+        where: { classId: requestedClassId, schoolId, class: { schoolId } },
         include: { class: { include: { level: true } } },
       });
       studentsToProcess = students;
-      targetClassId = classIdNum;
+      targetClassId = requestedClassId;
     }
 
     if (studentsToProcess.length === 0) {
@@ -113,10 +125,15 @@ export async function GET(req: NextRequest) {
 
     // 2. Fetch All Students in the same Class for Ranking and Stats
     const classStudents = await prisma.student.findMany({
-      where: { classId: targetClassId },
+      where: {
+        schoolId,
+        ...(targetClassId === null
+          ? { id: studentId!, classId: null }
+          : { classId: targetClassId, class: { schoolId } }),
+      },
       include: {
         grades: {
-          where: { term },
+          where: { term, schoolId },
         },
       },
     });

@@ -18,8 +18,11 @@ import { createMockPortalServer } from "./mockPortalServer";
 import { runTelegramAgent } from "../src/lib/telegram/agent";
 import { getLinkedAccount } from "../src/lib/telegram/linking";
 import { handleConfirmationCallback } from "../src/lib/telegram/confirmation";
-import { sendTelegramMessage } from "../src/lib/telegram/telegram";
+import { isTelegramEnabled, sendTelegramMessage } from "../src/lib/telegram/telegram";
 
+if (!isTelegramEnabled()) {
+  throw new Error("Telegram integration is disabled.");
+}
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!BOT_TOKEN) {
   throw new Error("TELEGRAM_BOT_TOKEN must be set in environment variables");

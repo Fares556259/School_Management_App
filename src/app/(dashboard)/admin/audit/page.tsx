@@ -141,19 +141,19 @@ const AuditPage = async (
       // 1. Check Prisma tables for matching profiles
       const [dbAdmins, dbTeachers, dbParents, dbStaff] = await Promise.all([
         prisma.admin.findMany({
-          where: { id: { in: uniqueIds } },
+          where: { id: { in: uniqueIds }, schoolId },
           select: { id: true, name: true, surname: true, username: true, email: true, img: true },
         }),
         prisma.teacher.findMany({
-          where: { id: { in: uniqueIds } },
+          where: { id: { in: uniqueIds }, schoolId },
           select: { id: true, name: true, surname: true, username: true, phone: true, img: true },
         }),
         prisma.parent.findMany({
-          where: { id: { in: uniqueIds } },
+          where: { id: { in: uniqueIds }, schoolId },
           select: { id: true, name: true, surname: true, username: true, phone: true, img: true },
         }),
         prisma.staff.findMany({
-          where: { id: { in: uniqueIds } },
+          where: { id: { in: uniqueIds }, schoolId },
           select: { id: true, name: true, surname: true, username: true, role: true, img: true },
         }),
       ]);

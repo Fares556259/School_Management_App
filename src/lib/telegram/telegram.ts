@@ -4,10 +4,13 @@
 
 const TELEGRAM_API_BASE = "https://api.telegram.org";
 
+export function isTelegramEnabled(): boolean {
+  return process.env.TELEGRAM_ENABLED === "true";
+}
+
 function getBotToken(): string {
-  const token =
-    process.env.TELEGRAM_BOT_TOKEN ||
-    "8740615331:AAEa9Xzx_WJnlw-XEgkhoO5Vcbb9KEWl7HU";
+  if (!isTelegramEnabled()) throw new Error("Telegram integration is disabled.");
+  const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) {
     throw new Error("TELEGRAM_BOT_TOKEN is not configured in environment variables. Set it in your Vercel/local .env settings.");
   }

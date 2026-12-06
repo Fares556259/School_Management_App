@@ -12,11 +12,7 @@ export interface CallTokenPayload {
 }
 
 function getJwtSecret(): string {
-  const secret =
-    process.env.CALL_SESSION_SECRET ||
-    process.env.TELEGRAM_WEBHOOK_SECRET ||
-    process.env.TELEGRAM_BOT_TOKEN ||
-    process.env.CRON_SECRET;
+  const secret = process.env.CALL_SESSION_SECRET;
   if (!secret || secret.length < 32) {
     throw new Error("Call session signing secret is not configured securely");
   }

@@ -77,4 +77,4 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
-2026-12-05 — [Kept report card signature boxes inside the sheet](docs/agents/change-log.md#2026-12-05--keep-report-card-signatures-inside-the-sheet). Verified individual and class print layouts with fictional data.
+2026-12-06 — [Hardened school isolation and disabled Telegram by default](docs/agents/change-log.md#2026-12-06--harden-school-isolation-and-disable-telegram). Provider-side revocation and production deployment are pending.

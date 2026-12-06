@@ -1,6 +1,5 @@
 import prisma from "@/lib/prisma";
-import { getRole } from "@/lib/role";
-import { getSchoolId } from "@/lib/school";
+import { getStudentAdminSchool } from "@/lib/studentProfile";
 import { revalidatePath } from "next/cache";
 import { invalidateTenantTags } from "@/lib/cache";
 import { NextRequest, NextResponse } from "next/server";
@@ -16,21 +15,25 @@ const gradeSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const schoolId = await getStudentAdminSchool().catch(() => null);
+  if (!schoolId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
   const { searchParams } = new URL(req.url);
   const studentId = searchParams.get("studentId");
   const term = searchParams.get("term");
 
-  if (!studentId || !term) {
-    return NextResponse.json({ error: "Missing studentId or term" }, { status: 400 });
+  if (!studentId || !term || !/^[1-3]$/.test(term)) {
+    return NextResponse.json({ error: "Invalid studentId or term" }, { status: 400 });
   }
 
   try {
-    const schoolId = await getSchoolId();
     const grades = await prisma.grade.findMany({
       where: {
         studentId,
         term: parseInt(term),
         schoolId,
+        student: { schoolId },
+        subject: { schoolId },
       },
       include: {
         subject: true,
@@ -44,17 +47,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const role = await getRole();
-  if (role !== "admin") {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-  }
+  const schoolId = await getStudentAdminSchool().catch(() => null);
+  if (!schoolId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   try {
     const body = await req.json();
     const validatedData = gradeSchema.parse(body);
     const { studentId, term, scores } = validatedData;
-
-    const schoolId = await getSchoolId();
 
     // 1. Find the student's class to look for corresponding sheets
     const student = await prisma.student.findFirst({

@@ -8,6 +8,12 @@ Run `git status --short`. At this handoff, unrelated local work existed in Hnia 
 
 The active development branch in this session is `completed`. Work has been pushed to origin, but verify the current branch and remote before publishing. The workspace also contains separate mobile and voice-agent projects.
 
+## December 6 security incident
+
+The security patch removes the exposed Telegram and legacy Clerk literals from current source. Historical Git objects still need to be treated as exposed. Telegram starts disabled unless `TELEGRAM_ENABLED` is explicitly true. The owner requested that Telegram stay offline on December 6. The owner needs to revoke the old token with BotFather. A replacement should stay unconfigured today. Call sessions now require their own `CALL_SESSION_SECRET` of at least 32 characters.
+
+The patch scopes student rosters, grades, report cards and Audit Log profile reads by server-verified school membership. Teacher roster access also checks class assignment. The legacy enrollment approval validates classes before creating records. School provisioning runs behind server-only callers. Provider activity and production behavior are unverified.
+
 ## School overview and dashboard shell
 
 Start at `src/app/(dashboard)/admin/page.tsx` for the December 5 overview redesign and `src/app/(dashboard)/layout.tsx` for the shared shell. The overview uses content-width breakpoints, the shell uses a tablet icon rail and a mobile drawer, and wide tables scroll inside their own panels. Shared workspace and chart tokens are documented in [the brand system](../brand-system.md#school-workspace). The design was checked with fictional data in Playwright. Production verification is pending.

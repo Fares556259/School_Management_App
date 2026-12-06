@@ -5,7 +5,11 @@
  * To find your userId: go to https://dashboard.clerk.com → Users → click your account
  */
 
-const CLERK_SECRET_KEY = "sk_test_MvBHZsgy7RLd8EWlsKCIWNJKJOz5e0GtJ9v0jEbZ88";
+const CLERK_SECRET_KEY = process.env.CLERK_SECRET_KEY;
+if (!CLERK_SECRET_KEY) {
+  console.error("CLERK_SECRET_KEY is required.");
+  process.exit(1);
+}
 const userId = process.argv[2];
 
 if (!userId) {

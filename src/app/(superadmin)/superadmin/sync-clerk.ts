@@ -5,7 +5,7 @@ import { createClient } from "@/utils/supabase/server";
 import { supabaseAdmin } from "@/utils/supabase/admin";
 import { getRole } from "@/lib/role";
 import { revalidatePath } from "next/cache";
-import { provisionSchool } from "./actions";
+import { provisionSchool } from "@/lib/provisionSchool";
 
 async function ensureSuperAdmin() {
   const role = await getRole();

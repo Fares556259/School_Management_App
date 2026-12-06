@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  isTelegramEnabled,
   setTelegramWebhook,
   getTelegramWebhookInfo,
   setTelegramBotCommands,
@@ -17,9 +18,15 @@ export async function GET(req: NextRequest) {
     if ((await getRole()) !== "superadmin") {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!isTelegramEnabled()) {
+      return NextResponse.json({ error: "Telegram integration is disabled" }, { status: 503 });
+    }
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://www.snapschool.academy";
     const webhookUrl = `${appUrl}/api/telegram/webhook`;
     const secret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (!secret) {
+      return NextResponse.json({ error: "Telegram webhook secret is required" }, { status: 503 });
+    }
 
     // Check query param action: ?action=info or ?action=set or ?action=commands
     const action = req.nextUrl.searchParams.get("action") || "set";

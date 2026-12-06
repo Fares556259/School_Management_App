@@ -94,3 +94,11 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Individual and class previews contain horizontal scrolling on narrow screens. Both use the shared template for A4 printing.
 - TypeScript, targeted lint and whitespace checks passed. Playwright used fictional data to check sparse and populated cards for all six primary levels, including horizontal overflow at 390 pixels. Chromium produced one A4 page for the individual card and eight A4 pages for eight class cards. Rendered PDF inspection covered a sparse card and a populated sixth-year card.
 - Code-only fix on `completed`. Production verification is pending.
+
+## 2026-12-06 — Harden school isolation and disable Telegram
+
+- A read-only source review confirmed hardcoded Telegram and legacy Clerk credentials and unscoped student and report-card queries. Reviewed adjacent grade, legacy enrollment, Audit Log and provisioning paths. No live probes used exposed credentials or school records.
+- Removed hardcoded credentials from the Telegram integration and legacy Clerk scripts. Telegram setup, webhook processing, outbound calls and the local bot runner are disabled by default. Attachments use stored URLs without bot credentials. Call-token signing uses a dedicated secret.
+- Enforced school membership on roster, grades and report-card routes, scoped Audit Log identities, prevalidated legacy enrollment classes and moved provisioning out of the exported Server Action module.
+- Verification used TypeScript, targeted lint, the offline security and mobile security suites, mocked roster and report-card authorization checks, and a redacted credential-pattern scan of tracked working files. No matches remained for the reported formats in the working files.
+- Code-only security fix on `completed`. BotFather access timed out and provider-side revocation requires owner completion. Leave Telegram offline on December 6. Review provider and application logs for abuse, retire the exposed Clerk key, verify production deployment, and plan history cleanup with collaborators after rotation.

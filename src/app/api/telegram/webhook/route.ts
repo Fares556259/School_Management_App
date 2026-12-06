@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  isTelegramEnabled,
   sendTelegramMessage,
   sendTelegramChatAction,
   answerTelegramCallbackQuery,
@@ -58,6 +59,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isTelegramEnabled()) {
+    return NextResponse.json({ error: "Telegram integration is disabled" }, { status: 503 });
+  }
   try {
     // Webhook authentication is mandatory and fails closed.
     if (!hasValidHeaderSecret(req, "x-telegram-bot-api-secret-token", process.env.TELEGRAM_WEBHOOK_SECRET)) {
@@ -732,14 +736,10 @@ Je suis votre assistante d'opérations scolaires. Vous pouvez me parler en langa
     if (photos && photos.length > 0) {
       await sendTelegramChatAction(chatId, "typing");
       const bestPhoto = photos[photos.length - 1];
-      let photoUrl: string | undefined;
       let photoBuffer: Buffer | undefined;
 
       try {
         const fileInfo = await getTelegramFile(bestPhoto.file_id);
-        const botToken =
-          process.env.TELEGRAM_BOT_TOKEN || "8740615331:AAEa9Xzx_WJnlw-XEgkhoO5Vcbb9KEWl7HU";
-        photoUrl = `https://api.telegram.org/file/bot${botToken}/${fileInfo.file_path}`;
         photoBuffer = await downloadTelegramFileBuffer(fileInfo.file_path);
       } catch (err) {
         console.warn("[Telegram Webhook] Failed to retrieve or download photo:", err);
@@ -747,13 +747,14 @@ Je suis votre assistante d'opérations scolaires. Vous pouvez me parler en langa
 
       if (photoBuffer) {
         // 1. Upload to Supabase Storage so the file URL never expires
-        const permanentUrl = await uploadTelegramPhotoToStorage(
+        const photoUrl = await uploadTelegramPhotoToStorage(
           photoBuffer,
           tgAccount.schoolId,
           "doc"
         );
-        if (permanentUrl) {
-          photoUrl = permanentUrl;
+        if (!photoUrl) {
+          await sendTelegramMessage(chatId, "Impossible d’enregistrer la photo. Réessayez.");
+          return NextResponse.json({ ok: true });
         }
 
         // 2. Perform intelligent multimodal document analysis with Gemini Vision
@@ -949,15 +950,8 @@ Instructions :
 - Si l'administrateur demande d'enregistrer cette dépense ou ce reçu ("ماركيها", "ajoute cette dépense", "garde le reçu"), appelle directement 'add_expense' avec le montant et l'intitulé extraits sans lui redemander les détails visibles sur la photo !${extraGradeInstructions}${extraPhotoInstructions}`;
         }
       } else {
-        const photoDescriptor = photoUrl
-          ? `[Une photo/affiche a été jointe par l'administrateur : ${photoUrl}]`
-          : `[Une photo/affiche a été jointe par l'administrateur]`;
-
-        if (!userPrompt || userPrompt.trim().length === 0) {
-          userPrompt = `${photoDescriptor}\nDocument ou photo reçu de l'administrateur. Que souhaitez-vous en faire ?`;
-        } else {
-          userPrompt = `${photoDescriptor}\n${userPrompt}`;
-        }
+        await sendTelegramMessage(chatId, "Impossible de télécharger la photo. Réessayez.");
+        return NextResponse.json({ ok: true });
       }
     }
 
@@ -965,13 +959,10 @@ Instructions :
     const docFile = message.document;
     if (docFile) {
       await sendTelegramChatAction(chatId, "upload_document");
-      let docUrl: string | undefined;
       let docBuffer: Buffer | undefined;
 
       try {
         const fileInfo = await getTelegramFile(docFile.file_id);
-        const botToken = process.env.TELEGRAM_BOT_TOKEN;
-        docUrl = `https://api.telegram.org/file/bot${botToken}/${fileInfo.file_path}`;
         docBuffer = await downloadTelegramFileBuffer(fileInfo.file_path);
       } catch (err) {
         console.warn("[Telegram Webhook] Failed to retrieve or download document:", err);
@@ -1026,14 +1017,15 @@ Instructions pour Hnia :
           }
         } else {
           const safeName = (docFile.file_name || "document").replace(/[^a-zA-Z0-9_-]/g, "_");
-          const permanentUrl = await uploadTelegramPhotoToStorage(
+          const docUrl = await uploadTelegramPhotoToStorage(
             docBuffer,
             tgAccount.schoolId,
             safeName,
             docFile.mime_type || "application/pdf"
           );
-          if (permanentUrl) {
-            docUrl = permanentUrl;
+          if (!docUrl) {
+            await sendTelegramMessage(chatId, "Impossible d’enregistrer le document. Réessayez.");
+            return NextResponse.json({ ok: true });
           }
 
           const docTitle = docFile.file_name ? docFile.file_name.replace(/\.[^/.]+$/, "") : "Support de cours";

@@ -6,6 +6,7 @@ import { POST as legacyCallSession } from "../app/api/call/session/route";
 import { GET as legacyDailyReport } from "../app/api/cron/daily-report/route";
 import { hasValidBearerSecret, hasValidHeaderSecret } from "../lib/requestSecrets";
 import { generateCallToken, verifyCallToken } from "../lib/call/token";
+import { isTelegramEnabled } from "../lib/telegram/telegram";
 
 async function main() {
   const nextConfig = fs.readFileSync(new URL("../../next.config.js", import.meta.url), "utf8");
@@ -36,11 +37,16 @@ async function main() {
   const oldWebhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
   const oldBotToken = process.env.TELEGRAM_BOT_TOKEN;
   const oldCronSecret = process.env.CRON_SECRET;
+  const oldTelegramEnabled = process.env.TELEGRAM_ENABLED;
   try {
     delete process.env.CALL_SESSION_SECRET;
-    delete process.env.TELEGRAM_WEBHOOK_SECRET;
-    delete process.env.TELEGRAM_BOT_TOKEN;
-    delete process.env.CRON_SECRET;
+    process.env.TELEGRAM_WEBHOOK_SECRET = "test-webhook-secret-at-least-32-characters";
+    process.env.TELEGRAM_BOT_TOKEN = "test-bot-secret-at-least-32-characters";
+    process.env.CRON_SECRET = "test-cron-secret-at-least-32-characters";
+    delete process.env.TELEGRAM_ENABLED;
+    assert.equal(isTelegramEnabled(), false);
+    process.env.TELEGRAM_ENABLED = "true";
+    assert.equal(isTelegramEnabled(), true);
     assert.throws(
       () => generateCallToken({
         adminId: "admin-a",
@@ -72,6 +78,8 @@ async function main() {
     else process.env.TELEGRAM_BOT_TOKEN = oldBotToken;
     if (oldCronSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = oldCronSecret;
+    if (oldTelegramEnabled === undefined) delete process.env.TELEGRAM_ENABLED;
+    else process.env.TELEGRAM_ENABLED = oldTelegramEnabled;
   }
 
   const middleware = fs.readFileSync("src/middleware.ts", "utf8");

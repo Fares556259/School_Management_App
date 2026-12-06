@@ -33,6 +33,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, message: "Superadmin profile detected. Skipping sync to prevent downgrade." });
     }
 
+    if (currentRole && currentRole !== "admin") {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
+
     // INTEL: Check if they are already active
     const authStatus = user.app_metadata?.status as string;
     const dbAdminStatus = authStatus === "active" ? "active" : "pending";
@@ -40,9 +44,13 @@ export async function POST(req: Request) {
 
     // AUTO-PROVISION if active
     if (authStatus === "active") {
-      const { provisionSchool } = await import("@/app/(superadmin)/superadmin/actions");
-      const schoolId = user.app_metadata?.schoolId as string || "default_school";
-      await provisionSchool(userId, schoolId, schoolName);
+      const { provisionSchool } = await import("@/lib/provisionSchool");
+      const schoolId = user.app_metadata?.schoolId;
+      if (currentRole !== "admin" || typeof schoolId !== "string" || !schoolId || schoolId === "default_school") {
+        return new NextResponse("Forbidden", { status: 403 });
+      }
+      const result = await provisionSchool(userId, schoolId, schoolName);
+      if (!result.success) return new NextResponse("Unable to provision school", { status: 500 });
     } else {
       // Create or Update the Admin record (Standard flow)
       await prisma.admin.upsert({
