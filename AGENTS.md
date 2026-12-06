@@ -77,4 +77,6 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
+2026-12-06 — [Matched the Net result card to the dashboard KPI row](docs/agents/change-log.md#2026-12-06--match-the-net-result-card-to-the-kpi-row).
+
 2026-12-06 — [Hardened school isolation and disabled Telegram by default](docs/agents/change-log.md#2026-12-06--harden-school-isolation-and-disable-telegram). Provider-side revocation and production deployment are pending.

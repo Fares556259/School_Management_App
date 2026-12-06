@@ -11,7 +11,6 @@ interface KpiCardProps {
   value: string;
   suffix?: string;
   isNegative?: boolean;
-  featured?: boolean;
   extra?: React.ReactNode;
 }
 
@@ -22,29 +21,26 @@ const KpiCard: React.FC<KpiCardProps> = ({
   value, 
   suffix,
   isNegative = false,
-  featured = false,
   extra
 }) => {
   return (
-    <div
-      className={`flex min-w-0 flex-col gap-3 rounded-panel border px-3 py-3 sm:px-4 sm:py-4 ${featured ? 'border-ink-900 bg-ink-900 text-white' : 'border-ink-200 bg-white shadow-panel'}`}
-    >
+    <div className="flex min-w-0 flex-col gap-3 rounded-panel border border-ink-200 bg-white px-3 py-3 shadow-panel sm:px-4 sm:py-4">
       <div className="flex items-center gap-2">
         <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${iconBg}`}>
           {icon}
         </div>
-        <span className={`text-xs font-semibold sm:text-sm ${featured ? 'text-ink-100' : 'text-ink-600'}`}>
+        <span className="text-xs font-semibold text-ink-600 sm:text-sm">
           {title}
         </span>
       </div>
       
       <div className="flex flex-col justify-end">
         <div className="flex items-baseline flex-wrap gap-x-1.5">
-          <span className={`break-words [overflow-wrap:anywhere] text-2xl font-extrabold leading-tight tabular-nums tracking-tight sm:text-[1.75rem] ${featured ? (isNegative ? 'text-rose-300' : 'text-white') : 'text-ink-950'}`}>
+          <span className={`break-words [overflow-wrap:anywhere] text-2xl font-extrabold leading-tight tabular-nums tracking-tight sm:text-[1.75rem] ${isNegative ? 'text-rose-700' : 'text-ink-950'}`}>
             {value}
           </span>
           {suffix && (
-            <span className={`text-xs font-medium ${featured ? 'text-ink-200' : 'text-ink-500'}`}>
+            <span className="text-xs font-medium text-ink-500">
               {suffix}
             </span>
           )}
@@ -137,14 +133,13 @@ export default function FinancialKpiSection({
 
       {/* 3. Bénéfice net */}
       <KpiCard 
-        icon={<TrendingUp className="h-4 w-4 text-ink-100" />}
-        iconBg="bg-white/10"
+        icon={<TrendingUp className="h-4 w-4 text-brand-700" />}
+        iconBg="bg-brand-50"
         title={locale === 'ar' ? 'النتيجة الصافية' : locale === 'fr' ? 'Résultat net' : 'Net result'}
         value={formatMoney(currentBalance)}
         suffix={currency}
         isNegative={currentBalance < 0}
-        featured
-        extra={currentIncome > 0 ? <span className="mt-1 text-xs text-ink-200">{t.adminWidgets.profitMargin} · {isMarginNegative ? '−' : ''}{formattedMargin}%</span> : undefined}
+        extra={currentIncome > 0 ? <span className="mt-1 text-xs text-ink-500">{t.adminWidgets.profitMargin} · {isMarginNegative ? '−' : ''}{formattedMargin}%</span> : undefined}
       />
 
       {/* 5. Taux de recouvrement */}

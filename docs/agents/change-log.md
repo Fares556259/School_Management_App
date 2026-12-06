@@ -102,3 +102,8 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Enforced school membership on roster, grades and report-card routes, scoped Audit Log identities, prevalidated legacy enrollment classes and moved provisioning out of the exported Server Action module.
 - Verification used TypeScript, targeted lint, the offline security and mobile security suites, mocked roster and report-card authorization checks, and a redacted credential-pattern scan of tracked working files. No matches remained for the reported formats in the working files.
 - Code-only security fix on `completed`. BotFather access timed out and provider-side revocation requires owner completion. Leave Telegram offline on December 6. Review provider and application logs for abuse, retire the exposed Clerk key, verify production deployment, and plan history cleanup with collaborators after rotation.
+
+## 2026-12-06 — Match the Net result card to the KPI row
+
+- `FinancialKpiSection.tsx` uses the same white panel as the neighboring cards, with a blue icon accent and rose text for a negative balance. Updated the workspace guidance in `docs/brand-system.md`.
+- TypeScript, targeted ESLint and whitespace checks passed. Production verification is pending.

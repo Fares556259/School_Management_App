@@ -48,7 +48,7 @@ New screens should use these classes or the token-backed UI components before ad
 
 ## School workspace
 
-`ss-workspace` defines semantic surface, divider and muted-text tokens in `src/app/globals.css`. The overview uses these with the shared panel and control classes. Keep summaries compact, reserve the dark surface for the net result, and let each table scroll within its own panel when its columns need more width.
+`ss-workspace` defines semantic surface, divider and muted-text tokens in `src/app/globals.css`. The overview uses these with the shared panel and control classes. Use white surfaces for the KPI cards, a soft brand accent for the net result icon, and rose text for a negative net result. Let each table scroll within its own panel when its columns need more width.
 
 | Chart series | Token | Color |
 | --- | --- | --- |
