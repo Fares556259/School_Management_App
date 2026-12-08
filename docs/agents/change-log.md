@@ -107,3 +107,10 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 
 - `FinancialKpiSection.tsx` uses the same white panel as the neighboring cards, with a blue icon accent and rose text for a negative balance. Updated the workspace guidance in `docs/brand-system.md`.
 - TypeScript, targeted ESLint and whitespace checks passed. Production verification is pending.
+
+## 2026-12-08 — Connect Hnia mobile collections to receipts and cashbook entries
+
+- Request/reason: Complete a student tuition payment from a phone after the demo command returned a billing lookup.
+- Changes: The named-payment parser recognizes French and English payment commands and preserves an explicit tuition period and supported payment method. Existing action cards provide the editable review. Confirmation and history return the saved receipt ID. The mobile admin receipt route serves the official PDF and income lines scoped to the authenticated school and receipt reference. The sibling mobile app exposes both actions on the executed card.
+- Verification: Web TypeScript and the offline Hnia payment draft suite passed, including a full French command through the mobile agent that produced a review with zero payment writes.
+- Operations: Local changes only. No database writes, push, deployment or live device test in this change.

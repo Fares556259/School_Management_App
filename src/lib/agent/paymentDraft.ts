@@ -11,6 +11,26 @@ const NAMED_PAYMENT = new RegExp(
   'iu',
 );
 
+const PAYMENT_COMMAND = /^(?:(?:enregistre(?:z|r)?|prépare(?:z|r)?|encaisse(?:z|r)?)\s+(?:un\s+)?(?:paiement|encaissement|versement)|(?:record|prepare)\s+(?:a\s+)?payment)(?:\s+(?:de\s+|of\s+)?(-?\d+(?:[.,]\d+)?\s*(?:TND|DT)))?\s+(?:pour|for)\s+(.+)$/iu;
+const COMMAND_PERIOD = /\s+(?:pour\s+la\s+scolarit[ée]\s+de|pour|for)\s+([\p{L}]+)(?:\s+((?:19|20)\d{2}))?$/iu;
+const COMMAND_METHOD = /\s+(en espèces|par chèque|par virement|par carte|in cash|by cheque|by check|by bank transfer|by card)$/iu;
+const paymentMethods: Record<string, string> = {
+  'en espèces': 'Espèces', 'in cash': 'Espèces',
+  'par chèque': 'Chèque', 'by cheque': 'Chèque', 'by check': 'Chèque',
+  'par virement': 'Virement', 'by bank transfer': 'Virement',
+  'par carte': 'Carte', 'by card': 'Carte',
+};
+
+function monthNumber(name: string) {
+  for (const locale of ['en', 'fr']) {
+    const formatter = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
+    for (let month = 1; month <= 12; month++) {
+      if (formatter.format(new Date(Date.UTC(2026, month - 1))).toLowerCase() === name.toLowerCase()) return month;
+    }
+  }
+  return null;
+}
+
 export function resumePaymentClarification(
   reply: string,
   history: { role: string; content: string }[],
@@ -27,14 +47,7 @@ export function resumePaymentClarification(
 export function paymentMonthFollowup(reply: string): number | null {
   const match = reply.trim().match(/^(?:same student,?\s+(?:but\s+)?for|même élève,?\s+(?:mais\s+)?pour)\s+([\p{L}]+)[.!]?$/iu);
   if (!match) return null;
-  const monthName = match[1].toLowerCase();
-  for (const locale of ['en', 'fr']) {
-    const formatter = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' });
-    for (let month = 1; month <= 12; month++) {
-      if (formatter.format(new Date(Date.UTC(2026, month - 1))).toLowerCase() === monthName) return month;
-    }
-  }
-  return null;
+  return monthNumber(match[1]);
 }
 
 /** A named payment statement becomes a real proposal, never a narrative claim or an inferred price. */
@@ -43,7 +56,16 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   suggestions?: string[];
 } | null> {
   if (/[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
-  const match = message.match(NAMED_PAYMENT);
+  const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
+  let commandTarget = command?.[2] ?? '';
+  const method = commandTarget.match(COMMAND_METHOD);
+  if (method) commandTarget = commandTarget.slice(0, method.index);
+  const requestedPeriod = commandTarget.match(COMMAND_PERIOD);
+  const requestedMonth = requestedPeriod && monthNumber(requestedPeriod[1]);
+  if (requestedMonth) commandTarget = commandTarget.slice(0, requestedPeriod.index);
+  const match = command
+    ? [command[0], commandTarget, 'a payé', command[1] ? ` ${command[1]}` : '']
+    : message.match(NAMED_PAYMENT);
   if (!match) return null;
   // Multi-service instructions need the typed payment tool, not tuition-only allocation.
   if (/(?:bus|transport|garde|inscription|registration|service|حضانة|نقل|تسجيل)/i.test(match[3])) return null;
@@ -86,13 +108,14 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   });
   if (candidates.length !== 1) return { suggestions: choices
     .filter(choice => choices.filter(other => other.target.toLowerCase() === choice.target.toLowerCase()).length === 1)
-    .map(({ label, target }) => `payment-choice:${JSON.stringify([label, `${target} ${match[2]}${match[3]}`])}`),
+    .map(({ label, target }) => `payment-choice:${JSON.stringify([label, command ? command[0].slice(0, -command[2].length) + target + command[2].slice(commandTarget.length) : `${target} ${match[2]}${match[3]}`])}`),
     clarification: candidates.length
     ? outputText(context.language, 'Plusieurs personnes correspondent. Reformulez par exemple : « Élève Prénom Nom classe 1A a payé 50 DT » ou « Parent Prénom Nom a payé 50 DT ». Si le nom reste ambigu, utilisez l’identifiant exact.', 'Several people match. Try “Student First Last class 1A paid 50 TND” or “Parent First Last paid 50 TND”. If the name is still ambiguous, use the exact identifier.', 'توجد عدة نتائج مطابقة. أعد كتابة الطلب مع تحديد «تلميذ» أو «ولي» قبل الاسم الكامل، وأضف معرّف الشخص عند الحاجة.')
     : outputText(context.language, 'Aucun élève ou parent ne correspond à ce nom exact dans votre école. Précisez son nom complet ou son identifiant.', 'No student or parent matches that exact name in your school. Provide the full name or identifier.', 'لم يُعثر على تلميذ أو ولي مطابق لهذا الاسم في مدرستكم. يرجى ذكر الاسم الكامل أو المعرّف.') };
-  const person = candidates[0]; const period = schoolMonth();
+  const person = candidates[0];
+  const period = schoolMonth(requestedMonth || undefined, requestedMonth && requestedPeriod?.[2] ? Number(requestedPeriod[2]) : undefined);
   return { toolName: person.role === 'student' ? 'record_payment' : 'record_parent_payment',
-    args: { [person.role === 'student' ? 'studentNameOrId' : 'parentNameOrId']: person.id, ...(amounts.length ? { amount: amounts[0] } : {}), month: period.month, year: period.year },
+    args: { [person.role === 'student' ? 'studentNameOrId' : 'parentNameOrId']: person.id, ...(amounts.length ? { amount: amounts[0] } : {}), month: period.month, year: period.year, ...(method ? { paymentMethod: paymentMethods[method[1].toLowerCase()] } : {}) },
     beneficiary: `${person.name} ${person.surname}`.trim() + ('class' in person && (person as any).class?.name ? ` · ${(person as any).class.name}` : ''),
   };
 }

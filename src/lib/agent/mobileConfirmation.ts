@@ -42,6 +42,7 @@ export async function confirmMobileAction(params: {
     undoExpenseId: status === 'EXECUTED' && toolCall.toolName === 'add_expense' && Number.isInteger(result?.data?.expenseId) ? result.data.expenseId : undefined,
     actionResult: {
       reference: `ACT-${toolCall.id}`,
+      receiptId: status === "EXECUTED" && toolCall.toolName === "record_payment" ? result?.data?.receiptId : undefined,
       summary: message,
       timestamp: (toolCall.executedAt || new Date()).toISOString(),
       status,

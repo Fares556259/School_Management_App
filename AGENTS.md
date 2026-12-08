@@ -96,3 +96,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Hnia uses the preceding user request to route explicit short follow-ups. Action confirmation remains in the review-card workflow.
 
 2026-12-08 — Arabic payment, receipt, expense, payroll and cashbook vocabulary now routes mobile Hnia to finance tools.
+
+2026-12-08 — Hnia recognizes explicit tuition collection commands and links confirmed student payments to their official receipt PDF and matching cashbook entries. See the agent change log.

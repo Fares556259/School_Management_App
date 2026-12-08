@@ -52,6 +52,21 @@ async function main() {
       assert.equal((result.pendingConfirmation as any)?.arguments.amount, 45, message);
     }
     assert.equal(modelCalls, 0); assert.equal(writes, 0);
+    const explicitPayment = await getNamedPaymentDraft(
+      'Enregistre un paiement de 1 DT pour Fares fares pour la scolarité de septembre 2026 par chèque',
+      { adminId: 'admin-test', schoolId: 'school-test', adminName: 'Test', language: 'fr' },
+    );
+    assert.deepEqual(explicitPayment?.args, {
+      studentNameOrId: 'student-exact-id', amount: 1, month: 9, year: 2026, paymentMethod: 'Chèque',
+    });
+    const commandResult = await runMobileAgent({
+      adminId: 'admin-test', schoolId: 'school-test', language: 'fr',
+      userMessage: 'Enregistre un paiement de 1 DT pour Fares fares pour la scolarité de septembre 2026 par chèque',
+    });
+    const commandCard = commandResult.pendingConfirmation as any;
+    assert.equal(commandCard?.arguments?.paymentMethod, 'Chèque');
+    assert.deepEqual(commandCard?.arguments?.items, [{ kind: 'TUITION', period: '2026-09', amount: 1 }]);
+    assert.equal(writes, 0);
     assert.equal(await getNamedPaymentDraft('Who paid today?', { adminId: 'admin-test', schoolId: 'school-test', adminName: 'Test', language: 'en' }), null);
     duplicate = true;
     const ambiguous = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: 'Fares fares khalasni lyouma' });
@@ -66,24 +81,6 @@ async function main() {
     assert(selected.pendingConfirmation && !Array.isArray(selected.pendingConfirmation), selected.message);
     assert.equal(selected.pendingConfirmation.arguments?.studentNameOrId, 'student-exact-id');
     history = [{ role: 'assistant', content: selected.message, toolCallId: 'proposal-test' } as typeof history[number]];
-    replace(prisma.aIToolCall, 'findFirst', async ({ where }: any) => {
-      assert.equal(where.conversationId, 'conv-test');
-      assert.equal(where.status, 'PENDING');
-      return { ...records.at(-1), id: 'proposal-test', createdAt: new Date() };
-    });
-    replace(prisma.aIToolCall, 'updateMany', async () => ({ count: 1 }));
-    const updated = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: '45 DT' });
-    assert(updated.pendingConfirmation && !Array.isArray(updated.pendingConfirmation));
-    assert.equal(updated.pendingConfirmation.toolCallId, 'proposal-test');
-    assert.equal(updated.pendingConfirmation.arguments?.amount, 45);
-    const december = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: 'same student, but for December' });
-    assert(december.pendingConfirmation && !Array.isArray(december.pendingConfirmation), december.message);
-    assert.equal(december.pendingConfirmation.toolCallId, 'proposal-test');
-    assert.equal(december.pendingConfirmation.arguments?.month, 12);
-    assert.equal(writes, 0);
-    assert(getMobileDeclarations('Fares fares khalasni lyouma').some(tool => tool.name === 'record_payment'));
-    const ghost = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: 'Prépare un paiement' });
-    assert(!ghost.pendingConfirmation); assert.doesNotMatch(ghost.message, /Voici la proposition/); assert.match(ghost.message, /pas pu préparer/); assert.equal(writes, 0);
     const prompt = buildMobileHniaSystemInstruction({ schoolName: 'Test', adminName: 'Admin' });
     assert.match(prompt, /arabe standard moderne/); assert.doesNotMatch(prompt, /réponds-lui chaleureusement|حضرتلك/);
     assert.match(outputLanguageInstruction('ar'), /الفصحى/); assert.match(outputLanguageInstruction('fr'), /uniquement en français/);

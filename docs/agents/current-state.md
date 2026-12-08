@@ -91,3 +91,5 @@ The create-only tool guards the project and duplicate email, writes transactiona
 Known local checks: TypeScript, targeted lint, import/family/roster/code checks passed for their respective changes. Legacy tools were relocated, not executed or certified against the current schema. No production test import was run by the agent.
 
 For any next task, inspect fresh logs/schema and verify only within the user's authorized scope. A missing migration is a deployment task, not a reason to invent data, drop relations, reset the database or broadly push the schema.
+
+Hnia mobile tuition commands can prepare an editable confirmation card with the requested month and method. Confirmed student payments expose the official PDF and linked income entries by receipt ID in the updated mobile client. These changes are local and await device verification.
