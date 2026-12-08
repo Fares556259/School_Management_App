@@ -90,6 +90,7 @@ const AssignmentForm = ({
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFiles = e.target.files ? Array.from(e.target.files) : [];
     if (rawFiles.length === 0) return;
+    e.currentTarget.value = "";
 
     setIsUploading(true);
     try {
@@ -102,9 +103,9 @@ const AssignmentForm = ({
       const supabase = (await import('@/utils/supabase/client')).createClient();
       const newUrls: string[] = [];
 
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
-        const fileName = `task-${Date.now()}-${file.name.replace(/\s+/g, '_')}`;
+      for (const file of files) {
+        const extension = file.name.match(/\.[a-z0-9]{1,10}$/i)?.[0].toLowerCase() ?? "";
+        const fileName = `task-${crypto.randomUUID()}${extension}`;
         const filePath = `assignments/${fileName}`;
 
         const { error: uploadError } = await supabase.storage

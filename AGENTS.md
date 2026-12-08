@@ -88,3 +88,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Updated student payment receipt typography to Helvetica for Latin text and retained Amiri for Arabic names.
 
 2026-12-08 — Same-day student collections now record the actual timestamp for tuition and service charges. Explicit historical payment dates retain their existing date-only convention.
+
+2026-12-08 — Assignment uploads use ASCII storage keys with unique IDs and keep the file extension, so Arabic filenames are accepted. The same file can be selected again after an upload error.
