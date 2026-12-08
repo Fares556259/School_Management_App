@@ -145,13 +145,15 @@ export async function collectStudentBilling(
     !/^[\w-]{16,128}$/.test(body.idempotencyKey)
   )
     throw new Error("Invalid student or receipt key");
+  const now = new Date();
+  const today = schoolDate(now);
   if (
     typeof body.paidOn !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(body.paidOn) ||
-    body.paidOn > schoolDate(new Date())
+    body.paidOn > today
   )
     throw new Error("Invalid payment date");
-  const paidAt = new Date(`${body.paidOn}T12:00:00+01:00`);
+  const paidAt = body.paidOn === today ? now : new Date(`${body.paidOn}T12:00:00+01:00`);
   if (Number.isNaN(paidAt.getTime()) || schoolDate(paidAt) !== body.paidOn)
     throw new Error("Invalid payment date");
   const tuitionItems =

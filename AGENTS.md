@@ -86,3 +86,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Manual revenues recorded for the current Tunis day use the actual save time. Editing revenue without changing its Tunis date preserves its timestamp.
 
 2026-12-08 — Updated student payment receipt typography to Helvetica for Latin text and retained Amiri for Arabic names.
+
+2026-12-08 — Same-day student collections now record the actual timestamp for tuition and service charges. Explicit historical payment dates retain their existing date-only convention.

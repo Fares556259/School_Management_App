@@ -239,10 +239,12 @@ export async function collectStudentCharge(input: {
   const paymentMethod = input.paymentMethod || "Espèces";
   if (!["Espèces", "Chèque", "Virement", "Carte"].includes(paymentMethod))
     throw new Error("Mode de règlement invalide.");
-  const paidOn = input.paidOn || schoolDate(new Date());
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || paidOn > schoolDate(new Date()))
+  const now = new Date();
+  const today = schoolDate(now);
+  const paidOn = input.paidOn || today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidOn) || paidOn > today)
     throw new Error("Date de réception invalide ou future.");
-  const paidAt = new Date(`${paidOn}T12:00:00+01:00`);
+  const paidAt = paidOn === today ? now : new Date(`${paidOn}T12:00:00+01:00`);
   if (Number.isNaN(paidAt.getTime()) || schoolDate(paidAt) !== paidOn)
     throw new Error("Date de réception invalide.");
   return prisma.$transaction(
