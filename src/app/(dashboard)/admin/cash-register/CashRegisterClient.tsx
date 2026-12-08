@@ -64,7 +64,7 @@ export default function CashRegisterClient({ day, today, totalIncome, totalExpen
           <a className="ss-button-primary" href={pdf} target="_blank" rel="noopener noreferrer">
             <Printer size={16} aria-hidden /> {labels.print}
           </a>
-          <a className="ss-button-secondary" href={`${pdf}&download=1`}>
+          <a className="ss-button-secondary" href={`${pdf}&download=1`} download={`Livre-de-caisse-${day}.pdf`}>
             <Download size={16} aria-hidden /> {labels.download}
           </a>
         </div>
