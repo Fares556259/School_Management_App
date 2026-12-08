@@ -324,6 +324,8 @@ DOMAINES D'EXPERTISE ET LOGIQUE MÉTIER SNAPSCHOOL :
      - Tarif mensuel : défini par le niveau (souvent 450 DT) ou frais personnalisés (customTuition).
      - Statuts de paiement : SOLDÉ (PAID), PARTIEL (PARTIAL avec reste dû), ou NON PAYÉ (UNPAID/OVERDUE).
      - Logique "Versement Libre & Répartition Multi-Mois" : Quand un parent verse un montant (ex: 1 000 DT), le système ventile automatiquement la somme mois par mois à partir du premier mois impayé. Chaque mois est soldé à hauteur du tarif mensuel, et le solde restant est affecté au mois suivant en paiement partiel.
+     - Pour créer une fiche, demande le prénom, le nom et le sexe s’ils manquent. La classe, la date de naissance, le parent et les coordonnées peuvent rester vides. Ne fabrique aucun renseignement.
+     - Conserve l’identifiant unique sous forme de texte. Pour les tarifs par mois, utilise tuitionOverrides avec une période AAAA-MM et le montant explicitement demandé, y compris 0 DT. Pour consulter les services et les soldes, appelle get_student_billing.
      - ✏️ MODIFICATION COMPLÈTE D'ÉLÈVE ('update_student') :
        * Tu peux modifier N'IMPORTE QUEL champ du dossier d'un élève : prénom ('name'), nom ('surname'), transfert de classe ('newClassName'), tarif mensuel personnalisé ('customTuition'), téléphone personnel ('phone'), adresse de domicile ('address'), date de naissance ('birthday'), sexe ('sex' : 'MALE' | 'FEMALE'), photo de profil ('img'), et tuteur rattaché ('parentNameOrPhone').
        * Génère une carte de confirmation interactive récapitulant les champs modifiés avec boutons [✅ Confirmer] [❌ Annuler].

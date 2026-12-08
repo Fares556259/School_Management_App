@@ -2,11 +2,11 @@ import { preparePaymentAction } from "./paymentActions";
 import { executeFreshSchoolRead, formatSchoolRead, getExactSchoolRead } from "./schoolRead";
 import { buildReadPresentation } from './readPresentation';
 import { buildMobileImageMessage, explicitCurrencyAmounts, getPurchaseDraft } from './purchaseDraft';
-import { getNamedPaymentDraft, PAYMENT_WORDS, resumePaymentClarification, paymentMonthFollowup } from './paymentDraft';
+import { billingStatusFollowup, getNamedPaymentDraft, getPronounPayment, PAYMENT_WORDS, resumePaymentClarification, paymentMonthFollowup } from './paymentDraft';
 import { outputText, outputLanguageInstruction, proposalMessage, claimsUnbackedAction } from './outputLanguage';
 import { prepareExpenseReversal } from './expenseReversal';
 import { prepareConfirmedArguments, freezeMobileActionArguments } from './actionPolicy';
-import { isVerificationFollowup, isNextPage, needsFreshSchoolData } from "./dataAccuracy";
+import { isVerificationFollowup, isNextPage, needsFreshSchoolData, schoolDate } from "./dataAccuracy";
 import { READ_ONLY_ACTIONS } from "./actionPolicy";
 import { ActionCardData, buildActionCardMetadata } from "./actionCards";
 import { cleanTelegramFormattingForMobile } from "./mobileFormatting";
@@ -94,6 +94,11 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
   const CHITCHAT_REGEX = /^(bonjour|salut|ahla(?: bik)?|aslema|salam|coucou|hello|hi|merci|chokran|merci beaucoup|qui es-tu|who are you|what(?:'s| is) your name|qui est hnia|tu peux faire quoi|présente-toi|aide-moi|tu sers à quoi|chnwa esm(?:e)?k(?: enti)?|chneya esm(?:e)?k|bye|au revoir|bonne soirée|bonne journée)[\s!?.]*$/i;
   if (CHITCHAT_REGEX.test(msgLower)) {
     return [];
+  }
+
+  if (/^(?:ajoute un élève|modifie l[’']élève|supprime l[’']élève)\s/i.test(msg.trim())) {
+    return getGeminiFunctionDeclarations().filter(tool =>
+      ['get_student_profile', 'get_students', 'get_parents', 'get_classes', 'create_student', 'update_student', 'delete_student'].includes(tool.name));
   }
 
   // Composer shortcuts name one domain and keep their existing confirmation tools available.
@@ -585,7 +590,60 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       return { success: true, conversationId, message, pendingConfirmation: card, widget: card ? { type: 'action_card', data: card } : null, followUpSuggestions: [] };
     }
   }
-  const paymentDraft = await getNamedPaymentDraft(resumedPayment || intentMessage, context);
+  const billingFollowup = !input.imageBase64 && !input.refreshReadId
+    ? billingStatusFollowup(intentMessage)
+    : null;
+  let billingRead: ReturnType<typeof getExactSchoolRead> = null;
+  if (billingFollowup) {
+    const recentToolIds = historyMessages.flatMap((message) => message.toolCallId ? [message.toolCallId] : []);
+    const previous = await prisma.aIToolCall.findFirst({
+      where: {
+        id: { in: recentToolIds }, conversationId,
+        OR: [
+          { toolName: 'get_student_billing', status: 'EXECUTED' },
+          { toolName: 'record_payment', status: { in: ['PENDING', 'EXECUTED'] } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    const previousResult = previous?.result as { studentId?: string; scopeSchoolId?: string } | null;
+    const previousArgs = previous?.arguments as { studentNameOrId?: string; className?: string } | null;
+    const studentNameOrId = previousResult?.studentId ?? previousArgs?.studentNameOrId;
+    if (studentNameOrId && (!previousResult?.scopeSchoolId || previousResult.scopeSchoolId === input.schoolId)) {
+      billingRead = { name: 'get_student_billing', args: {
+        studentNameOrId, className: previousArgs?.className,
+        ...(billingFollowup.kind ? { kind: billingFollowup.kind } : {}),
+        ...(billingFollowup.currentMonth ? { period: schoolDate().slice(0, 7) } : {}),
+      } };
+      if (!billingRead.args.className) delete billingRead.args.className;
+    } else {
+      const message = outputText(input.language, 'Pour quel élève souhaitez-vous vérifier les paiements ?', 'Which student’s payments would you like to check?', 'لأي تلميذ تريد التحقق من الدفعات؟');
+      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+      return { success: true, conversationId, message, followUpSuggestions: [] };
+    }
+  }
+  const pronounPayment = !input.imageBase64 && !input.refreshReadId ? getPronounPayment(intentMessage) : null;
+  let contextualPayment: string | undefined;
+  if (pronounPayment) {
+    const recentId = lastReply?.role === 'assistant' ? lastReply.toolCallId : undefined;
+    const read = recentId ? await prisma.aIToolCall.findFirst({
+      where: { id: recentId, conversationId, status: 'EXECUTED', toolName: { in: ['get_payments', 'get_student_billing', 'get_student_profile'] } },
+      select: { toolName: true, result: true },
+    }) : null;
+    const result = read?.result as { scopeSchoolId?: string; studentId?: string; student?: { id?: string }; records?: { studentId?: string }[]; hasMore?: boolean } | null;
+    const studentId = result?.scopeSchoolId === input.schoolId
+      ? read?.toolName === 'get_payments'
+        ? (result.records?.length === 1 && !result.hasMore ? result.records[0].studentId : undefined)
+        : result.studentId || result.student?.id
+      : undefined;
+    if (!studentId) {
+      const message = outputText(input.language, 'De quel élève s’agit-il ? Indiquez son nom ou son identifiant pour préparer le paiement.', 'Which student paid? Give their name or ID to prepare the payment.', 'عن أي تلميذ تتحدث؟ اذكر الاسم أو المعرّف لإعداد الدفعة.');
+      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+      return { success: true, conversationId, message, followUpSuggestions: [] };
+    }
+    contextualPayment = `Élève ${studentId} ${pronounPayment}`;
+  }
+  const paymentDraft = billingRead ? null : await getNamedPaymentDraft(contextualPayment || resumedPayment || intentMessage, context);
   if (paymentDraft) {
     let message = paymentDraft.clarification;
     let card: ActionCardData | undefined;
@@ -625,7 +683,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
 
   // 6. Fast-path checks
   const msgLower = effectiveUserMessage.trim().toLowerCase();
-  if (/^(bonjour|salut|ahla|salam|hello|hi)[\s!?.]*$/i.test(msgLower)) {
+  if (/^(bonjour|salut|ahla(?: bik)?|aslema|salam|hello|hi)[\s!?.]*$/i.test(msgLower)) {
     const greeting = outputText(input.language, `Bonjour ${adminName}. Je suis Hnia, votre assistante SnapSchool. Comment puis-je vous aider ?`, `Hello ${adminName}. I am Hnia, your SnapSchool assistant. How can I help you?`, `مرحباً ${adminName}. أنا هنية، مساعدتكم في SnapSchool. كيف يمكنني مساعدتكم؟`);
     await prisma.aIMessage.create({
       data: { conversationId, role: "assistant", content: greeting },
@@ -644,7 +702,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
   }
 
   // Only exact, unambiguous shortcuts may bypass model parsing. Scoped questions use native tool arguments.
-  let exactRead = getExactSchoolRead(intentMessage);
+  let exactRead = billingRead ?? getExactSchoolRead(intentMessage);
   if (input.refreshReadId) {
     const previous = await prisma.aIToolCall.findFirst({ where: { id: input.refreshReadId, conversationId, status: 'EXECUTED', requiresConfirm: false, toolName: { in: [...READ_ONLY_ACTIONS] } } });
     if (!previous) return { success: false, conversationId, message: 'Cette consultation ne peut pas être actualisée.', error: 'READ_NOT_FOUND' };
@@ -762,6 +820,10 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       if (typedAmounts.length === 1 && !Array.isArray(value.items)) value.amount = typedAmounts[0];
       else if (!Array.isArray(value.items)) delete value.amount; // An unstated received amount cannot be inferred from chat history or tuition.
     } else if (name === 'add_expense' && typedAmounts.length === 1) value.amount = typedAmounts[0];
+    if (['create_student', 'update_student'].includes(name)) {
+      if (uploadedImageUrl && /(?:photo|portrait|profil)/iu.test(originalUserText || transcription || '')) value.img = uploadedImageUrl;
+      else delete value.img;
+    }
     return freezeMobileActionArguments(name, value);
   };
   const mayProposeAction = declarations.some(tool => requiresActionConfirmation(tool.name, TOOLS[tool.name]));

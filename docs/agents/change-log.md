@@ -120,3 +120,11 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Added structured finance cards with monthly category totals, collection rate and a 12-month trend. Revenue and expense detail links preserve the selected month.
 - Added class and timetable cards with roster, schedule and edit shortcuts. Existing action proposals show labeled changes. Timetable moves require a unique source session and room edits check conflicts. Direct financial edits reject ledger entries linked to source operations.
 - Web and mobile TypeScript, Hnia accuracy and 18 mobile message/action-card tests passed. Changes are local. No deployment or device session was used.
+
+## 2026-12-08 — Expand Hnia student records and payment access
+
+- Added directory payment filters, student identity and contact cards, monthly tuition and billing rows, and recent receipt PDF and cashbook access. Existing confirmed checkout handles multiple tuition months and services.
+- Expanded confirmed student create and edit fields, using the shared identifier lock. Creation does not fabricate birth dates or addresses. Deletion rejects records with payment, receipt or charge history.
+- Added explicit routing for Ahla bik, exact first-name payment statements and pronoun-based payment statements with one preceding verified student. Ambiguity requires clarification and payment still requires confirmation.
+- Operations: Local changes only. No live data writes, deployment or device walkthrough. Bulk import and app-sharing parity still need work.
+- Verification: Both TypeScript checks, Hnia data accuracy, Hnia payment drafts and 18 mobile card tests passed. The payment test covers the three phone phrases and confirms that draft generation performs no payment write.

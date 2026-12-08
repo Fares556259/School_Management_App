@@ -1,4 +1,4 @@
-import { preparePaymentAction, recordStudentPayment, executeTeacherPayment, executeTeacherOvertime } from "@/lib/agent/paymentActions";
+import { readStudentBilling, recordStudentPayment, executeTeacherPayment, executeTeacherOvertime } from "@/lib/agent/paymentActions";
 import { querySchoolRecords, SCHOOL_RECORDS } from "./schoolRecords";
 import { FunctionDeclaration, SchemaType } from "@google/generative-ai";
 import { ToolContext } from "./readTools";
@@ -236,6 +236,9 @@ export const TOOLS: Record<string, ToolDefinition> = {
         properties: {
           query: { type: SchemaType.STRING, description: "Nom, prénom ou téléphone." },
           className: { type: SchemaType.STRING, description: "Nom de la classe (ex: '8ème B')." },
+          month: { type: SchemaType.NUMBER },
+          year: { type: SchemaType.NUMBER },
+          paymentStatus: { type: SchemaType.STRING, enum: ["PAID", "PARTIAL", "UNPAID"], format: "enum" },
           limit: { type: SchemaType.NUMBER, description: "Nombre maximum d'élèves par page (100). Le total inclut tous les résultats." },
           offset: { type: SchemaType.NUMBER, description: "Décalage de pagination : utiliser nextOffset pour la page suivante." },
         },
@@ -309,11 +312,20 @@ export const TOOLS: Record<string, ToolDefinition> = {
       description: "Inscrire un nouvel élève dans une classe.",
       parameters: {
         type: SchemaType.OBJECT,
-        required: ["name", "surname", "className"],
+        required: ["name", "surname", "sex"],
         properties: {
           name: { type: SchemaType.STRING, description: "Prénom de l'élève." },
           surname: { type: SchemaType.STRING, description: "Nom de famille de l'élève." },
           className: { type: SchemaType.STRING, description: "Classe d'affectation (ex: '8ème B')." },
+          nationalId: { type: SchemaType.STRING, description: "Identifiant unique, conserver les zéros initiaux." },
+          tuitionOverrides: { type: SchemaType.ARRAY, description: "Tarifs explicites pour les mois concernés, y compris 0 DT.", items: { type: SchemaType.OBJECT, required: ["period", "amount"], properties: { period: { type: SchemaType.STRING, description: "AAAA-MM" }, amount: { type: SchemaType.NUMBER } } } },
+          sex: { type: SchemaType.STRING, enum: ["MALE", "FEMALE"], format: "enum" },
+          birthday: { type: SchemaType.STRING, description: "Date de naissance AAAA-MM-JJ si connue." },
+          levelNumber: { type: SchemaType.NUMBER, description: "Niveau pour un élève sans classe." },
+          phone: { type: SchemaType.STRING, description: "Téléphone de l’élève." },
+          address: { type: SchemaType.STRING },
+          img: { type: SchemaType.STRING, description: "URL de la photo jointe par l’administrateur." },
+          parentNameOrPhone: { type: SchemaType.STRING, description: "Parent existant à rattacher." },
           parentPhone: { type: SchemaType.STRING, description: "Numéro de téléphone du parent." },
           parentName: { type: SchemaType.STRING, description: "Nom du parent." },
           customTuition: { type: SchemaType.NUMBER, description: "Frais de scolarité personnalisés (si dérogation)." },
@@ -712,8 +724,8 @@ Confirmer l'enregistrement de ces heures d'absence ?`;
 
   get_student_billing: {
     name: "get_student_billing", description: "Consulter les mois non soldés et services attribués avant de préparer un encaissement.", requiresConfirmation: false,
-    declaration: { name: "get_student_billing", description: "Lire la scolarité, inscription, transport, garde et services attribués de l’élève avec leurs soldes exacts.", parameters: { type: SchemaType.OBJECT, required: ["studentNameOrId"], properties: { studentNameOrId: { type: SchemaType.STRING }, className: { type: SchemaType.STRING } } } },
-    execute: async (args, context) => { const prepared = await preparePaymentAction('record_payment', { ...args, items: [] }, context); return { success: true, ...prepared?.display.payment, formattedText: JSON.stringify(prepared?.display.payment) }; },
+    declaration: { name: "get_student_billing", description: "Consulter les montants payés et restants. Filtrer par kind ou period quand une catégorie ou période est demandée.", parameters: { type: SchemaType.OBJECT, required: ["studentNameOrId"], properties: { studentNameOrId: { type: SchemaType.STRING }, className: { type: SchemaType.STRING }, kind: { type: SchemaType.STRING, enum: ["TUITION", "REGISTRATION", "TRANSPORT", "GARDE"], format: "enum" }, period: { type: SchemaType.STRING, description: "YYYY-MM pour un mois, YYYY-YYYY pour une inscription annuelle" } } } },
+    execute: readStudentBilling,
   },
   set_teacher_overtime: {
     name: "set_teacher_overtime", description: "Proposer un ajout au salaire : heures × taux ou montant forfaitaire. Ne verse aucun salaire.", requiresConfirmation: true,
@@ -2423,6 +2435,8 @@ Confirmer l'enregistrement de cette dépense ?`;
         properties: {
           studentNameOrId: { type: SchemaType.STRING, description: "Nom ou identifiant de l'élève." },
           className: { type: SchemaType.STRING, description: "Classe actuelle de l'élève (optionnel pour lever toute ambiguïté)." },
+          nationalId: { type: SchemaType.STRING, description: "Identifiant unique, conserver les zéros initiaux." },
+          tuitionOverrides: { type: SchemaType.ARRAY, description: "Tarifs explicites pour les mois concernés, y compris 0 DT.", items: { type: SchemaType.OBJECT, required: ["period", "amount"], properties: { period: { type: SchemaType.STRING, description: "AAAA-MM" }, amount: { type: SchemaType.NUMBER } } } },
           name: { type: SchemaType.STRING, description: "Nouveau prénom de l'élève." },
           surname: { type: SchemaType.STRING, description: "Nouveau nom de famille de l'élève." },
           newClassName: { type: SchemaType.STRING, description: "Nouvelle classe d'affectation / transfert (ex: '2B')." },
@@ -2430,7 +2444,7 @@ Confirmer l'enregistrement de cette dépense ?`;
           phone: { type: SchemaType.STRING, description: "Nouveau téléphone personnel de l'élève." },
           address: { type: SchemaType.STRING, description: "Nouvelle adresse de domicile." },
           birthday: { type: SchemaType.STRING, description: "Date de naissance (AAAA-MM-JJ)." },
-          sex: { type: SchemaType.STRING, description: "Sexe ('MALE' ou 'FEMALE')." },
+          sex: { type: SchemaType.STRING, enum: ["MALE", "FEMALE"], format: "enum" },
           img: { type: SchemaType.STRING, description: "URL de la photo de profil / avatar." },
           parentNameOrPhone: { type: SchemaType.STRING, description: "Nom ou numéro de téléphone du parent à associer." },
         },

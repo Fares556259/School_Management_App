@@ -53,12 +53,12 @@ export const PAYMENT_ACTIONS = new Set([
 ]);
 
 /** Names must identify one person in this school. Ambiguous matches never select the first row. */
-async function exactPerson(
+export async function exactPerson(
   role: "student" | "teacher",
   query: unknown,
   schoolId: string,
   className?: string,
-) {
+): Promise<{ id: string; name: string; surname: string; class?: { name: string } | null }> {
   if (typeof query !== "string" || !query.trim())
     throw new Error("Précisez le nom complet ou l’identifiant.");
   const text = query.trim(),
@@ -81,6 +81,7 @@ async function exactPerson(
       },
     );
   }
+  if (role === "student") OR.push({ nationalId: text });
   const rows =
     role === "student"
       ? await prisma.student.findMany({
@@ -192,6 +193,46 @@ export function studentPaymentChoices(
     }
   return choices;
 }
+export async function readStudentBilling(
+  args: { studentNameOrId: string; className?: string; kind?: string; period?: string },
+  context: ToolContext,
+) {
+  const person = await exactPerson("student", args.studentNameOrId, context.schoolId, args.className);
+  const billing = await getStudentBilling(context.schoolId, person.id);
+  const beneficiary = [`${person.name} ${person.surname}`.trim(), person.class?.name].filter(Boolean).join(" · ");
+  const choices = studentPaymentChoices(billing);
+  const rows = billing.charges.filter((charge) => charge.academicYear === billing.academicYear).map((charge) => ({
+    kind: charge.kind, period: charge.period, label: charge.categoryName ?? kindLabel(charge.kind),
+    paid: charge.paidAmount, due: roundMoney(Math.max(0, charge.amount - charge.paidAmount)),
+  }));
+  for (const payment of billing.payments) {
+    const period = periodLabel(payment.month, payment.year);
+    const startYear = payment.month >= 9 ? payment.year : payment.year - 1;
+    if (`${startYear}-${startYear + 1}` !== billing.academicYear) continue;
+    if (payment.status !== "PAID" && payment.status !== "PARTIAL") continue;
+    rows.push({ kind: "TUITION", period, label: kindLabel("TUITION"), paid: payment.amount,
+      due: choices.find((choice) => choice.kind === "TUITION" && choice.period === period)?.due ?? 0 });
+  }
+  for (const choice of choices) {
+    if (!rows.some((row) => row.kind === choice.kind && row.period === choice.period)) {
+      rows.push({ kind: choice.kind, label: choice.label, period: choice.period, paid: 0, due: choice.due });
+    }
+  }
+  const selected = rows.filter((row) => (!args.kind || row.kind === args.kind) &&
+    (!args.period || row.period === args.period));
+  const language = context.language === "ar" ? "ar" : context.language === "en" ? "en" : "fr";
+  const copy = {
+    fr: { paid: "Payé", due: "Reste à payer", empty: "Aucun frais correspondant dans le dossier." },
+    en: { paid: "Paid", due: "Still due", empty: "No matching charge in the billing record." },
+    ar: { paid: "مدفوع", due: "المتبقي", empty: "لا توجد رسوم مطابقة في الملف." },
+  }[language];
+  const money = new Intl.NumberFormat(language, { maximumFractionDigits: 3 });
+  const lines = selected.map((row) =>
+    `• ${row.label} · ${row.period} — ${copy.paid} ${money.format(row.paid)} TND · ${copy.due} ${money.format(row.due)} TND`);
+  return { success: true, studentId: person.id, beneficiary, rows: selected,
+    formattedText: `**${beneficiary}**\n\n${lines.length ? lines.join("\n") : copy.empty}` };
+}
+
 export async function teacherPaymentState(
   schoolId: string,
   teacherId: string,

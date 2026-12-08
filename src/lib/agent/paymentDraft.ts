@@ -4,7 +4,7 @@ import { explicitCurrencyAmounts } from './purchaseDraft';
 import { schoolMonth } from './dataAccuracy';
 import { outputText } from './outputLanguage';
 
-const DERJA_PAYMENT_VERB = '(?:(?:kh[aâe]?|5a|xa)l+[ae]?s(?:etna|itna|ni|na)?|خلّ?ص(?:تنا|نا|ني))';
+const DERJA_PAYMENT_VERB = '(?:(?:kh[aâe]?|5a|xa)l+[ae]?s(?:etna|etni|itna|itni|ni|na)?|خلّ?ص(?:تنا|نا|ني))';
 export const PAYMENT_WORDS = new RegExp(DERJA_PAYMENT_VERB, 'iu');
 const NAMED_PAYMENT = new RegExp(
   `^(.+?)\\s+(${DERJA_PAYMENT_VERB}|a\\s+(?:pay[ée]|r[ée]gl[ée])|paid(?:\\s+me)?)(?=\\s|$)([\\s\\S]*)$`,
@@ -31,6 +31,13 @@ function monthNumber(name: string) {
   return null;
 }
 
+export function getPronounPayment(message: string): string | null {
+  const text = message.trim();
+  if (/[?؟]\s*$/.test(text)) return null;
+  return text.match(/^(?:elle|ella|il|she|he)\s+(a\s+(?:pay[ée]|regl[ée]|régl[ée])|paid(?:\s+me)?)(?:\s.*)?$/iu)
+    ? text.replace(/^\S+\s+/, '') : null;
+}
+
 export function resumePaymentClarification(
   reply: string,
   history: { role: string; content: string }[],
@@ -50,12 +57,23 @@ export function paymentMonthFollowup(reply: string): number | null {
   return monthNumber(match[1]);
 }
 
+export function billingStatusFollowup(message: string): { kind?: string; currentMonth?: boolean } | null {
+  const text = message.trim();
+  if (/^(?:chn(?:w|ou)a|chnou|chneya)\s+(?:il\s+)?kh[aâe]?l+[ae]?s\b/iu.test(text) ||
+      /^(?:what has (?:he|she) paid|qu[’']a-t-il payé|qu[’']a-t-elle payé)/iu.test(text)) return {};
+  if (/^(?:khalsa\s+l[’' ]*inscription\b|(?:est-ce que\s+)?l[’']inscription\s+est\s+payée\b|is (?:his |her |the )?registration paid\b)/iu.test(text))
+    return { kind: "REGISTRATION" };
+  if (/^transport\s+(?:zeda\s+)?(?:pour\s+)?ce mois[ .!?]*$/iu.test(text))
+    return { kind: "TRANSPORT", currentMonth: true };
+  return null;
+}
+
 /** A named payment statement becomes a real proposal, never a narrative claim or an inferred price. */
 export async function getNamedPaymentDraft(message: string, context: ToolContext): Promise<{
   toolName?: 'record_payment' | 'record_parent_payment'; args?: Record<string, any>; beneficiary?: string; clarification?: string;
   suggestions?: string[];
 } | null> {
-  if (/[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
+  if (billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
   const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
   let commandTarget = command?.[2] ?? '';
   const method = commandTarget.match(COMMAND_METHOD);
@@ -81,6 +99,7 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   if (amounts.length > 1 || (amounts.length === 1 && (!Number.isFinite(amounts[0]) || amounts[0] <= 0))) return { clarification: outputText(context.language, 'Précisez un seul montant reçu, strictement positif, en DT.', 'Specify one positive amount received in TND.', 'يرجى تحديد مبلغ مستلم واحد موجب بالدينار.') };
   const parts = query.split(/\s+/);
   const conditions: any[] = [{ id: query }, { username: { equals: query, mode: 'insensitive' } }];
+  if (parts.length === 1) conditions.push({ name: { equals: query, mode: 'insensitive' } });
   for (let i = 1; i < parts.length; i++) {
     const first = parts.slice(0, i).join(' '), last = parts.slice(i).join(' ');
     conditions.push({ name: { equals: first, mode: 'insensitive' }, surname: { equals: last, mode: 'insensitive' } }, { name: { equals: last, mode: 'insensitive' }, surname: { equals: first, mode: 'insensitive' } });

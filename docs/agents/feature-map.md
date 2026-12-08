@@ -34,3 +34,5 @@ Operational and historical tools: read `scripts/README.md` and `scripts/legacy/I
 Hnia mobile student collections use `src/lib/agent/paymentDraft.ts` for parsing and `src/lib/agent/mobileConfirmation.ts` for confirmation. The official PDF and receipt-linked income entries are available through `src/app/api/mobile/admin/billing-receipt/[id]/route.ts`.
 
 Hnia finance, class and timetable cards derive from `src/lib/agent/readPresentation.ts` and render in the mobile repository's `HniaDataCard.tsx` and `HniaWidgets.tsx`. Edit requests reuse the confirmation workflow.
+
+Student directory and profile tools are in `src/lib/telegram/tools/{readTools,academicTools}.ts`. Hnia presents their results via `src/lib/agent/readPresentation.ts` and reuses the authenticated billing receipt route.

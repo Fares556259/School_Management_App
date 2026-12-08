@@ -100,3 +100,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Hnia recognizes explicit tuition collection commands and links confirmed student payments to their official receipt PDF and matching cashbook entries. See the agent change log.
 
 2026-12-08 — Hnia presents finance, classes and timetable on mobile with shortcuts to confirmation-gated edits. See the agent change log.
+
+2026-12-08 — Hnia mobile student directory, profile, billing and reviewed edits expanded. Short greetings and payment references from the preceding single-student result are handled locally. See the agent change log.

@@ -17,6 +17,21 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
     name: /^recettes$/iu.test(ledger[1]) ? 'get_incomes' : 'get_expenses',
     args: ledger[2] ? { year: Number(ledger[2]), month: Number(ledger[3]) } : {},
   };
+  if (/^(?:liste des )?(?:élèves|étudiants)$|^list students$/iu.test(text)) return { name: 'get_students', args: {} };
+  const directory = text.match(/^élèves (payés|partiels|non payés)(?: (\d{4})-(0[1-9]|1[0-2]))?(?: classe (.+))?$/iu);
+  if (directory) {
+    const statuses: Record<string, string> = { 'payés': 'PAID', partiels: 'PARTIAL', 'non payés': 'UNPAID' };
+    return { name: 'get_students', args: {
+      paymentStatus: statuses[directory[1].toLowerCase()],
+      ...(directory[4] && { className: directory[4] }),
+      ...(directory[2] ? { year: Number(directory[2]), month: Number(directory[3]) } : {}),
+    } };
+  }
+  const student = text.match(/^(fiche|paiements) de l[’']élève (.+)$/iu);
+  if (student) return {
+    name: student[1].toLowerCase() === 'fiche' ? 'get_student_profile' : 'get_student_billing',
+    args: { studentNameOrId: student[2] },
+  };
   const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
   if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
   if(/^(?:caisse(?: du jour)?|point de caisse|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};

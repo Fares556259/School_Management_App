@@ -1,3 +1,7 @@
+import { exactPerson } from "@/lib/agent/paymentActions";
+import { normalizeStudentNationalId, withUniqueStudentIdentifiers } from "@/lib/studentIdentifier";
+import { schoolDate, schoolDayRange } from "@/lib/agent/dataAccuracy";
+import { randomUUID } from "node:crypto";
 import { tuitionBalance, roundMoney, schoolMonth } from "@/lib/agent/dataAccuracy";
 import { getHalfBoundaryMonths } from '@/lib/serverTuition';
 import { studentTuitionForMonth } from '@/lib/tuitionPolicy';
@@ -10,6 +14,38 @@ import { WriteToolResult } from "./writeTools";
 import { resolveClassByName } from "./classResolver";
 import { buildNameSearchConditions, cleanHonorifics } from "./nameSearch";
 import { resolveStudentByName, resolveParentByName, resolveTeacherByName, resolveStaffByName, resolveSubjectByName } from "./entityResolvers";
+
+type StudentRegistrationFields = {
+  nationalId?: string;
+  birthday?: string;
+  phone?: string;
+  address?: string;
+  img?: string;
+  tuitionOverrides?: { period: string; amount: number }[];
+  customTuition?: number;
+};
+
+function studentRegistrationFields(args: StudentRegistrationFields) {
+  const amountIsValid = (amount: number) => Number.isFinite(amount) && amount >= 0 &&
+    amount <= 1000000 && Math.abs(amount * 1000 - Math.round(amount * 1000)) < 0.00001;
+  const periods = new Set<string>();
+  for (const { period, amount } of args.tuitionOverrides ?? []) {
+    if (!/^\d{4}-(?:0[1-6]|09|1[0-2])$/.test(period) || !amountIsValid(amount) || periods.has(period))
+      throw new Error("Tarifs mensuels invalides ou répétés.");
+    periods.add(period);
+  }
+  if (args.customTuition !== undefined && !amountIsValid(args.customTuition))
+    throw new Error("Tarif de scolarité invalide.");
+  if (args.birthday) {
+    schoolDayRange(args.birthday);
+    if (args.birthday > schoolDate()) throw new Error("Date de naissance future.");
+  }
+  return {
+    ...(args.nationalId !== undefined && { nationalId: normalizeStudentNationalId(args.nationalId) ?? null }),
+    ...(args.birthday !== undefined && { birthday: args.birthday ? new Date(`${args.birthday}T00:00:00Z`) : null }),
+    ...(args.customTuition !== undefined && { customTuition: args.customTuition }),
+  };
+}
 
 /**
  * Tool: get_student_profile
@@ -56,7 +92,7 @@ export async function getStudentProfileTool(
   let student = await prisma.student.findFirst({
     where: {
       schoolId: context.schoolId,
-      id: query,
+      OR: [{ id: raw }, { nationalId: raw }, { id: query }],
     },
     include: {
       class: true,
@@ -261,6 +297,7 @@ export async function getStudentProfileTool(
       period: formatMonthFrench(mKey),
       month: monthIdx,
       year: yearVal,
+      fee: balance.fee,
       amountPaid: `${amountPaid} DT`,
       remainingDue: `${remainingDue} DT`,
       status: isPaid ? "PAID" : isPartial ? "PARTIAL" : "UNPAID",
@@ -273,15 +310,31 @@ export async function getStudentProfileTool(
     (sum, m) => roundMoney(sum + parseFloat(m.amountPaid)),
     0
   );
-  const annualTuitionTotal = Math.round(standardTuition * (halfBoundaryMonths ? 9 : 10) * 1000) / 1000;
-  const totalRemainingDue = Math.max(0, annualTuitionTotal - totalPaidThisYear);
+  const annualTuitionTotal = roundMoney(tuitionSchedule.reduce((sum, row) => sum + row.fee, 0));
+  const totalRemainingDue = roundMoney(tuitionSchedule.reduce((sum, row) => sum + parseFloat(row.remainingDue), 0));
   const paidMonthsCount = tuitionSchedule.filter((m) => m.status === "PAID").length;
   const partialMonthsCount = tuitionSchedule.filter((m) => m.status === "PARTIAL").length;
   const unpaidMonthsCount = tuitionSchedule.filter((m) => m.status === "UNPAID").length;
 
+  const receipts = await prisma.studentBillingReceipt.findMany({
+    where: { schoolId: context.schoolId, studentId: student.id },
+    orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+    take: 20,
+    select: { id: true, paidAt: true, amount: true, paymentMethod: true },
+  });
+
   return {
     found: true,
     student: {
+      id: student.id,
+      nationalId: student.nationalId,
+      birthday: student.birthday?.toISOString().slice(0, 10),
+      sex: student.sex,
+      address: student.address,
+      phone: student.phone,
+      photoUrl: student.img,
+      customTuition: student.customTuition,
+      tuitionOverrides: student.tuitionOverrides,
       fullName: `${student.name} ${student.surname}`,
       class: student.class?.name || "Sans classe",
       level: student.level ? `Niveau ${student.level.level}` : "N/A",
@@ -292,7 +345,7 @@ export async function getStudentProfileTool(
         totalRemainingDue: `${totalRemainingDue} DT`,
         monthsBreakdown: `${paidMonthsCount} soldés, ${partialMonthsCount} partiels, ${unpaidMonthsCount} impayés`,
       },
-      parent: student.parent
+      parent: student.parent?.schoolId === context.schoolId
         ? {
             name: `${student.parent.name} ${student.parent.surname}`,
             phone: student.parent.phone,
@@ -300,6 +353,7 @@ export async function getStudentProfileTool(
           }
         : null,
       tuitionSchedule,
+      receipts: receipts.map(receipt => ({ ...receipt, paidAt: receipt.paidAt.toISOString() })),
       attendance30Days: {
         absences: absencesCount,
         retards: latesCount,
@@ -606,22 +660,25 @@ export async function createStudentTool(
   args: {
     name: string;
     surname: string;
-    className: string;
+    className?: string;
+    levelNumber?: number;
+    parentNameOrPhone?: string;
     parentPhone?: string;
     parentName?: string;
     customTuition?: number;
     sex?: "MALE" | "FEMALE";
-  },
+  } & StudentRegistrationFields,
   context: ToolContext
 ): Promise<WriteToolResult> {
-  const className = args.className.trim();
+  const className = args.className?.trim();
+  const registration = studentRegistrationFields(args);
   const studentName = args.name.trim();
   const studentSurname = args.surname.trim();
 
   // Find class
   const targetClass = await resolveClassByName(context.schoolId, args.className);
 
-  if (!targetClass) {
+  if (className && !targetClass) {
     return {
       success: false,
       message: `La classe "${args.className}" n'existe pas. Veuillez d'abord la créer.`,
@@ -629,63 +686,65 @@ export async function createStudentTool(
     };
   }
 
-  // Handle parent
-  let parentId: string | null = null;
-  if (args.parentPhone) {
-    const cleanPhone = args.parentPhone.replace(/[\s\-\.\+]/g, "").trim();
-    let parent = await prisma.parent.findFirst({
-      where: {
-        OR: [
-          { phone: cleanPhone },
-          ...(cleanPhone.startsWith("216") && cleanPhone.length === 11 ? [{ phone: cleanPhone.slice(3) }] : []),
-          ...(!cleanPhone.startsWith("216") && cleanPhone.length === 8 ? [{ phone: `216${cleanPhone}` }] : []),
-        ],
-      },
-    });
-
-    if (parent && parent.schoolId !== context.schoolId) {
-      return {
-        success: false,
-        message: `⚠️ Le numéro de téléphone <code>${cleanPhone}</code> existe déjà dans le système. Impossible de créer ou lier ce parent.`,
-        summary: "Téléphone déjà utilisé dans le système",
-        data: null,
-      };
-    }
-
-    if (!parent) {
-      const pName = args.parentName || `Parent de ${studentName}`;
-      parent = await prisma.parent.create({
-        data: {
-          id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-          username: `parent_${cleanPhone}`,
-          name: pName.split(" ")[0] || "Parent",
-          surname: pName.split(" ").slice(1).join(" ") || studentSurname,
-          phone: cleanPhone,
-          address: "Tunis",
-          schoolId: context.schoolId,
-        },
-      });
-    }
-    parentId = parent.id;
+  const level = targetClass ? { id: targetClass.levelId } : await prisma.level.findFirst({
+    where: { schoolId: context.schoolId, ...(args.levelNumber !== undefined && { level: args.levelNumber }) },
+    orderBy: { level: "asc" }, select: { id: true },
+  });
+  if (!level) return { success: false, message: "Choisissez un niveau existant.", summary: "Niveau introuvable" };
+  if (!studentName || !studentSurname || !args.sex) {
+    return { success: false, message: "Prénom, nom et sexe sont obligatoires.", summary: "Identité incomplète" };
+  }
+  const existingParent = args.parentNameOrPhone
+    ? await resolveParentByName(context.schoolId, args.parentNameOrPhone) : null;
+  if (args.parentNameOrPhone && !existingParent) {
+    return { success: false, message: "Parent introuvable ou ambigu.", summary: "Parent introuvable" };
   }
 
-  const username = `${studentName.toLowerCase().replace(/[^a-z]/g, "")}.${Date.now().toString().slice(-4)}`;
+  const student = await withUniqueStudentIdentifiers(context.schoolId, [{ nationalId: registration.nationalId }], async (tx) => {
+    let parentId = existingParent?.id ?? null;
+    if (args.parentPhone && !parentId) {
+      const cleanPhone = args.parentPhone.replace(/[\s\-\.\+]/g, "").trim();
+      let parent = await tx.parent.findFirst({
+        where: { OR: [{ phone: cleanPhone }, { phone: cleanPhone.length === 8 ? `216${cleanPhone}` : cleanPhone.slice(-8) }] },
+      });
+      if (parent && parent.schoolId !== context.schoolId) {
+        throw new Error("Ce téléphone ne peut pas être associé à un parent de cette école.");
+      }
 
-  const student = await prisma.$transaction(async (tx) => {
+      if (!parent) {
+        const pName = args.parentName || `Parent de ${studentName}`;
+        parent = await tx.parent.create({
+          data: {
+            id: `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+            username: `parent_${cleanPhone}`,
+            name: pName.split(" ")[0] || "Parent",
+            surname: pName.split(" ").slice(1).join(" ") || studentSurname,
+            phone: cleanPhone,
+            address: "",
+            schoolId: context.schoolId,
+          },
+        });
+      }
+      parentId = parent.id;
+  }
+
+    const id = randomUUID();
     const newStudent = await tx.student.create({
       data: {
-        id: `s_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-        username,
+        id,
+        username: `student_${id}`,
         name: studentName,
         surname: studentSurname,
-        classId: targetClass.id,
-        levelId: targetClass.levelId,
+        classId: targetClass?.id ?? null,
+        levelId: level.id,
         parentId,
-        customTuition: args.customTuition || null,
-        sex: args.sex || "MALE",
-        address: "Tunis",
-        bloodType: "O+",
-        birthday: new Date(2012, 0, 1),
+        ...registration,
+        tuitionOverrides: Object.fromEntries((args.tuitionOverrides ?? []).map(row => [row.period, row.amount])),
+        sex: args.sex!,
+        phone: args.phone?.trim() || null,
+        img: args.img || null,
+        address: args.address?.trim() || "",
+        bloodType: "",
         schoolId: context.schoolId,
       },
     });
@@ -696,7 +755,7 @@ export async function createStudentTool(
         performedBy: `Hnia AI (Telegram / ${context.adminName})`,
         entityType: "Student",
         entityId: newStudent.id,
-        description: `[Hnia AI Telegram] Inscription élève : ${studentName} ${studentSurname} en classe ${targetClass.name}`,
+        description: `[Hnia AI Telegram] Inscription élève : ${studentName} ${studentSurname} en classe ${targetClass?.name || "Sans classe"}`,
         schoolId: context.schoolId,
       },
     });
@@ -709,8 +768,8 @@ export async function createStudentTool(
 
   return {
     success: true,
-    message: `✅ L'élève **${studentName} ${studentSurname}** a été inscrit avec succès en classe **${targetClass.name}** (Identifiant : ${student.username}).`,
-    summary: `Inscription de ${studentName} ${studentSurname} (${targetClass.name})`,
+    message: `✅ L'élève **${studentName} ${studentSurname}** a été inscrit avec succès en classe **${targetClass?.name || "Sans classe"}** (Identifiant : ${student.username}).`,
+    summary: `Inscription de ${studentName} ${studentSurname} (${targetClass?.name || "Sans classe"})`,
     data: { studentId: student.id, username: student.username },
   };
 }
@@ -1265,10 +1324,11 @@ export async function updateStudentTool(
     sex?: "MALE" | "FEMALE";
     img?: string;
     parentNameOrPhone?: string;
-  },
+  } & StudentRegistrationFields,
   context: ToolContext
 ): Promise<WriteToolResult> {
-  const student = await resolveStudentByName(context.schoolId, args.studentNameOrId, args.className);
+  const target = await exactPerson("student", args.studentNameOrId, context.schoolId, args.className);
+  const student = await prisma.student.findFirst({ where: { id: target.id, schoolId: context.schoolId } });
   if (!student) {
     return {
       success: false,
@@ -1277,8 +1337,11 @@ export async function updateStudentTool(
     };
   }
 
-  const updateData: any = {};
+  const registration = studentRegistrationFields(args);
+  const updateData: any = { ...registration };
   const changeDescriptions: string[] = [];
+  if (args.nationalId !== undefined) changeDescriptions.push("Identifiant unique");
+  if (args.tuitionOverrides?.length) changeDescriptions.push("Tarifs par mois");
 
   if (args.name && args.name.trim() !== student.name) {
     updateData.name = args.name.trim();
@@ -1365,7 +1428,7 @@ export async function updateStudentTool(
     }
   }
 
-  if (Object.keys(updateData).length === 0) {
+  if (Object.keys(updateData).length === 0 && !args.tuitionOverrides?.length) {
     return {
       success: false,
       message: "Aucune modification spécifiée pour cet élève.",
@@ -1373,9 +1436,21 @@ export async function updateStudentTool(
     };
   }
 
-  await prisma.$transaction(async (tx) => {
+  await withUniqueStudentIdentifiers(context.schoolId, [{ nationalId: registration.nationalId, studentId: student.id }], async (tx) => {
+    if (args.tuitionOverrides?.length) {
+      const [current] = await tx.$queryRaw<{ tuitionOverrides: unknown }[]>`
+        SELECT "tuitionOverrides" FROM "Student"
+        WHERE id = ${student.id} AND "schoolId" = ${context.schoolId} FOR UPDATE
+      `;
+      if (!current) throw new Error("Élève introuvable dans cette école.");
+      const overrides = current.tuitionOverrides;
+      updateData.tuitionOverrides = {
+        ...(overrides && typeof overrides === "object" && !Array.isArray(overrides) ? overrides : {}),
+        ...Object.fromEntries(args.tuitionOverrides.map(row => [row.period, row.amount])),
+      };
+    }
     await tx.student.update({
-      where: { id: student.id },
+      where: { id: student.id, schoolId: context.schoolId },
       data: updateData,
     });
 
@@ -1417,7 +1492,8 @@ export async function deleteStudentTool(
   },
   context: ToolContext
 ): Promise<WriteToolResult> {
-  const student = await resolveStudentByName(context.schoolId, args.studentNameOrId, args.className);
+  const target = await exactPerson("student", args.studentNameOrId, context.schoolId, args.className);
+  const student = await prisma.student.findFirst({ where: { id: target.id, schoolId: context.schoolId }, include: { class: true } });
   if (!student) {
     return {
       success: false,
@@ -1430,14 +1506,22 @@ export async function deleteStudentTool(
   const studentClassName = (student as any).class?.name || "Non classé";
 
   await prisma.$transaction(async (tx) => {
+    const scope = { studentId: student.id, schoolId: context.schoolId };
+    const [payments, receipts, charges] = await Promise.all([
+      tx.payment.count({ where: scope }),
+      tx.studentBillingReceipt.count({ where: scope }),
+      tx.studentCharge.count({ where: scope }),
+    ]);
+    if (payments || receipts || charges) {
+      throw new Error("Ce dossier contient un historique financier. La suppression est impossible.");
+    }
+
     // 1. Delete associated attendances
     await tx.attendance.deleteMany({ where: { studentId: student.id } });
     // 2. Delete associated grades
     await tx.grade.deleteMany({ where: { studentId: student.id } });
     // 3. Delete exam results
     await tx.result.deleteMany({ where: { studentId: student.id } });
-    // 4. Delete payments
-    await tx.payment.deleteMany({ where: { studentId: student.id } });
     // 5. Delete notifications
     await tx.notification.deleteMany({ where: { studentId: student.id } });
     // 6. Unlink target notices

@@ -95,3 +95,5 @@ For any next task, inspect fresh logs/schema and verify only within the user's a
 Hnia mobile tuition commands can prepare an editable confirmation card with the requested month and method. Confirmed student payments expose the official PDF and linked income entries by receipt ID in the updated mobile client. These changes are local and await device verification.
 
 Hnia mobile formats monthly finance and its 12-month trend, class directories and timetable sessions from school-scoped tools. Edit shortcuts draft requests for the existing reviewed mutations. Device verification remains pending.
+
+Hnia mobile presents student profiles, directory payment filters, balances and recent receipts. Student creation and updates accept identification, contact and per-month tuition fields. Deletion checks for financial history. The phone examples for short greetings and payment statements now have explicit routing paths. Live device verification is pending.

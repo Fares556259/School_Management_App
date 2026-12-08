@@ -53,6 +53,20 @@ export function buildActionCardMetadata(toolCallId: string, toolName: string, ar
   return { ...card, reviewFingerprint: actionReviewFingerprint(toolCallId, toolName, args) };
 }
 
+function studentDetailFields(args: Record<string, any>) {
+  const labels: Record<string, string> = {
+    nationalId: "Identifiant unique", birthday: "Naissance", sex: "Sexe",
+    phone: "Téléphone élève", address: "Adresse", parentNameOrPhone: "Parent",
+    levelNumber: "Niveau", img: "Photo",
+  };
+  return [
+    ...Object.entries(labels).filter(([key]) => args[key] !== undefined)
+      .map(([key, label]) => ({ label, value: key === "img" ? "Photo jointe" : String(args[key] || "Effacer") })),
+    ...(args.tuitionOverrides || []).map((row: { period: string; amount: number }) =>
+      ({ label: `Tarif ${row.period}`, value: `${row.amount} DT` })),
+  ];
+}
+
 function buildActionCardContent(
   toolCallId: string,
   toolName: string,
@@ -138,7 +152,8 @@ function buildActionCardContent(
         { label: "Nom & Prénom", value: `${args.name || ""} ${args.surname || ""}`.trim() || "Nouvel élève" },
         { label: "Classe", value: args.className || "Non assignée" },
         { label: "Contact Parent", value: args.parentPhone || args.parentName || "Non renseigné" },
-        { label: "Frais mensuels", value: args.customTuition ? `${args.customTuition} DT` : "Standard" },
+        ...studentDetailFields(args),
+        { label: "Frais mensuels", value: args.customTuition != null ? `${args.customTuition} DT` : "Standard" },
       ],
     };
   }
@@ -198,11 +213,13 @@ function buildActionCardContent(
   }
 
   const editTitles: Record<string, string> = {
+    update_student: 'Modifier un élève',
     update_class: 'Modifier une classe', update_timetable_slot: 'Modifier une séance',
     reschedule_timetable_slot: 'Déplacer une séance', update_income: 'Modifier une recette',
     update_expense: 'Modifier une dépense',
   };
   const editFields: Record<string, string> = {
+    studentNameOrId: 'Élève', name: 'Prénom', surname: 'Nom', customTuition: 'Frais mensuels', newClassName: 'Nouvelle classe',
     className: 'Classe', newName: 'Nouveau nom', capacity: 'Capacité',
     supervisorNameOrId: 'Titulaire', levelNumber: 'Niveau',
     day: 'Jour', time: 'Heure de début', currentDay: 'Jour actuel', currentStartTime: 'Début actuel', targetDay: 'Nouveau jour',
@@ -220,9 +237,9 @@ function buildActionCardContent(
     confirmText,
     status: "PENDING",
     arguments: args,
-    fields: Object.entries(args)
-      .filter(([k]) => !k.startsWith("_") && k !== "schoolId" && k !== "adminId")
-      .map(([k, v]) => ({ label: editTitles[toolName] ? editFields[k] || k : k, value: typeof v === "object" ? JSON.stringify(v) : String(v) })),
+    fields: [...(toolName === "update_student" ? studentDetailFields(args) : []), ...Object.entries(args)
+      .filter(([k]) => (toolName !== "update_student" || !["nationalId", "birthday", "sex", "phone", "address", "parentNameOrPhone", "levelNumber", "img", "tuitionOverrides"].includes(k)) && !k.startsWith("_") && k !== "schoolId" && k !== "adminId")
+      .map(([k, v]) => ({ label: editTitles[toolName] ? editFields[k] || k : k, value: typeof v === "object" ? JSON.stringify(v) : String(v) }))],
   };
 }
 

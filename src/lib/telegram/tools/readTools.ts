@@ -27,6 +27,9 @@ export async function getStudentsTool(
     className?: string;
     limit?: number;
     offset?: number;
+    month?: number;
+    year?: number;
+    paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
   },
   context: ToolContext
 ) {
@@ -35,6 +38,14 @@ export async function getStudentsTool(
   const where: any = {
     schoolId: context.schoolId,
   };
+
+  const { month, year } = schoolMonth(args.month, args.year);
+  const paymentPeriod = { schoolId: context.schoolId, month, year, userType: "STUDENT" as const };
+  if (args.paymentStatus) {
+    where.payments = args.paymentStatus === "UNPAID"
+      ? { none: { ...paymentPeriod, status: { in: ["PAID", "PARTIAL"] } } }
+      : { some: { ...paymentPeriod, status: args.paymentStatus } };
+  }
 
   if (args.className) {
     const matched = await resolveClassByName(context.schoolId, args.className);
@@ -50,6 +61,7 @@ export async function getStudentsTool(
     const nameConds = buildNameSearchConditions(q);
     where.OR = [
       ...nameConds,
+      { nationalId: q },
       { username: { contains: q, mode: "insensitive" } },
       { phone: { contains: q, mode: "insensitive" } },
       {
@@ -72,6 +84,10 @@ export async function getStudentsTool(
         name: true,
         surname: true,
         phone: true,
+        nationalId: true,
+        address: true,
+        payments: { where: paymentPeriod, select: { status: true }, take: 1 },
+        serviceAssignments: { where: { schoolId: context.schoolId, active: true }, select: { kind: true } },
         customTuition: true,
         tuitionOverrides: true,
         class: {
@@ -109,6 +125,7 @@ export async function getStudentsTool(
     : null;
 
   return {
+    month, year,
     total: totalCount,
     classId: where.classId || null,
     returned: sortedStudents.length,
@@ -121,6 +138,12 @@ export async function getStudentsTool(
     formattedText: `**Élèves${args.className ? ` — classe ${args.className}` : ""} : ${totalCount} au total**\n\n` + sortedStudents.map((student,index) => `${offset+index+1}. **${student.name} ${student.surname}** — ${student.class?.name || "Sans classe"}`).join("\n") + `\n\n**${sortedStudents.length} affiché(s) sur ${totalCount}**${offset+sortedStudents.length<totalCount ? " — dites « page suivante » pour continuer." : " — liste complète pour ce filtre, vérifiée en base."}`,
     exactMatch,
     students: sortedStudents.map((s) => ({
+      id: s.id,
+      nationalId: s.nationalId,
+      address: s.address,
+      level: s.level?.level,
+      services: s.serviceAssignments?.map(item => item.kind) ?? [],
+      paymentStatus: s.payments?.[0]?.status ?? "UNPAID",
       fullName: `${s.name} ${s.surname}`,
       class: s.class?.name || "Sans classe",
       tuitionFee: `${s.customTuition ?? s.level?.tuitionFee ?? 450} DT`,

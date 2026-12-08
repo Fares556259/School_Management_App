@@ -12,9 +12,4 @@ export async function getStudentAdminSchool(): Promise<string> {
   return schoolId;
 }
 
-/** Keep identifiers as text, including leading zeroes. Blank explicitly clears it. */
-export function normalizeStudentNationalId(value: string | null | undefined): string | null | undefined {
-  if (value === undefined || value === null) return value;
-  if (typeof value !== "string") throw new Error("Invalid student identifier.");
-  return value.trim() || null;
-}
+export { normalizeStudentNationalId } from "@/lib/studentIdentifier";

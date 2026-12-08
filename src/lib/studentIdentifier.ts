@@ -33,3 +33,10 @@ export async function withUniqueStudentIdentifiers<T>(
     return write(tx);
   }, { isolationLevel: "ReadCommitted", maxWait: 5000, timeout: 20000 });
 }
+
+/** Keep identifiers as text, including leading zeroes. Blank explicitly clears it. */
+export function normalizeStudentNationalId(value: string | null | undefined): string | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (typeof value !== "string") throw new Error("Invalid student identifier.");
+  return value.trim() || null;
+}

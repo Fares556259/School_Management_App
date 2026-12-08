@@ -92,6 +92,9 @@ async function main() {
   assert.equal(finance.totalIncome,1000.5);assert.equal(finance.netProfit,800.25);assert.equal(finance.unpaidTuition,349.5);
   assert.deepEqual(finance.trend.at(-1),{month:'2025-09',income:1000.5,expense:200.25,net:800.25});
   assert.equal(finance.trend.length,12);
+  assert.deepEqual(getExactSchoolRead('Élèves non payés 2026-12'),{name:'get_students',args:{paymentStatus:'UNPAID',year:2026,month:12}});
+  assert.deepEqual(getExactSchoolRead('Fiche de l’élève 000123'),{name:'get_student_profile',args:{studentNameOrId:'000123'}});
+  assert.equal(getExactSchoolRead('Fiche de paie de Sonia'),null);
   assert.deepEqual(getExactSchoolRead('Emploi du temps 1A'),{name:'get_class_timetable',args:{className:'1A'}});
   assert.deepEqual(getExactSchoolRead('Liste des classes'),{name:'get_classes',args:{}});
   assert.deepEqual(getExactSchoolRead('Dépenses à modifier 2025-09'),{name:'get_expenses',args:{year:2025,month:9}});
