@@ -81,8 +81,14 @@ const VOICE_CANDIDATE_MODELS = [
  * - Focused school queries → relevant tools.
  * - Ambiguous queries / follow-ups (e.g. "Go", "Oui", "Fais-le") → top 16 universal tools so actions are never blocked.
  */
-export function getMobileDeclarations(userMessage: string): any[] {
-  const msg = (userMessage || "").trim();
+export function getMobileDeclarations(userMessage: string, previousUserMessage?: string): any[] {
+  const current = (userMessage || "").trim();
+  // Explicit continuations can reuse the previous user's domain. Bare confirmations
+  // still go through the action-card endpoint, and model text never selects tools.
+  const continuation = /^(?:et (?:pour|en|le|la|les)\s+|and (?:for|in|the)\s+|what about\s+|وماذا عن\s+|وبالنسبة إلى\s+)/iu.test(current);
+  const msg = continuation && previousUserMessage
+    ? `${current}\n${previousUserMessage}`
+    : current;
   const msgLower = msg.toLowerCase();
 
   const CHITCHAT_REGEX = /^(bonjour|salut|ahla(?: bik)?|aslema|salam|coucou|hello|hi|merci|chokran|merci beaucoup|qui es-tu|who are you|what(?:'s| is) your name|qui est hnia|tu peux faire quoi|présente-toi|aide-moi|tu sers à quoi|chnwa esm(?:e)?k(?: enti)?|chneya esm(?:e)?k|bye|au revoir|bonne soirée|bonne journée)[\s!?.]*$/i;
@@ -92,7 +98,7 @@ export function getMobileDeclarations(userMessage: string): any[] {
 
   const derjaHints = [
     /(?:masrouf|sraf|chrina|chrit)/i.test(msg) ? "dépense" : "",
-    /(?:khles|5las|flous|madakhil)/i.test(msg) || PAYMENT_WORDS.test(msg) ? "paiement finance" : "",
+    /(?:khles|5las|flous|madakhil|دفع|خلاص|تسديد|وصل|إيصال|مصروف|مصاريف|راتب|الصندوق)/iu.test(msg) || PAYMENT_WORDS.test(msg) ? "paiement finance" : "",
     /(?:mou3alem|m3alem)/i.test(msg) ? "enseignant" : "",
     /(?:talm|tlem|ya9raw|9esm)/i.test(msg) ? "élève classe" : "",
     /(?:8yeb|ghyeb)/i.test(msg) ? "absence" : "",
@@ -734,7 +740,8 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
 
   const genAI = new GoogleGenerativeAI(apiKey);
   // Tool selection is based on the user's intent, never the vocabulary injected by vision.
-  const declarations = getMobileDeclarations(intentMessage);
+  const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
+  const declarations = getMobileDeclarations(intentMessage, previousUserMessage);
   const permittedToolNames = new Set(declarations.map(tool => tool.name));
   const typedAmounts = explicitCurrencyAmounts(originalUserText || transcription || '');
   const proposalArgs = (name: string, args: Record<string, any>) => {

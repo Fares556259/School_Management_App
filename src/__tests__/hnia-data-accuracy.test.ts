@@ -92,6 +92,12 @@ async function main() {
   // Tool pruning must preserve the specialised data domains; exact shortcuts must not steal scope.
   assert(getMobileDeclarations('notes et examens des élèves de la classe 1A').some(tool=>tool.name==='get_student_grades'));
   assert(getMobileDeclarations('demande parent et notification').some(tool=>tool.name==='query_school_records'));
+  assert(getMobileDeclarations('سجّل دفع 170 دينار').some(tool => tool.name === 'record_payment'));
+  assert(getMobileDeclarations('ورّيني المصاريف').some(tool => tool.name === 'get_expenses'));
+  const attendanceFollowup = getMobileDeclarations('Et pour demain ?', 'Montre les absences');
+  assert(attendanceFollowup.some(tool => tool.name === 'get_attendance'));
+  assert.equal(getMobileDeclarations('Merci', 'Montre les absences').length, 0);
+  assert(!getMobileDeclarations('Oui', 'Encaisse le paiement').some(tool => tool.name === 'record_payment'));
   assert.equal(getMobileDeclarations('Aslema').length,0,'Tunisian greetings use the lightweight chat path');
   assert.equal(getMobileDeclarations('Chnwa esmk enti').length,0,'Tunisian identity questions do not ship school tools');
   const derjaTeachers=getMobileDeclarations('9adeh 3ana mn mou3alem fl ecole');assert(derjaTeachers.some(tool=>tool.name==='get_teachers'));assert(derjaTeachers.length<40);

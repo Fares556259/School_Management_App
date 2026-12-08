@@ -92,3 +92,7 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Assignment uploads use ASCII storage keys with unique IDs and keep the file extension, so Arabic filenames are accepted. The same file can be selected again after an upload error.
 
 2026-12-08 — Hnia mobile chat and transcription share a 50-second request deadline and propagate client cancellation. Timeouts return AI_TIMEOUT over JSON or the event stream.
+
+2026-12-08 — Hnia uses the preceding user request to route explicit short follow-ups. Action confirmation remains in the review-card workflow.
+
+2026-12-08 — Arabic payment, receipt, expense, payroll and cashbook vocabulary now routes mobile Hnia to finance tools.
