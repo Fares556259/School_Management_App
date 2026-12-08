@@ -114,3 +114,9 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Changes: The named-payment parser recognizes French and English payment commands and preserves an explicit tuition period and supported payment method. Existing action cards provide the editable review. Confirmation and history return the saved receipt ID. The mobile admin receipt route serves the official PDF and income lines scoped to the authenticated school and receipt reference. The sibling mobile app exposes both actions on the executed card.
 - Verification: Web TypeScript and the offline Hnia payment draft suite passed, including a full French command through the mobile agent that produced a review with zero payment writes.
 - Operations: Local changes only. No database writes, push, deployment or live device test in this change.
+
+## 2026-12-08 — Add Hnia mobile views for finance, timetable and classes
+
+- Added structured finance cards with monthly category totals, collection rate and a 12-month trend. Revenue and expense detail links preserve the selected month.
+- Added class and timetable cards with roster, schedule and edit shortcuts. Existing action proposals show labeled changes. Timetable moves require a unique source session and room edits check conflicts. Direct financial edits reject ledger entries linked to source operations.
+- Web and mobile TypeScript, Hnia accuracy and 18 mobile message/action-card tests passed. Changes are local. No deployment or device session was used.

@@ -459,7 +459,6 @@ export async function getFinancialSummaryTool(
   },
   context: ToolContext
 ) {
-  const now = new Date();
   const { month, year } = schoolMonth(args.month, args.year);
 
   const { gte: startDate, lt: endDate } = schoolMonth(month,year).range;
@@ -501,33 +500,58 @@ export async function getFinancialSummaryTool(
   const netProfit = totalIncome - totalExpense;
 
   let unpaidTuition = 0;
+  let expectedTuition = 0;
   const halfBoundaryMonths = await getHalfBoundaryMonths(context.schoolId);
   let unpaidStudentsCount = 0;
 
   for (const student of allStudents) {
-    const due = tuitionBalance(student,student.payments?.[0],month,halfBoundaryMonths,year).due;
+    const { due, fee } = tuitionBalance(student, student.payments?.[0], month, halfBoundaryMonths, year);
+    expectedTuition += fee;
     unpaidTuition += due;
     if (due > 0) unpaidStudentsCount++;
   }
   unpaidTuition = roundMoney(unpaidTuition);
 
-  // Top expense categories
-  const expenseCategories = await prisma.expense.groupBy({
-    by: ["category"],
-    where: {
-      schoolId: context.schoolId,
-      date: { gte: startDate, lt: endDate },
-    },
-    _sum: { amount: true },
-    orderBy: { _sum: { amount: "desc" } },
-    take: 5,
+  const categoryQuery = {
+    by: ["category"] as ["category"],
+    where: { schoolId: context.schoolId, date: { gte: startDate, lt: endDate } },
+    _sum: { amount: true as const },
+  };
+  const months = Array.from({ length: 12 }, (_, index) =>
+    new Date(Date.UTC(year, month - 12 + index, 1)).toISOString().slice(0, 7));
+  const trendStart = new Date(`${months[0]}-01T00:00:00+01:00`);
+  const [incomeCategories, expenseCategories, history] = await Promise.all([
+    prisma.income.groupBy(categoryQuery),
+    prisma.expense.groupBy(categoryQuery),
+    prisma.$queryRaw<{ month: string; income: number; expense: number }[]>`
+      SELECT to_char(date + interval '1 hour', 'YYYY-MM') AS month,
+             sum(income)::float AS income, sum(expense)::float AS expense
+      FROM (
+        SELECT date, amount AS income, 0 AS expense FROM "Income"
+        WHERE "schoolId" = ${context.schoolId} AND date >= ${trendStart} AND date < ${endDate}
+        UNION ALL
+        SELECT date, 0 AS income, amount AS expense FROM "Expense"
+        WHERE "schoolId" = ${context.schoolId} AND date >= ${trendStart} AND date < ${endDate}
+      ) ledger
+      GROUP BY 1
+    `,
+  ]);
+  const historyByMonth = new Map(history.map(row => [row.month, row]));
+  const trend = months.map(monthKey => {
+    const row = historyByMonth.get(monthKey);
+    const income = roundMoney(row?.income ?? 0);
+    const expense = roundMoney(row?.expense ?? 0);
+    return { month: monthKey, income, expense, net: roundMoney(income - expense) };
   });
+  const categoryTotals = (groups: typeof expenseCategories) => groups
+    .map(group => ({ category: group.category, amount: roundMoney(group._sum.amount || 0) }))
+    .sort((left, right) => right.amount - left.amount);
 
   const periodFrench = formatMonthFrench(`${MONTHS[month - 1]} ${year}`);
   const marginPercentage = totalIncome > 0 ? Math.round((netProfit / totalIncome) * 100) : 0;
 
   const topExpensesFormatted = expenseCategories.length > 0
-    ? `\n\n📊 <b>Principales dépenses :</b>\n` + expenseCategories.map((c) => `• ${c.category} : <code>${c._sum.amount || 0} DT</code>`).join("\n")
+    ? `\n\n📊 <b>Principales dépenses :</b>\n` + categoryTotals(expenseCategories).slice(0, 5).map((c) => `• ${c.category} : <code>${c.amount} DT</code>`).join("\n")
     : "";
 
   const formattedText = `🏛️ <b>SNAPSCHOOL │ BILAN FINANCIER GLOBAL</b>\n━━━━━━━━━━━━━━━━━━━━━━\n📅 Mois : <b>${periodFrench}</b>\n\n💰 <b>Recettes encaissées :</b> <code>+${totalIncome} DT</code>\n💸 <b>Dépenses décaissées :</b> <code>-${totalExpense} DT</code>\n📈 <b>Bénéfice Net :</b> <code>${netProfit >= 0 ? "+" : ""}${netProfit} DT</code> (Marge : <code>${marginPercentage}%</code>)\n⏳ <b>Impayés de scolarité :</b> <code>${unpaidTuition} DT</code> (${unpaidStudentsCount} élève(s))${topExpensesFormatted}\n\n<blockquote>💡 <b>Hnia :</b> ${netProfit >= 0 ? `La trésorerie du mois est positive (+${netProfit} DT). Poursuivez le recouvrement des ${unpaidTuition} DT d'impayés.` : `Attention : les dépenses dépassent les recettes ce mois-ci. Priorité au recouvrement des ${unpaidTuition} DT d'impayés.`}</blockquote>`;
@@ -544,10 +568,11 @@ export async function getFinancialSummaryTool(
     marginPercentage,
     unpaidTuition,
     unpaidStudentsCount,
-    topExpenses: expenseCategories.map((c) => ({
-      category: c.category,
-      amount: c._sum.amount || 0,
-    })),
+    collectionRate: expectedTuition ? Math.round((1 - unpaidTuition / expectedTuition) * 1000) / 10 : null,
+    trend,
+    incomeCategories: categoryTotals(incomeCategories),
+    expenseCategories: categoryTotals(expenseCategories),
+    topExpenses: categoryTotals(expenseCategories).slice(0, 5),
     formattedText,
   };
 }

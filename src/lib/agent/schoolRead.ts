@@ -8,18 +8,35 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.]+$/,'').trim();
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
+  const timetable = text.match(/^(?:(?:montre|affiche)\s+(?:l[’'])?)?(?:emploi du temps|timetable)\s+(?:(?:de (?:la )?classe|for class)\s+)?(\d+\s*[a-z])$/iu);
+  if (timetable) return { name: 'get_class_timetable', args: { className: timetable[1].replace(/\s/g, '').toUpperCase() } };
+  if (/^(?:(?:liste des|affiche les)\s+)?classes$|^list classes$/iu.test(text)) return { name: 'get_classes', args: {} };
+  if (/^(?:tableau de bord financier|bilan financier|finance dashboard|financial overview)$/iu.test(text)) return { name: 'get_financial_summary', args: {} };
+  const ledger = text.match(/^(recettes|d[ée]penses) à modifier(?: (\d{4})-(0[1-9]|1[0-2]))?$/iu);
+  if (ledger) return {
+    name: /^recettes$/iu.test(ledger[1]) ? 'get_incomes' : 'get_expenses',
+    args: ledger[2] ? { year: Number(ledger[2]), month: Number(ledger[3]) } : {},
+  };
   const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
   if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
   if(/^(?:caisse(?: du jour)?|point de caisse|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};
-  if(/^(?:impay[ée]s(?: du mois| de ce mois)?|qui n'a pas pay[ée] ce mois)$/i.test(text)) return {name:'get_payments',args:{status:'UNPAID'}};
+  if(/^(?:impay[ée]s(?: du mois| de ce mois)?|paiements en attente|qui n'a pas pay[ée] ce mois)$/i.test(text)) return {name:'get_payments',args:{status:'UNPAID'}};
   if(/^(?:revenus?(?: du mois| de ce mois)?|recettes du mois|chiffre d'affaires)$/i.test(text)) return {name:'get_financial_summary',args:{}};
   if(/^(?:absences du jour|absents aujourd'hui|qui est absent aujourd'hui|شكون غايب)$/i.test(text)) return {name:'get_attendance',args:{}};
-  if(/^(?:effectif(?:s)?(?: [ée]cole)?|statistiques [ée]cole|stats [ée]cole)$/i.test(text)) return {name:'get_school_stats',args:{}};
+  if(/^(?:effectif(?:s)?(?: [ée]cole)?|statistiques [ée]cole|stats [ée]cole|aperçu opérationnel|school enrolment)$/i.test(text)) return {name:'get_school_stats',args:{}};
   return null;
 }
 
 export function formatSchoolRead(name: string, output: any): string {
-  if(!output || output.error || output.success===false) return cleanTelegramFormattingForMobile(output?.message || 'La vérification en base a échoué. Aucun résultat actuel vérifié.');
+  if(!output || output.error || output.success===false || output.found===false) return cleanTelegramFormattingForMobile(output?.message || 'La vérification en base a échoué. Aucun résultat actuel vérifié.');
+  if (name === 'get_classes' && Array.isArray(output.classes)) {
+    return output.classes.length ? output.classes.map((row: any) =>
+      `**${row.name}** · ${row.level} · ${row.studentCount}/${row.capacity} élèves · Titulaire : ${row.supervisor}`).join('\n') : 'Aucune classe enregistrée.';
+  }
+  if (name === 'get_class_timetable' && Array.isArray(output.schedule)) {
+    return output.schedule.length ? output.schedule.map((row: any) =>
+      `**${row.day} · ${row.time}** — ${[row.subject, row.teacher, row.room].filter(Boolean).join(' · ')}`).join('\n') : 'Aucune séance enregistrée pour cette sélection.';
+  }
   if(output.formattedText) return cleanTelegramFormattingForMobile(output.formattedText);
   if(name==='get_student_profile' && output.student) {
     const student=output.student;
@@ -52,7 +69,7 @@ export async function executeFreshSchoolRead(name:string,args:Record<string,any>
   let output:any;
   try { output=await tool.execute(args,context); }
   catch { output={success:false,error:true,message:'La lecture des données a échoué. Je ne peux pas confirmer le résultat actuel.'}; }
-  const failed=!output || output.error || output.success===false;
+  const failed=!output || output.error || output.success===false || output.found===false;
   const fetchedAt=new Date().toISOString();
   if(output && typeof output==='object') output={...output,source:'school_database',fetchedAt,scopeSchoolId:context.schoolId};
   // Persist before replying so "U sure" can re-run the exact filters on the next turn.

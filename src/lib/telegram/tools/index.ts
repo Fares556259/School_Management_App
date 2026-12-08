@@ -1816,6 +1816,7 @@ Confirmer l'enregistrement de cette dépense ?`;
           className: { type: SchemaType.STRING, description: "Nom de la classe." },
           subjectName: { type: SchemaType.STRING, description: "Matière de la séance à déplacer." },
           currentDay: { type: SchemaType.STRING, description: "Jour actuel de la séance (ex: 'mardi')." },
+          currentStartTime: { type: SchemaType.STRING, description: "Heure de début actuelle HH:mm. Utiliser l’heure indiquée dans la demande, indispensable si plusieurs séances correspondent." },
           targetDay: { type: SchemaType.STRING, description: "Nouveau jour de destination (ex: 'jeudi')." },
           newStartTime: { type: SchemaType.STRING, description: "Nouvelle heure de début (ex: '10:00')." },
           newEndTime: { type: SchemaType.STRING, description: "Nouvelle heure de fin optionnelle (ex: '12:00')." },

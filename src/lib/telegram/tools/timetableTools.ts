@@ -125,9 +125,7 @@ export async function getClassTimetableTool(
 
   if (args.day) {
     const { dayEnum } = resolveDayOfWeek(args.day);
-    if (dayEnum) {
-      whereBase.day = dayEnum;
-    }
+    whereBase.day = dayEnum;
   }
 
   // Try published slots first, then fall back to all (including drafts)
@@ -167,6 +165,7 @@ export async function getClassTimetableTool(
     class: targetClass.name,
     totalSessions: slots.length,
     schedule: slots.map((s) => ({
+      isDraft: s.isDraft,
       day: dayLabels[s.day] || s.day,
       time: `${s.startTime} - ${s.endTime}`,
       subject: s.subject?.name || "Non assigné",
@@ -554,6 +553,7 @@ export async function rescheduleTimetableSlotTool(
     className: string;
     subjectName: string;
     currentDay: string;
+    currentStartTime?: string;
     targetDay: string;
     newStartTime: string;
     newEndTime?: string;
@@ -575,16 +575,22 @@ export async function rescheduleTimetableSlotTool(
   const { dayEnum: targetDayEnum, displayDay: targetDisplayDay } = resolveDayOfWeek(args.targetDay);
 
   // Find the slot
-  const slot = await prisma.timetableSlot.findFirst({
+  const slots = await prisma.timetableSlot.findMany({
     where: {
       classId: targetClass.id,
       subjectId: subject.id,
       day: currentDayEnum,
+      ...(args.currentStartTime ? { startTime: args.currentStartTime } : {}),
       isDraft: false,
     },
     include: { teacher: true, room: true },
+    take: 2,
   });
 
+  if (slots.length > 1) {
+    return { success: false, message: "Plusieurs séances correspondent. Indiquez l’heure de début actuelle.", summary: "Séance ambiguë" };
+  }
+  const [slot] = slots;
   if (!slot) {
     return {
       success: false,
@@ -596,10 +602,16 @@ export async function rescheduleTimetableSlotTool(
   const duration = slot.duration || 120;
   const calculatedEndTime = args.newEndTime || addMinutes(args.newStartTime, duration);
 
+  const clockTime = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  if (!clockTime.test(args.newStartTime) || !clockTime.test(calculatedEndTime) || calculatedEndTime <= args.newStartTime) {
+    return { success: false, message: "Indiquez un créneau valide au format HH:mm.", summary: "Horaire invalide" };
+  }
+
   let newRoomId = slot.roomId;
   if (args.newRoom) {
     const r = await resolveRoomByName(context.schoolId, args.newRoom);
-    if (r) newRoomId = r.id;
+    if (!r) return { success: false, message: "Salle introuvable.", summary: "Salle introuvable" };
+    newRoomId = r.id;
   }
 
   // Teacher conflict check
@@ -893,10 +905,18 @@ export async function updateTimetableSlotTool(
 
   if (args.newRoom) {
     const newRoom = await resolveRoomByName(context.schoolId, args.newRoom);
-    if (newRoom) {
-      updateData.roomId = newRoom.id;
-      changesSummary.push(`Salle: ${newRoom.name}`);
-    }
+    if (!newRoom) return { success: false, message: "Salle introuvable.", summary: "Salle introuvable" };
+    const conflict = await prisma.timetableSlot.findFirst({
+      where: {
+        id: { not: slot.id }, class: { schoolId: context.schoolId },
+        roomId: newRoom.id, day: dayEnum, isDraft: false,
+        startTime: { lt: slot.endTime }, endTime: { gt: slot.startTime },
+      },
+      select: { id: true },
+    });
+    if (conflict) return { success: false, message: "Cette salle est déjà occupée sur ce créneau.", summary: "Conflit de salle" };
+    updateData.roomId = newRoom.id;
+    changesSummary.push(`Salle: ${newRoom.name}`);
   }
 
   if (Object.keys(updateData).length === 0) {

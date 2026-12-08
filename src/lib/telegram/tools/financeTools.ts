@@ -787,6 +787,8 @@ export async function getIncomesTool(
         category: true,
         date: true,
         img: true,
+        referenceType: true,
+        referenceId: true,
       },
     }),
   ]);
@@ -820,6 +822,7 @@ export async function getIncomesTool(
       category: r.category,
       date: r.date.toISOString().split("T")[0],
       hasProof: Boolean(r.img),
+      editable: !r.referenceType && !r.referenceId,
     })),
   };
 }
@@ -980,6 +983,8 @@ export async function getExpensesTool(
         category: true,
         date: true,
         img: true,
+        referenceType: true,
+        referenceId: true,
       },
     }),
   ]);
@@ -1015,6 +1020,7 @@ export async function getExpensesTool(
       category: r.category,
       date: r.date.toISOString().split("T")[0],
       hasProof: Boolean(r.img),
+      editable: !r.referenceType && !r.referenceId,
     })),
   };
 }
@@ -1332,6 +1338,13 @@ export async function updateIncomeTool(
     };
   }
 
+  if (targetIncome.referenceType || targetIncome.referenceId) {
+    return { success: false, message: "Cette écriture est liée à une opération. Corrigez l’opération d’origine.", summary: "Écriture liée" };
+  }
+  if (args.newAmount !== undefined && (!Number.isFinite(args.newAmount) || args.newAmount <= 0)) {
+    return { success: false, message: "Le montant doit être strictement positif.", summary: "Montant invalide" };
+  }
+
   const updateData: any = {};
   const changeDescriptions: string[] = [];
 
@@ -1520,6 +1533,13 @@ export async function updateExpenseTool(
       message: `Dépense introuvable dans le registre de l'école.`,
       summary: "Dépense introuvable",
     };
+  }
+
+  if (targetExpense.referenceType || targetExpense.referenceId) {
+    return { success: false, message: "Cette écriture est liée à une opération. Corrigez l’opération d’origine.", summary: "Écriture liée" };
+  }
+  if (args.newAmount !== undefined && (!Number.isFinite(args.newAmount) || args.newAmount <= 0)) {
+    return { success: false, message: "Le montant doit être strictement positif.", summary: "Montant invalide" };
   }
 
   const updateData: any = {};

@@ -32,3 +32,5 @@ Focused local checks:
 Operational and historical tools: read `scripts/README.md` and `scripts/legacy/INDEX.md`. Do not execute a script solely because its filename says check, fix or test.
 
 Hnia mobile student collections use `src/lib/agent/paymentDraft.ts` for parsing and `src/lib/agent/mobileConfirmation.ts` for confirmation. The official PDF and receipt-linked income entries are available through `src/app/api/mobile/admin/billing-receipt/[id]/route.ts`.
+
+Hnia finance, class and timetable cards derive from `src/lib/agent/readPresentation.ts` and render in the mobile repository's `HniaDataCard.tsx` and `HniaWidgets.tsx`. Edit requests reuse the confirmation workflow.

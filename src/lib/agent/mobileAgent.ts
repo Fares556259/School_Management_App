@@ -96,6 +96,18 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
     return [];
   }
 
+  // Composer shortcuts name one domain and keep their existing confirmation tools available.
+  const editShortcut = msg.trim().match(/^Modifie (la séance de la classe|la classe|la recette n°|la dépense n°)/iu)?.[1].toLowerCase();
+  if (editShortcut) {
+    const tools: Record<string, string[]> = {
+      'la séance de la classe': ['get_class_timetable', 'update_timetable_slot', 'reschedule_timetable_slot'],
+      'la classe': ['get_classes', 'update_class', 'assign_teacher_to_class', 'remove_teacher_from_class'],
+      'la recette n°': ['get_incomes', 'update_income'],
+      'la dépense n°': ['get_expenses', 'update_expense'],
+    };
+    return getGeminiFunctionDeclarations().filter(tool => tools[editShortcut].includes(tool.name));
+  }
+
   const derjaHints = [
     /(?:masrouf|sraf|chrina|chrit)/i.test(msg) ? "dépense" : "",
     /(?:khles|5las|flous|madakhil|دفع|خلاص|تسديد|وصل|إيصال|مصروف|مصاريف|راتب|الصندوق)/iu.test(msg) || PAYMENT_WORDS.test(msg) ? "paiement finance" : "",
@@ -989,18 +1001,6 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
               netCashBalance: numNet,
               paymentsCount: toolOutput.summary?.paymentsCount || 0,
               expensesCount: toolOutput.summary?.expensesCount || 0,
-            },
-          };
-        } else if (toolName === "get_financial_summary" && toolOutput) {
-          detectedWidget = {
-            type: "finance_summary",
-            data: {
-              period: toolOutput.periodFrench || toolOutput.period || "Mois en cours",
-              totalRevenue: toolOutput.totalIncome || 0,
-              totalExpenses: toolOutput.totalExpense || 0,
-              netProfit: toolOutput.netProfit || 0,
-              unpaidTuition: toolOutput.unpaidTuition || 0,
-              unpaidStudentsCount: toolOutput.unpaidStudentsCount || 0,
             },
           };
         } else if ((toolName === "get_attendance" || toolName === "mark_class_attendance") && toolOutput) {

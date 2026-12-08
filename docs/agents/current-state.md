@@ -93,3 +93,5 @@ Known local checks: TypeScript, targeted lint, import/family/roster/code checks 
 For any next task, inspect fresh logs/schema and verify only within the user's authorized scope. A missing migration is a deployment task, not a reason to invent data, drop relations, reset the database or broadly push the schema.
 
 Hnia mobile tuition commands can prepare an editable confirmation card with the requested month and method. Confirmed student payments expose the official PDF and linked income entries by receipt ID in the updated mobile client. These changes are local and await device verification.
+
+Hnia mobile formats monthly finance and its 12-month trend, class directories and timetable sessions from school-scoped tools. Edit shortcuts draft requests for the existing reviewed mutations. Device verification remains pending.

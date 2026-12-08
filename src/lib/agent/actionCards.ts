@@ -197,17 +197,32 @@ function buildActionCardContent(
     };
   }
 
+  const editTitles: Record<string, string> = {
+    update_class: 'Modifier une classe', update_timetable_slot: 'Modifier une séance',
+    reschedule_timetable_slot: 'Déplacer une séance', update_income: 'Modifier une recette',
+    update_expense: 'Modifier une dépense',
+  };
+  const editFields: Record<string, string> = {
+    className: 'Classe', newName: 'Nouveau nom', capacity: 'Capacité',
+    supervisorNameOrId: 'Titulaire', levelNumber: 'Niveau',
+    day: 'Jour', time: 'Heure de début', currentDay: 'Jour actuel', currentStartTime: 'Début actuel', targetDay: 'Nouveau jour',
+    subjectName: 'Matière', newSubjectName: 'Nouvelle matière', newTeacherName: 'Nouvel enseignant',
+    newStartTime: 'Nouveau début', newEndTime: 'Nouvelle fin', newRoom: 'Nouvelle salle',
+    newTitle: 'Nouvel intitulé', newAmount: 'Nouveau montant', newCategory: 'Nouvelle catégorie',
+    newDate: 'Nouvelle date', incomeId: 'N° de recette', expenseId: 'N° de dépense', query: 'Écriture',
+  };
+
   return {
     toolCallId,
     toolName,
-    actionTitle: `Confirmer l'action : ${toolName}`,
+    actionTitle: editTitles[toolName] || `Confirmer l'action : ${toolName}`,
     actionType: "generic",
     confirmText,
     status: "PENDING",
     arguments: args,
     fields: Object.entries(args)
       .filter(([k]) => !k.startsWith("_") && k !== "schoolId" && k !== "adminId")
-      .map(([k, v]) => ({ label: k, value: typeof v === "object" ? JSON.stringify(v) : String(v) })),
+      .map(([k, v]) => ({ label: editTitles[toolName] ? editFields[k] || k : k, value: typeof v === "object" ? JSON.stringify(v) : String(v) })),
   };
 }
 

@@ -578,6 +578,7 @@ export async function getClassesTool(
     include: {
       level: { select: { level: true, tuitionFee: true } },
       supervisor: { select: { name: true, surname: true } },
+      lessons: { select: { teacher: { select: { id: true, name: true, surname: true, schoolId: true } } } },
       _count: { select: { students: true } },
     },
   });
@@ -586,6 +587,8 @@ export async function getClassesTool(
     totalClasses: classes.length,
     classes: classes.map((c) => ({
       name: c.name,
+      teachers: [...new Map(c.lessons.flatMap(({ teacher }) => teacher?.schoolId === context.schoolId
+        ? [[teacher.id, `${teacher.name} ${teacher.surname}`.trim()] as const] : [])).values()],
       capacity: c.capacity,
       studentCount: c._count.students,
       level: `Niveau ${c.level?.level}`,

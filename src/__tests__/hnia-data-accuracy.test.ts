@@ -82,9 +82,22 @@ async function main() {
   assert.equal(payments.totalOutstanding,349.5);assert.equal(payments.overview.paidAmount,150.5);assert.equal(payments.records.length,2);assert.equal(payments.unpaidCount,2);
   replace(prisma.income,'aggregate',async ({where}:any)=>{assert.equal(where.schoolId,'school-a');assert.equal(where.date.gte.toISOString(),'2025-08-31T23:00:00.000Z');return {_sum:{amount:1000.5},_count:{id:5}};});
   replace(prisma.expense,'aggregate',async ()=>({_sum:{amount:200.25},_count:{id:2}}));
+  replace(prisma.income,'groupBy',async ({where}:any)=>{assert.equal(where.schoolId,'school-a');return [{category:'Tuition',_sum:{amount:1000.5}}];});
   replace(prisma.expense,'groupBy',async ()=>[]);
+  replace(prisma,'$queryRaw',async (_sql:any, ...params:any[])=>{
+    assert.deepEqual(params.filter(value=>typeof value==='string'),['school-a','school-a']);
+    return [{month:'2025-09',income:1000.5,expense:200.25}];
+  });
   const finance=await getFinancialSummaryTool({month:9,year:2025},context);
   assert.equal(finance.totalIncome,1000.5);assert.equal(finance.netProfit,800.25);assert.equal(finance.unpaidTuition,349.5);
+  assert.deepEqual(finance.trend.at(-1),{month:'2025-09',income:1000.5,expense:200.25,net:800.25});
+  assert.equal(finance.trend.length,12);
+  assert.deepEqual(getExactSchoolRead('Emploi du temps 1A'),{name:'get_class_timetable',args:{className:'1A'}});
+  assert.deepEqual(getExactSchoolRead('Liste des classes'),{name:'get_classes',args:{}});
+  assert.deepEqual(getExactSchoolRead('Dépenses à modifier 2025-09'),{name:'get_expenses',args:{year:2025,month:9}});
+  assert(getMobileDeclarations('Modifie la séance de la classe 1A le jeudi à 08:00 : salle 2').some(tool=>tool.name==='update_timetable_slot'));
+  assert(getMobileDeclarations('Modifie la recette n°17 : catégorie Dons').some(tool=>tool.name==='update_income'));
+  assert.equal(getExactSchoolRead('Modifie la séance de la classe 1A le jeudi à 08:00'),null);
   // Empty overdue filter must stay empty; never silently return all other recovery cases.
   replace(prisma.payment,'findMany',async ()=>[{id:1,month:10,year:2026,amount:50,deferredAmount:150,deferredUntil:null,student:null}]);
   const overdue=await getPartialPaymentsTool({status:'overdue'},context);
