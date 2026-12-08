@@ -1,5 +1,6 @@
 "use server";
 
+import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { getAuthenticatedUser } from "@/utils/supabase/server";
 import { DEFAULT_SUBJECTS } from "./subjectConstants";
 import { getAssignmentAccess, resolveAssignmentLesson } from "./assignmentLessons";
@@ -1372,13 +1373,15 @@ export const createIncome = async (data: {
 }) => {
   try {
     const schoolId = await getStudentAdminSchool();
+    const now = new Date();
+    const date = data.date === schoolDate(now) ? now : new Date(data.date);
     const income = await prisma.income.create({
       data: {
         schoolId,
         title: data.title,
         amount: data.amount,
         category: data.category,
-        date: new Date(data.date),
+        date,
         img: data.img || null,
       },
     });
@@ -1389,7 +1392,7 @@ export const createIncome = async (data: {
       description: `Logged income: ${data.title} ($${data.amount}) under ${data.category}`,
       amount: data.amount,
       type: "income",
-      effectiveDate: new Date(data.date),
+      effectiveDate: date,
     });
     invalidateTenantTags(schoolId, 'incomes', 'finance', 'dashboard');
     revalidatePath("/list/incomes");
@@ -1419,7 +1422,11 @@ export const updateIncome = async (
     const oldIncome = await prisma.income.findUnique({ where: { id, schoolId } });
 
     const updateData: any = { ...data };
-    if (data.date) updateData.date = new Date(data.date);
+    if (data.date) {
+      updateData.date = oldIncome && data.date === schoolDate(oldIncome.date)
+        ? oldIncome.date
+        : new Date(data.date);
+    }
     await prisma.income.update({ where: { id, schoolId }, data: updateData });
 
     const changes = [];

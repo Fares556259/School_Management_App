@@ -1,5 +1,6 @@
 "use client";
 
+import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { useState, useTransition, useEffect, useCallback, useRef, useId } from "react";
 import { createClient } from "@/utils/supabase/client";
 import Image from "next/image";
@@ -484,7 +485,8 @@ export default function CrudFormModal({
   const formatDate = (val: any) => {
     if (!val) return "";
     const d = new Date(val);
-    return isNaN(d.getTime()) ? "" : d.toISOString().split("T")[0];
+    if (isNaN(d.getTime())) return "";
+    return entity === "income" ? schoolDate(d) : d.toISOString().split("T")[0];
   };
 
   const defaultTrigger = (() => {
