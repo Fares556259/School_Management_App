@@ -34,7 +34,7 @@ export async function renderStudentBillingReceiptPdf({
   lines,
 }: ReceiptPdfInput) {
   const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "landscape" });
-  let arabicFont = "times";
+  let arabicFont = "helvetica";
   try {
     const font = await readFile(
       path.join(process.cwd(), "public/fonts/Amiri-Regular.ttf"),
@@ -68,14 +68,14 @@ export async function renderStudentBillingReceiptPdf({
   const lineColor: [number, number, number] = [150, 150, 150];
 
   const writeName = (value: string, x: number, y: number, maxWidth: number, size = 10) => {
-    doc.setFont(/[\u0600-\u06FF]/.test(value) ? arabicFont : "times", "normal");
+    doc.setFont(/[\u0600-\u06FF]/.test(value) ? arabicFont : "helvetica", "normal");
     doc.setFontSize(size);
     doc.text(doc.splitTextToSize(value, maxWidth)[0] || "", x, y);
-    doc.setFont("times", "normal");
+    doc.setFont("helvetica", "normal");
   };
 
   const field = (label: string, value: string, x: number, y: number, maxWidth: number) => {
-    doc.setFont("times", "bold");
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(8.5);
     doc.setTextColor(...ink);
     doc.text(label, x, y);
@@ -97,7 +97,7 @@ export async function renderStudentBillingReceiptPdf({
 
   // The school keeps the left talon after cutting along the dotted line.
   const stubLeft = 18;
-  doc.setFont("times", "bold");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
   doc.setTextColor(...ink);
   doc.text("TALON À CONSERVER", stubLeft, 25);
@@ -109,11 +109,11 @@ export async function renderStudentBillingReceiptPdf({
   field("REÇU N°", receiptNumber, stubLeft, 44, 62);
   field("REMIS POUR L'ÉLÈVE", studentName, stubLeft, 60, 62);
   if (parentName) field("PARENT / TUTEUR ENREGISTRÉ", parentName, stubLeft, 76, 62);
-  doc.setFont("times", "bold");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
   doc.setTextColor(...ink);
   doc.text("OBJET", stubLeft, 96);
-  doc.setFont("times", "normal");
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(...ink);
   const stubPurpose = lines.map((line) => line.label).join(" ; ") || "Paiement";
@@ -123,7 +123,7 @@ export async function renderStudentBillingReceiptPdf({
   field("MONTANT REÇU", formatAmount(receipt.amount), stubLeft, 139, 62);
   field("DATE", paymentDate, stubLeft, 155, 62);
   field("MODE DE PAIEMENT", receipt.paymentMethod, stubLeft, 171, 62);
-  doc.setFont("times", "normal");
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(...ink);
   doc.text("Cachet / signature", stubLeft, 193);
@@ -139,11 +139,11 @@ export async function renderStudentBillingReceiptPdf({
   if (school?.phone) doc.text(school.phone, mainLeft, 38);
   doc.setDrawColor(...lineColor);
   doc.rect(mainRight - 40, 19, 40, 25);
-  doc.setFont("times", "normal");
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
   doc.setTextColor(...ink);
   doc.text("CACHET DE L'ÉCOLE", mainRight - 20, 24, { align: "center" });
-  doc.setFont("times", "bold");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(15);
   doc.setTextColor(...ink);
   doc.text("REÇU DE PAIEMENT", mainLeft, 55);
@@ -165,7 +165,7 @@ export async function renderStudentBillingReceiptPdf({
   doc.setDrawColor(...lineColor);
   doc.line(mainLeft, tableTop, mainRight, tableTop);
   doc.line(mainLeft, tableTop + 9, mainRight, tableTop + 9);
-  doc.setFont("times", "bold");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
   doc.setTextColor(...ink);
   doc.text("OBJET DU VERSEMENT", mainLeft + 4, tableTop + 6);
@@ -174,11 +174,11 @@ export async function renderStudentBillingReceiptPdf({
   let firstPageCount = 0;
   for (const line of lines) {
     if (rowY > 150) break;
-    doc.setFont("times", "normal");
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(...ink);
     doc.text(doc.splitTextToSize(line.label, 125)[0], mainLeft + 4, rowY);
-    doc.setFont("times", "bold");
+    doc.setFont("helvetica", "bold");
     doc.text(formatAmount(line.amount), mainRight - 4, rowY, { align: "right" });
     doc.setDrawColor(...lineColor);
     doc.line(mainLeft + 4, rowY + 2, mainRight - 4, rowY + 2);
@@ -186,7 +186,7 @@ export async function renderStudentBillingReceiptPdf({
     firstPageCount++;
   }
   if (firstPageCount < lines.length) {
-    doc.setFont("times", "normal");
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...ink);
     doc.text(`Détail poursuivi en page suivante (${lines.length - firstPageCount} ligne(s)).`, mainLeft + 4, 155);
@@ -194,14 +194,14 @@ export async function renderStudentBillingReceiptPdf({
   doc.setDrawColor(...lineColor);
   doc.line(mainLeft, 160, mainRight, 160);
   doc.line(mainLeft, 177, mainRight, 177);
-  doc.setFont("times", "bold");
+  doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...ink);
   doc.text("TOTAL REÇU", mainLeft + 5, 171);
   doc.setFontSize(14);
   doc.setTextColor(...ink);
   doc.text(formatAmount(receipt.amount), mainRight - 5, 171, { align: "right" });
-  doc.setFont("times", "normal");
+  doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(...ink);
   doc.text("Reçu établi par :", mainLeft, 188);
@@ -216,7 +216,7 @@ export async function renderStudentBillingReceiptPdf({
     doc.addPage("a4", "landscape");
     doc.setDrawColor(...lineColor);
     doc.line(20, 13, pageWidth - 20, 13);
-    doc.setFont("times", "bold");
+    doc.setFont("helvetica", "bold");
     doc.setFontSize(14);
     doc.setTextColor(...ink);
     doc.text("Suite du reçu de paiement", 20, 24);
@@ -232,11 +232,11 @@ export async function renderStudentBillingReceiptPdf({
     let continuationY = 52;
     while (index < lines.length && continuationY < 176) {
       const line = lines[index];
-      doc.setFont("times", "normal");
+      doc.setFont("helvetica", "normal");
       doc.setFontSize(9);
       doc.setTextColor(...ink);
       doc.text(doc.splitTextToSize(line.label, 190)[0], 24, continuationY);
-      doc.setFont("times", "bold");
+      doc.setFont("helvetica", "bold");
       doc.text(formatAmount(line.amount), pageWidth - 24, continuationY, { align: "right" });
       doc.setDrawColor(...lineColor);
       doc.line(24, continuationY + 3, pageWidth - 24, continuationY + 3);
@@ -248,7 +248,7 @@ export async function renderStudentBillingReceiptPdf({
   const pageCount = doc.getNumberOfPages();
   for (let page = 1; page <= pageCount; page++) {
     doc.setPage(page);
-    doc.setFont("times", "normal");
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
     doc.setTextColor(...ink);
     if (page === 1) {

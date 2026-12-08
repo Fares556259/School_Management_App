@@ -84,3 +84,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Marked the daily cashbook PDF link as a browser download so NavigationLoader skips it. The PDF route still generates the selected day’s attachment.
 
 2026-12-08 — Manual revenues recorded for the current Tunis day use the actual save time. Editing revenue without changing its Tunis date preserves its timestamp.
+
+2026-12-08 — Updated student payment receipt typography to Helvetica for Latin text and retained Amiri for Arabic names.
