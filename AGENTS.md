@@ -90,3 +90,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Same-day student collections now record the actual timestamp for tuition and service charges. Explicit historical payment dates retain their existing date-only convention.
 
 2026-12-08 — Assignment uploads use ASCII storage keys with unique IDs and keep the file extension, so Arabic filenames are accepted. The same file can be selected again after an upload error.
+
+2026-12-08 — Hnia mobile chat and transcription share a 50-second request deadline and propagate client cancellation. Timeouts return AI_TIMEOUT over JSON or the event stream.

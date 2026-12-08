@@ -6,7 +6,29 @@ import { transcribeMobileAudio } from '@/lib/agent/mobileAgent';
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+const timeoutResponse = {
+  success: false,
+  error: "AI_TIMEOUT",
+  message: "Hnia met trop de temps à répondre. Réessayez avec une demande plus courte.",
+};
+
+async function withinDeadline<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let abort: () => void = () => {};
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, run()]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 export async function POST(request: NextRequest) {
+  const deadline = AbortSignal.timeout(50_000);
+  const signal = AbortSignal.any([request.signal, deadline]);
   try {
     const auth = await authenticateMobileRequest(request);
     if (auth.error) return auth.error;
@@ -34,7 +56,7 @@ export async function POST(request: NextRequest) {
     if (body.prepareExpenseReversalId !== undefined && (!Number.isInteger(body.prepareExpenseReversalId) || body.prepareExpenseReversalId <= 0)) return NextResponse.json({ success: false, error: 'Invalid expense selection' }, { status: 400 });
     if (body.transcribeOnly === true) {
       if (typeof body.audioBase64 !== 'string' || !body.audioBase64 || body.audioBase64.length > 12_000_000) return NextResponse.json({ success: false, error: 'Invalid audio' }, { status: 400 });
-      const transcription = await transcribeMobileAudio(body.audioBase64, body.audioMimeType, request.signal);
+      const transcription = await withinDeadline(signal, () => transcribeMobileAudio(body.audioBase64, body.audioMimeType, signal));
       return NextResponse.json({ success: Boolean(transcription), transcription }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const wantsStream =
@@ -67,7 +89,7 @@ export async function POST(request: NextRequest) {
       // Run agent asynchronously in background of the stream
       (async () => {
         try {
-          const result = await runMobileAgent({
+          const result = await withinDeadline(signal, () => runMobileAgent({
             userMessage: body.message,
             adminId: userId,
             schoolId,
@@ -81,14 +103,17 @@ export async function POST(request: NextRequest) {
             audioMimeType: body.audioMimeType,
             imageBase64: body.imageBase64,
             imageMimeType: body.imageMimeType,
-            signal: request.signal,
+            signal,
             onStatusUpdate: async (status) => {
+              signal.throwIfAborted();
               await sendEvent("status", status);
             },
             onTranscription: async (transcription) => {
+              signal.throwIfAborted();
               await sendEvent("transcription", { transcription });
             },
             onTokenDelta: async (delta) => {
+              signal.throwIfAborted();
               tokenBuffer += delta;
               if (!tokenTimer) {
                 tokenTimer = setTimeout(() => {
@@ -97,7 +122,7 @@ export async function POST(request: NextRequest) {
                 }, 40);
               }
             },
-          });
+          }));
 
           if (tokenTimer) {
             clearTimeout(tokenTimer);
@@ -115,6 +140,10 @@ export async function POST(request: NextRequest) {
 
           await sendEvent("done", result);
         } catch (err: any) {
+          if (deadline.aborted) {
+            await sendEvent("error", timeoutResponse);
+            return;
+          }
           console.error("[Mobile Agent Chat Stream] Error:", err);
           await sendEvent("error", {
             error: err.message || "Erreur de traitement de la demande",
@@ -137,7 +166,7 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const result = await runMobileAgent({
+    const result = await withinDeadline(signal, () => runMobileAgent({
       userMessage: body.message,
       adminId: userId,
       schoolId,
@@ -151,10 +180,12 @@ export async function POST(request: NextRequest) {
       audioMimeType: body.audioMimeType,
       imageBase64: body.imageBase64,
       imageMimeType: body.imageMimeType,
-    });
+      signal,
+    }));
 
     return NextResponse.json(result);
   } catch (error: any) {
+    if (deadline.aborted) return NextResponse.json(timeoutResponse, { status: 504 });
     console.error("[Mobile Agent Chat API] Error:", error);
     return NextResponse.json(
       {
