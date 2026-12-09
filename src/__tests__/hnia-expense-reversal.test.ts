@@ -20,6 +20,11 @@ async function main() {
   try {
     replace(prisma.admin, 'findFirst', async () => ({ ...admin, School: { name: 'Synthetic School' } }));
     replace(prisma.aIConversation, 'findFirst', async () => ({ id: 'conversation-a', title: 'Test', messages: [] }));
+    replace(prisma.aIToolCall, 'findFirst', async () => null);
+    replace(prisma, '$transaction', async (callback: any) => callback({
+      $executeRaw: async () => 1, aIConversation: prisma.aIConversation, aIMessage: prisma.aIMessage,
+      aIToolCall: { findFirst: async () => null, create: (...args: any[]) => (prisma.aIToolCall.create as any)(...args), upsert: async () => ({}) },
+    }));
     replace(prisma.aIConversation, 'update', async () => ({}));
     replace(prisma.aIMessage, 'create', async ({ data }: any) => data);
     replace(prisma.expense, 'findFirst', async ({ where }: any) => { assert.equal(where.schoolId, 'school-a'); return where.id === expense?.id ? structuredClone(expense) : null; });

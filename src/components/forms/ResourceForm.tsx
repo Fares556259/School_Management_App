@@ -78,8 +78,8 @@ export default function ResourceForm({ type, data, onClose, onBusyChange }: {
       const compressed = await compressImageFiles(rawFiles, { maxWidth: 1600, maxHeight: 1600, quality: 0.8 });
       const supabase = (await import("@/utils/supabase/client")).createClient();
       for (const file of compressed) {
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const path = `resources/resource-${crypto.randomUUID()}-${safeName}`;
+        const extension = file.name.match(/\.[a-z0-9]{1,10}$/i)?.[0].toLowerCase() ?? "";
+        const path = `resources/resource-${crypto.randomUUID()}${extension}`;
         const { error } = await supabase.storage.from("uploads").upload(path, file);
         if (error) throw error;
         const { data: { publicUrl } } = supabase.storage.from("uploads").getPublicUrl(path);

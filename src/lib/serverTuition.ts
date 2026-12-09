@@ -1,8 +1,8 @@
 import prisma from './prisma';
 import { Prisma } from '@prisma/client';
 
-export async function getHalfBoundaryMonths(schoolId: string): Promise<boolean> {
-  const institution = await prisma.institution.findUnique({ where: { schoolId }, select: { halfBoundaryMonths: true } });
+export async function getHalfBoundaryMonths(schoolId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const institution = await db.institution.findUnique({ where: { schoolId }, select: { halfBoundaryMonths: true } });
   return institution?.halfBoundaryMonths === true;
 }
 

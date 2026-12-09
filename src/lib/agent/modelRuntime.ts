@@ -59,3 +59,29 @@ export function getAvailableModels(models: string[], now = Date.now()): string[]
 export function resetModelHealthForTests(): void {
   modelHealth.clear();
 }
+
+export function createModelBudget(timeoutMs: number, signal?: AbortSignal, maxCalls = 6) {
+  const deadline = performance.now() + timeoutMs;
+  let calls = 0;
+  return {
+    available: () => calls < maxCalls && performance.now() < deadline && !signal?.aborted,
+    async run<T>(execute: (options: { timeout: number; signal: AbortSignal }) => Promise<T>, attemptLimitMs = timeoutMs): Promise<T> {
+      const remaining = Math.min(attemptLimitMs, Math.floor(deadline - performance.now()));
+      if (remaining <= 0 || ++calls > maxCalls || signal?.aborted) {
+        throw Object.assign(new Error('Model deadline exceeded'), { name: 'TimeoutError' });
+      }
+      const deadlineSignal = AbortSignal.timeout(remaining);
+      const bounded = signal ? AbortSignal.any([deadlineSignal, signal]) : deadlineSignal;
+      let cancel: (() => void) | undefined;
+      const abort = new Promise<never>((_, reject) => {
+        cancel = () => reject(bounded.reason);
+        bounded.addEventListener('abort', cancel, { once: true });
+      });
+      try {
+        return await Promise.race([execute({ timeout: remaining, signal: bounded }), abort]);
+      } finally {
+        if (cancel) bounded.removeEventListener('abort', cancel);
+      }
+    },
+  };
+}

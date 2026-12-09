@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies, type UnsafeUnwrappedCookies } from "next/headers";
 import { cache } from "react";
 
-export const createClient = () => {
+function createClientWithCookies(cookieStore: Awaited<ReturnType<typeof cookies>>) {
   // Use PUBLISHABLE_KEY with ANON_KEY as fallback (both names are used across the codebase)
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
@@ -12,8 +12,6 @@ export const createClient = () => {
   const safeUrl = url || 'https://placeholder.supabase.co';
   const safeKey = key || 'placeholder-key';
 
-  const cookieStore = (/* @next-codemod-ignore Await this API and update its callers; remove the temporary UnsafeUnwrappedCookies cast after repairing the migration. */
-  cookies() as unknown as UnsafeUnwrappedCookies);
   return createServerClient(
     safeUrl,
     safeKey,
@@ -36,8 +34,12 @@ export const createClient = () => {
   );
 };
 
+export const createClient = () => createClientWithCookies(
+  /* @next-codemod-ignore Legacy synchronous callers still need migration. */ cookies() as unknown as UnsafeUnwrappedCookies
+);
+
 export const getAuthenticatedUser = cache(async () => {
-  const supabase = createClient();
+  const supabase = createClientWithCookies(await cookies());
   // Verify the session with the authentication service before trusting identity.
   const { data: { user }, error } = await supabase.auth.getUser();
   if (error || !user) return null;

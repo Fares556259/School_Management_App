@@ -18,6 +18,7 @@ Paths are relative to the web repository root. Follow actual imports before edit
 | Data authorization | `src/lib/studentProfile.ts`, `school.ts`, `role.ts` | Server-owned active admin + school membership |
 | Database evolution | `prisma/schema.prisma`, `prisma/migrations/` | Generate Client and apply migrations are separate operations |
 | Student billing / payment window | `src/lib/studentBilling.ts`, `src/app/api/admin/student-billing/route.ts`, student `StudentBillingModal.tsx` | Five billing tables restored in production 2026-11-22; see docs/student-billing-repair.md; Prisma history still needs reconciliation |
+| Income list and responsive toolbar | `src/app/(dashboard)/list/incomes/IncomesListClient.tsx` | Controls and summary cards fit the available panel width; shared table scrolls independently |
 | Audit Log | `src/app/(dashboard)/admin/audit/page.tsx` | Content-height panel, paginated audit records, shared table horizontal scrolling |
 | Isolated fake-data accounts | `scripts/createIsolatedDemoAccount.ts`, `docs/demo-account.md` | Plan-only default; create/project/email guards; private external credentials; no existing account resets |
 | Hnia and Telegram | `src/lib/agent/`, `src/lib/telegram/` | Existing unrelated local changes may be in these folders |
@@ -42,3 +43,15 @@ Mobile quick payment and expense writes use `src/app/api/mobile/admin/caisse/rou
 Derja roster and unpaid-class shortcuts are in `src/lib/agent/schoolRead.ts`. Guardian payment drafts and identity clarification are in `src/lib/agent/paymentDraft.ts`.
 
 Name-only student searches use the exact read router in `src/lib/agent/schoolRead.ts` and existing student directory cards.
+
+The Hnia engine audit is in `docs/agents/hnia-engine-audit.md`. Typed mobile student selections use `src/lib/agent/studentSelection.ts`, with fuzzy ranking in `src/lib/agent/entityResolution.ts`.
+
+Hnia payment continuation state and concurrency are in `src/lib/agent/continuation.ts`. The payment workflow uses `paymentContinuation.ts`, `studentSelection.ts` and `mobileConfirmation.ts` in the same directory. The PostgreSQL integration lives in `src/__tests__/hnia-continuation-integration.test.ts`. It requires a disposable localhost database with a name ending in `_test`.
+
+The unified web and mobile runtime, tool registry and Phase 3 test results are described in [the Phase 3 report](hnia-phase-3.md).
+
+The evaluation commands, migration audit and Chromium workflow are documented in [the Phase 4 readiness report](hnia-phase-4.md).
+
+The Phase 5 semantic argument resolver is in `src/lib/agent/semanticIntent.ts`. The holdout and provider comparison are under `src/lib/agent/evals/`.
+
+Phase 6 structured classification and deterministic tool resolution are in `src/lib/agent/structuredIntent.ts`. The mobile runtime uses the experimental server flag `HNIA_EXPERIMENT_STRUCTURED_INTENT`.

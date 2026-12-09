@@ -315,110 +315,17 @@ export async function callGeminiDirect(prompt: string, fileBase64?: string, file
 }
 
 export async function getChatResponse(
-  userMessage: string, 
-  context: any, 
-  imageBase64?: string, 
+  userMessage: string,
+  _context: unknown,
+  imageBase64?: string,
   locale = "fr",
-  history: any[] = []
+  _history: unknown[] = [],
 ) {
   const usage = await checkAndIncrementUsage();
   if (!usage.allowed) return { success: false, error: `DAILY_QUOTA_REACHED|${usage.quota}` };
-
-  const apiKey = process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) return { success: false, error: "API key missing" };
-
-  try {
-    // SECURITY BYPASS: Mask technical IDs
-    const maskedUnpaid = (context.unpaidPayments || []).map((p: any) => ({
-      ...p,
-      safeRef: p.studentId || p.teacherId || p.staffId,
-      tempId: `REF-${p.student?.name || "User"}-${p.id?.substring(0, 4)}`
-    }));
-
-    const systemPrompt = `
-      You are Zbiba, an expert AI administrator for SnapSchool. 
-      Language: ${locale === "fr" ? "French" : locale === "ar" ? "Arabic" : "English"}.
-      
-      CONTEXT: ${JSON.stringify({ ...context, unpaidPayments: maskedUnpaid })}
-      
-      CRITICAL RULES:
-      1. MANDATORY TABLE CONTENT: For any "info", "status", or "summary" request, your JSON "response" MUST contain a 12-row Markdown table for Sept 2025 - Aug 2026. This is non-negotiable.
-      2. FEE FALLBACK: Use a standard fee of 450 DT for all pending months if the context doesn't specify a different rate for that student.
-      3. RESPONSE STRUCTURE: Provide a 1-sentence intro followed immediately by the 12-month table.
-      4. ACTION ENFORCEMENT: 
-         - Emit "MARK_PAID" for tuition/salary recordings.
-         - Identify recipients by FULL NAME from context (studentCensus). 
-         - MANDATORY: If the context provides a "studentId" for a name, you MUST use that ID. If not, use the Full Name in the "studentId" field and I will resolve it.
-      5. Identify students by FULL NAME from context.
-
-      JSON RESPONSE FORMAT:
-      {
-        "response": "Brief professional confirmation in ${locale}. If detecting an invoice or expense, EXPLICITLY TELL THE USER they must click the 'Record Expense' button below to finalize the recording.",
-        "command": null | { 
-          "type": "MARK_PAID" | "ADD_EXPENSE", 
-          "data": { 
-             "studentId": "UUID_OR_FULL_NAME", "month": 1, "year": 2026, "amount": 450, 
-             "title": "Vendor/Description", "category": "Type", "date": "YYYY-MM-DD" 
-          } 
-        }
-      }
-    `;
-
-    const content = await unifiedAIRouter({
-      systemPrompt,
-      userPrompt: userMessage,
-      history: history.slice(-3),
-      fileBase64: imageBase64,
-      jsonMode: true
-    });
-    
-    console.log("🤖 [ZBIBA_RAW]", content);
-    const cleaned = cleanAIJson(content);
-    const result = JSON.parse(cleaned);
-
-    // ROBUST RESOLVER (Synchronized with AdminPage context)
-    if (result.command?.type === "MARK_PAID") {
-      const data = result.command.data;
-      const targetQuery = (data.studentId || "").trim().toLowerCase();
-      
-      // 1. Check Student Census (Primary Source for Identity)
-      if (context.studentCensus) {
-        const studentMatch = context.studentCensus.find((s: any) => 
-          s.id === targetQuery || 
-          s.name.toLowerCase() === targetQuery ||
-          s.name.toLowerCase().includes(targetQuery) ||
-          targetQuery.includes(s.name.toLowerCase())
-        );
-        if (studentMatch) {
-          console.log(`✅ [AI_RESOLVER] Identity match found: ${studentMatch.name} -> ${studentMatch.id}`);
-          result.command.data.studentId = studentMatch.id;
-          result.command.data.studentName = studentMatch.name;
-        }
-      }
-
-      // 2. Fallback to Financial Activity Records (for Teachers/Staff/Contextual amount matching)
-      const activity = context.financials?.recentActivity || {};
-      const allRecords = [...(activity.uncollected || []), ...(activity.paidHistory || [])];
-      const match = allRecords.find(p => {
-         const name = (p.name || "").toLowerCase();
-         const id = (p.studentId || p.teacherId || p.staffId || "").toLowerCase();
-         return id === targetQuery || name === targetQuery || name.includes(targetQuery) || targetQuery.includes(name);
-      });
-
-      if (match) {
-        console.log(`✅ [AI_RESOLVER] Record match found: ${match.name}`);
-        result.command.data.studentId = match.studentId || match.teacherId || match.staffId;
-        if (!result.command.data.amount) result.command.data.amount = match.amount;
-        if (!result.command.data.month) result.command.data.month = match.month;
-        if (!result.command.data.year) result.command.data.year = match.year;
-      }
-    }
-
-    return result;
-  } catch (error: any) {
-    console.error("AI Assistant Error:", error);
-    return { success: false, error: error.message };
-  }
+  const { sendHniaWebMessage } = await import('./hniaActions');
+  const result = await sendHniaWebMessage({ message: userMessage, imageBase64, language: locale });
+  return { ...result, response: result.message };
 }
 
 function cleanAIJson(text: string): string {

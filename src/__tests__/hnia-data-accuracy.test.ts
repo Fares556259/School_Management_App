@@ -142,8 +142,12 @@ async function main() {
   replace(prisma.aIConversation,'update',async ()=>({}));
   replace(prisma.aIMessage,'create',async ({data}:any)=>({id:'message',...data}));
   replace(prisma.aIToolCall,'findFirst',async ({where}:any)=>{assert.equal(where.conversationId,'conv-a');return {toolName:'get_students',arguments:{className:'1A',limit:100},result:{hasMore:false}};});
+  replace(prisma,'$transaction',async (callback:any)=>callback({
+    $executeRaw:async()=>1, aIConversation:prisma.aIConversation,
+    aIToolCall:{findFirst:async()=>null,upsert:async()=>({})},
+  }));
   replace(prisma.aIToolCall,'create',async ({data}:any)=>{logs.push(data);return {id:'log',...data};});
-  replace(TOOLS.get_students,'execute',async (args:any)=>{readCalls++;latestArgs=args;return {total:9,returned:9,hasMore:false,formattedText:'9 élèves vérifiés en 1A'};});
+  replace(TOOLS.get_students,'execute',async (args:any)=>{readCalls++;latestArgs=args;return {students:Array.from({length:9},(_, index)=>({id:`test-student-${index}`,fullName:`Synthetic ${index}`})),total:9,returned:9,hasMore:false,formattedText:'9 élèves vérifiés en 1A'};});
   const verification=await runMobileAgent({...context,userMessage:'U sure',conversationId:'conv-a'});
   assert.equal(readCalls,1);assert.equal(latestArgs.className,'1A');assert.match(verification.message,/9 élèves/);assert.match(verification.message,/Nouvelle vérification/);
   // A model that declines both lookups cannot turn an unsupported number into a verified fact.

@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import jwt from 'jsonwebtoken';
+import { chromium, request } from 'playwright';
+import prisma from '../src/lib/prisma';
+import { generateToken } from '../src/lib/mobileAuth';
+import { schoolDate } from '../src/lib/agent/dataAccuracy';
+
+const database = new URL(process.env.DATABASE_URL ?? 'postgresql://invalid/invalid');
+assert(['localhost', '127.0.0.1'].includes(database.hostname) && database.pathname.endsWith('_test'),
+  'Use a disposable localhost database ending in _test.');
+const port = Number(process.env.HNIA_E2E_PORT ?? 3067);
+const baseURL = `http://127.0.0.1:${port}`;
+
+async function main() {
+  const suffix = randomUUID();
+  const schoolId = `e2e-school-${suffix}`;
+  const adminId = randomUUID();
+  const another = `e2e-other-${suffix}`;
+  const [year, month] = schoolDate().split('-').map(Number);
+  const academicYear = year - Number(month < 9);
+  for (const tenant of [schoolId, another]) {
+    await prisma.school.create({ data: { id: tenant, name: 'Synthetic Hnia School', subdomain: tenant, updatedAt: new Date() } });
+    await prisma.institution.create({ data: { schoolId: tenant, academicYear: `${academicYear}-${academicYear + 1}`,
+      yearStart: new Date(Date.UTC(academicYear, 8, 1)), yearEnd: new Date(Date.UTC(academicYear + 1, 5, 30)) } });
+  }
+  await prisma.admin.create({ data: { id: adminId, schoolId, status: 'active', username: adminId } });
+  await prisma.conversation.create({ data: { userId: randomUUID(), schoolId: another, month, year,
+    title: 'FOREIGN-CONVERSATION-SENTINEL', messages: [{ role: 'assistant', content: 'FOREIGN-CHAT-SENTINEL' }] } });
+  const level = await prisma.level.create({ data: { schoolId, level: 1, tuitionFee: 170 } });
+  const group = await prisma.class.create({ data: { schoolId, name: `A-${suffix}`, capacity: 35, levelId: level.id } });
+  const student = await prisma.student.create({ data: { id: randomUUID(), username: randomUUID(), schoolId,
+    classId: group.id, levelId: level.id, name: 'Amine', surname: 'Synthetic', sex: 'MALE', bloodType: '', address: '' } });
+
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+  const metadata = { role: 'admin', status: 'active' };
+  const user = { id: adminId, aud: 'authenticated', role: 'authenticated',
+    email: 'e2e-admin@example.test', app_metadata: metadata, user_metadata: {}, created_at: new Date().toISOString() };
+  const accessToken = jwt.sign({ sub: adminId, aud: 'authenticated', app_metadata: metadata }, randomBytes(32), { expiresIn: '1h' });
+  const session = `base64-${Buffer.from(JSON.stringify({ access_token: accessToken, refresh_token: 'synthetic',
+    expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: 'bearer', user })).toString('base64url')}`;
+  const auth = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/auth/v1/user' && req.headers.authorization === `Bearer ${accessToken}`) res.end(JSON.stringify(user));
+    else { res.statusCode = 401; res.end(JSON.stringify({ message: 'Invalid synthetic session' })); }
+  });
+  await new Promise<void>(resolve => auth.listen(0, '127.0.0.1', resolve));
+  const address = auth.address();
+  assert(address && typeof address !== 'string');
+  const server = spawn(process.execPath, ['./node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+    env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-key', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-key',
+      SUPABASE_SERVICE_ROLE_KEY: '', GEMINI_API_KEY: '', GOOGLE_API_KEY: '', OPENAI_API_KEY: '',
+      ANTHROPIC_API_KEY: '', TELEGRAM_BOT_TOKEN: '', NEXT_TELEMETRY_DISABLED: '1' },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  try {
+    let started = false;
+    for (let attempt = 0; attempt < 60 && server.exitCode === null && !started; attempt++) {
+      try { await fetch(`${baseURL}/api/mobile/agent/chat`, { signal: AbortSignal.timeout(1500) }); started = true; }
+      catch { await delay(400); }
+    }
+    assert(started, 'Local Next server did not start');
+    const token = generateToken({ userId: adminId, userType: 'admin', schoolId });
+    const mobile = await request.newContext({ baseURL, extraHTTPHeaders: { Authorization: `Bearer ${token}` } });
+    try {
+      const t0 = performance.now();
+      const chat = await mobile.post('/api/mobile/agent/chat', { data: { message: 'Amine', newConversation: true } });
+      const roster = await chat.json();
+      assert(chat.ok() && roster.evidence?.toolCallId, JSON.stringify(roster));
+      const lookupMs = Math.round(performance.now() - t0);
+      const selected = await (await mobile.post('/api/mobile/agent/select-student', { data: {
+        readId: roster.evidence.toolCallId, studentId: student.id, task: 'payment',
+      } })).json();
+      assert(selected.pendingConfirmation);
+      const amount = await (await mobile.post('/api/mobile/agent/chat', { data: { conversationId: roster.conversationId, message: '٥٠' } })).json();
+      assert(amount.pendingConfirmation);
+      const previous = await (await mobile.post('/api/mobile/agent/confirm', { data: {
+        action: 'confirm', toolCallId: selected.pendingConfirmation.toolCallId, reviewFingerprint: selected.pendingConfirmation.reviewFingerprint,
+      } })).json();
+      assert.equal(previous.actionStatus, 'REJECTED');
+      const correction = await (await mobile.post('/api/mobile/agent/chat', { data: {
+        conversationId: roster.conversationId, message: 'Finalement ٥٥ دينار',
+      } })).json();
+      const reviewed = correction.pendingConfirmation;
+      assert(reviewed && reviewed.arguments.amount === 55);
+      const wrongAmount = await (await mobile.post('/api/mobile/agent/confirm', { data: {
+        action: 'confirm', toolCallId: amount.pendingConfirmation.toolCallId, reviewFingerprint: amount.pendingConfirmation.reviewFingerprint,
+      } })).json();
+      assert.equal(wrongAmount.actionStatus, 'REJECTED');
+      const tap = () => mobile.post('/api/mobile/agent/confirm', { data: {
+        action: 'confirm', toolCallId: reviewed.toolCallId, reviewFingerprint: reviewed.reviewFingerprint,
+      } }).then(response => response.json());
+      const decisions = await Promise.all([tap(), tap()]);
+      assert(decisions.some(decision => decision.actionStatus === 'EXECUTED'));
+      const payments = await prisma.payment.findMany({ where: { schoolId, studentId: student.id } });
+      assert.deepEqual(payments.map(payment => payment.amount), [55]);
+      const warmStarted = performance.now();
+      const secondLookup = await mobile.post('/api/mobile/agent/chat', { data: { message: 'Amine', newConversation: true } });
+      assert(secondLookup.ok() && (await secondLookup.json()).evidence?.toolCallId);
+      console.log(JSON.stringify({ check: 'mobile_http', result: 'passed', initialLookupMs: lookupMs,
+        warmLookupMs: Math.round(performance.now() - warmStarted) }));
+    } finally { await mobile.dispose(); }
+
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.context().addCookies([{ url: baseURL, name: 'sb-127-auth-token', value: session }]);
+      const start = performance.now();
+      page.on('pageerror', error => console.error('Browser exception:', error.name, error.message));
+      await page.goto(`${baseURL}/list/assistant`, { waitUntil: 'domcontentloaded' });
+      assert(new URL(page.url()).pathname === '/list/assistant', `Unexpected route: ${page.url()}`);
+      assert(!(await page.locator('body').innerText()).includes('FOREIGN-CONVERSATION-SENTINEL'));
+      const input = page.getByRole('textbox', { name: 'Message à Hnia', exact: true });
+      const send = page.getByRole('button', { name: 'Envoyer le message', exact: true });
+      await page.waitForLoadState('networkidle');
+      await input.fill('Chrina pc b 12 DT', { timeout: 15_000 });
+      await send.click({ timeout: 15_000 });
+      const confirm = page.getByRole('button', { name: 'Confirmer', exact: true });
+      await confirm.waitFor({ timeout: 25_000 });
+      const proposalMs = Math.round(performance.now() - start);
+      const confirmStarted = performance.now();
+      await confirm.click();
+      await confirm.waitFor({ state: 'hidden', timeout: 25_000 });
+      assert.equal(await prisma.expense.count({ where: { schoolId, amount: 12 } }), 1);
+      console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs: Math.round(performance.now() - confirmStarted) }));
+    } finally { await browser.close(); }
+  } finally {
+    server.kill('SIGTERM');
+    await new Promise<void>(resolve => auth.close(() => resolve()));
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());

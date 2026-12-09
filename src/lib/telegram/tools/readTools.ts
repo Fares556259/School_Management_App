@@ -1,3 +1,4 @@
+import { rankEntityCandidates } from '@/lib/agent/entityResolution';
 import { schoolDate, schoolDayRange, schoolMonth, tuitionBalance, roundMoney } from "@/lib/agent/dataAccuracy";
 import { getHalfBoundaryMonths } from '@/lib/serverTuition';
 import prisma from "@/lib/prisma";
@@ -71,45 +72,78 @@ export async function getStudentsTool(
       { phone: { contains: q, mode: "insensitive" } },
       {
         parent: {
+          schoolId: context.schoolId,
           OR: nameConds,
         },
       },
     ];
   }
 
-  const [totalCount, students] = await Promise.all([
-    prisma.student.count({ where }),
-    prisma.student.findMany({
-      where,
-      take: limit,
-      skip: offset,
-      orderBy: [{ name: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        name: true,
-        surname: true,
-        phone: true,
-        nationalId: true,
-        address: true,
-        payments: { where: paymentPeriod, select: { status: true }, take: 1 },
-        serviceAssignments: { where: { schoolId: context.schoolId, active: true }, select: { kind: true } },
-        customTuition: true,
-        tuitionOverrides: true,
-        class: {
-          select: { id: true, name: true },
-        },
-        level: {
-          select: { level: true, tuitionFee: true },
-        },
-        parent: {
-          select: { name: true, surname: true, phone: true },
-        },
+  const studentQuery = {
+    orderBy: [{ name: "asc" }, { id: "asc" }] as const,
+    select: {
+      id: true,
+      name: true,
+      surname: true,
+      phone: true,
+      nationalId: true,
+      address: true,
+      payments: { where: paymentPeriod, select: { status: true }, take: 1 },
+      serviceAssignments: { where: { schoolId: context.schoolId, active: true }, select: { kind: true } },
+      customTuition: true,
+      tuitionOverrides: true,
+      class: {
+        select: { id: true, name: true },
       },
-    }),
+      level: {
+        select: { level: true, tuitionFee: true },
+      },
+      parent: {
+        select: { name: true, surname: true, phone: true },
+      },
+    },
+  };
+  const findStudents = (studentWhere: typeof where, take: number, skip: number) => prisma.student.findMany({
+    ...studentQuery, orderBy: [...studentQuery.orderBy], where: studentWhere, take, skip,
+  });
+  let [totalCount, students] = await Promise.all([
+    prisma.student.count({ where }),
+    findStudents(where, limit, offset),
   ]);
 
+  let fuzzyFallback = false;
+  const query = args.query?.trim();
+  if (!totalCount && query && /\p{L}/u.test(query) && /^[\p{L}\p{M}235789 ’'-]{3,100}$/u.test(query)) {
+    const prefixes = [...new Set(query.split(/[\s'-]+/u).filter(word => word.length >= 2).map(word => word.slice(0, 2)))].slice(0, 4);
+    const { OR: _queryFilter, ...scopedFilters } = where;
+    const directory = await prisma.student.findMany({
+      where: scopedFilters, select: { id: true, name: true, surname: true }, take: 1001,
+      orderBy: { id: 'asc' },
+    });
+    const candidates = directory.length <= 1000 ? directory : prefixes.length ? await prisma.student.findMany({
+      where: {
+        ...scopedFilters,
+        OR: prefixes.flatMap(startsWith => [
+          { name: { startsWith, mode: "insensitive" } },
+          { surname: { startsWith, mode: "insensitive" } },
+        ]),
+      }, select: { id: true, name: true, surname: true }, take: 100, orderBy: { id: 'asc' },
+    }) : [];
+    const matches = rankEntityCandidates(query, candidates);
+    const ids = matches.slice(offset, offset + limit).map(candidate => candidate.id);
+    const fullRows = ids.length ? await findStudents({ ...scopedFilters, id: { in: ids } }, ids.length, 0) : [];
+    const byId = new Map(fullRows.map(row => [row.id, row]));
+    fuzzyFallback = true;
+    totalCount = matches.length;
+    students = ids.flatMap(id => byId.get(id) ?? []);
+  }
+
+  // Keep the existing directory search and pagination. Rank name candidates consistently inside each page.
+  const ranks = new Map(args.query ? rankEntityCandidates(args.query, students).map((student, index) => [student.id, index]) : []);
   const sortedStudents = args.query
     ? [...students].sort((a, b) => {
+        const rank = (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity);
+        if (rank) return rank;
         const scoreA = rankStudentMatch(a, args.query!, args.className);
         const scoreB = rankStudentMatch(b, args.query!, args.className);
         return scoreB - scoreA;
@@ -120,7 +154,7 @@ export async function getStudentsTool(
   const topScore = topCandidate && args.query ? rankStudentMatch(topCandidate, args.query, args.className) : 0;
   const secondScore = sortedStudents.length > 1 && args.query ? rankStudentMatch(sortedStudents[1], args.query, args.className) : 0;
 
-  const exactMatch = topCandidate && topScore >= 900 && (sortedStudents.length === 1 || topScore > secondScore)
+  const exactMatch = !fuzzyFallback && topCandidate && topScore >= 900 && (sortedStudents.length === 1 || topScore > secondScore)
     ? {
         fullName: `${topCandidate.name} ${topCandidate.surname}`,
         class: topCandidate.class?.name || "Sans classe",

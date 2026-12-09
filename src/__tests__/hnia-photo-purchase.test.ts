@@ -20,6 +20,11 @@ async function main() {
     replace(prisma.aIConversation, 'update', async () => ({}));
     replace(prisma.aIMessage, 'create', async ({ data }: any) => ({ id: 'msg', ...data }));
     replace(prisma.aIToolCall, 'create', async ({ data }: any) => { proposals.push(data); return { id: `proposal-${proposals.length}`, ...data }; });
+    replace(prisma.aIToolCall, 'findFirst', async () => null);
+    replace(prisma, '$transaction', async (callback: any) => callback({
+      $executeRaw: async () => 1, aIConversation: prisma.aIConversation, aIMessage: prisma.aIMessage,
+      aIToolCall: { findFirst: async () => null, create: prisma.aIToolCall.create, upsert: async () => ({}) },
+    }));
     replace(prisma.aIKnowledge, 'findMany', async () => []);
     replace(prisma.class, 'findMany', async () => []);
     replace(prisma.expense, 'findFirst', async () => null);
@@ -50,7 +55,8 @@ async function main() {
     assert.equal(getPurchaseDraft('', { ...document, documentType: 'EXPENSE_RECEIPT' }, undefined, true)?.args?.amount, 300);
     assert.equal(getPurchaseDraft('Chrina pc b 10 dt')?.args?.title, 'pc');
     // An out-of-scope model call must not execute, even if the registry contains it.
-    const wrong = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: 'Aslema' });
+    functionCall = { name: 'delete_student', args: { studentNameOrId: 'student-a' } };
+    const wrong = await runMobileAgent({ adminId: 'admin-test', schoolId: 'school-test', userMessage: 'Quel est le montant de la caisse aujourd’hui ?' });
     assert.match(wrong.message, /pas pu relier/); assert.equal(reads, 0); assert.equal(writes, 0);
     functionCall = { name: 'add_expense', args: { title: 'PC', amount: 300, category: 'Maintenance' } };
     proposals = [];

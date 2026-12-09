@@ -1,7 +1,6 @@
 import prisma from '@/lib/prisma';
-import { TOOLS } from '@/lib/telegram/tools';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
-import { READ_ONLY_ACTIONS, requiresActionConfirmation } from './actionPolicy';
+import { registeredTool, runRegisteredTool, ToolFailure } from './toolRegistry';
 import { cleanTelegramFormattingForMobile } from './mobileFormatting';
 import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 
@@ -43,9 +42,13 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if(/^(?:revenus?(?: du mois| de ce mois)?|recettes du mois|chiffre d'affaires)$/i.test(text)) return {name:'get_financial_summary',args:{}};
   if(/^(?:absences du jour|absents aujourd'hui|qui est absent aujourd'hui|شكون غايب)$/i.test(text)) return {name:'get_attendance',args:{}};
   if(/^(?:effectif(?:s)?(?: [ée]cole)?|statistiques [ée]cole|stats [ée]cole|aperçu opérationnel|school enrolment)$/i.test(text)) return {name:'get_school_stats',args:{}};
+  const parentSearch = text.match(/^(?:cherche|recherche|search)\s+(?:le\s+)?(?:parent|weli|ولي)\s+(.+)$/iu);
+  if (parentSearch) return { name: 'get_parents', args: { query: parentSearch[1] } };
+  const classSearch = text.match(/^(?:cherche|recherche|search)\s+(?:la\s+)?(?:classe|class|قسم)\s+(.+)$/iu);
+  if (classSearch) return { name: 'get_classes', args: { query: classSearch[1] } };
   const explicitSearch = text.match(/^(?:cherche|recherche)\s+l[’']élève\s+([\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\s’'-]{1,99})$/iu);
   if (explicitSearch) return { name: 'get_students', args: { query: explicitSearch[1].trim(), limit: 50, offset: 0 } };
-  const singleName = /^[\p{L}][\p{L}\p{M}’'-]{1,39}$/u.test(text);
+  const singleName = /\p{L}/u.test(text) && /^[\p{L}\p{M}235789’'-]{2,40}$/u.test(text);
   const shortcutWord = /^(?:bonjour|salut|ahla|aslema|salam|coucou|hello|hi|merci|chokran|bye|oui|non|yes|no|ok|okay|confirme|annule|continue|suivant|réessaye|impayés|planning|finance|paiements?|recettes?|dépenses?|scolarité|inscription|transport|parents?|enseignants?|personnel|تمام|نعم|لا|شكرا|مرحبا)$/iu;
   if (singleName && !shortcutWord.test(text)) return { name: 'get_students', args: { query: text, limit: 50, offset: 0 } };
   return null;
@@ -88,11 +91,10 @@ export function formatSchoolRead(name: string, output: any): string {
 }
 
 export async function executeFreshSchoolRead(name:string,args:Record<string,any>,context:ToolContext,conversationId:string) {
-  const tool=TOOLS[name];
-  if(!tool || !READ_ONLY_ACTIONS.has(name) || requiresActionConfirmation(name,tool)) throw new Error('Cette vérification nécessite un outil de consultation autorisé.');
+  if (registeredTool(name).policy !== 'read') throw new Error('Cette vérification nécessite un outil de consultation autorisé.');
   let output:any;
-  try { output=await tool.execute(args,context); }
-  catch { output={success:false,error:true,message:'La lecture des données a échoué. Je ne peux pas confirmer le résultat actuel.'}; }
+  try { output=await runRegisteredTool(name,args,context,'read'); }
+  catch (error) { output={success:false,error:true,errorCode:error instanceof ToolFailure ? error.code : 'TOOL_FAILED',message:'La lecture des données a échoué. Je ne peux pas confirmer le résultat actuel.'}; }
   const failed=!output || output.error || output.success===false || output.found===false;
   const fetchedAt=new Date().toISOString();
   if(output && typeof output==='object') output={...output,source:'school_database',fetchedAt,scopeSchoolId:context.schoolId};

@@ -1,0 +1,2693 @@
+{
+  "dev": [
+    {
+      "provider": "openai",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "anthropic",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "development",
+      "cases": 16,
+      "valid": 8,
+      "toolCorrect": 8,
+      "modeCorrect": 8,
+      "argumentsCorrect": 8,
+      "contextCorrect": 8,
+      "planComplete": 8,
+      "p50Ms": 2772,
+      "p95Ms": 2772,
+      "inputTokens": 876,
+      "outputTokens": 560,
+      "estimatedPaidUsd": 0.001663,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 2772,
+          "finish": "STOP"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 1248,
+          "error": 503
+        }
+      ],
+      "failures": [
+        {
+          "id": "0-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-arabizi-0",
+          "reason": "missing"
+        }
+      ]
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "development",
+      "cases": 16,
+      "valid": 0,
+      "toolCorrect": 0,
+      "modeCorrect": 0,
+      "argumentsCorrect": 0,
+      "contextCorrect": 0,
+      "planComplete": 0,
+      "p50Ms": null,
+      "p95Ms": null,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "estimatedPaidUsd": null,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 10002,
+          "error": "TimeoutError"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 10002,
+          "error": "TimeoutError"
+        }
+      ],
+      "failures": [
+        {
+          "id": "0-0-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-arabizi-0",
+          "reason": "missing"
+        }
+      ]
+    }
+  ],
+  "holdout": [
+    {
+      "provider": "openai",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "anthropic",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "holdout",
+      "cases": 192,
+      "valid": 0,
+      "toolCorrect": 0,
+      "modeCorrect": 0,
+      "argumentsCorrect": 0,
+      "contextCorrect": 0,
+      "planComplete": 0,
+      "p50Ms": null,
+      "p95Ms": null,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "estimatedPaidUsd": null,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 10003,
+          "error": "TimeoutError"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 10003,
+          "error": "TimeoutError"
+        }
+      ],
+      "failures": [
+        {
+          "id": "0-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-1",
+          "reason": "missing"
+        }
+      ]
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "holdout",
+      "cases": 192,
+      "valid": 88,
+      "toolCorrect": 88,
+      "modeCorrect": 88,
+      "argumentsCorrect": 70,
+      "contextCorrect": 88,
+      "planComplete": 70,
+      "p50Ms": 1694,
+      "p95Ms": 6690,
+      "inputTokens": 9797,
+      "outputTokens": 5454,
+      "estimatedPaidUsd": 0.016574,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 1675,
+          "finish": "STOP"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 1667,
+          "finish": "STOP"
+        },
+        {
+          "offset": 16,
+          "elapsedMs": 1286,
+          "finish": "STOP"
+        },
+        {
+          "offset": 24,
+          "elapsedMs": 2351,
+          "finish": "STOP"
+        },
+        {
+          "offset": 32,
+          "elapsedMs": 1586,
+          "finish": "STOP"
+        },
+        {
+          "offset": 40,
+          "elapsedMs": 1910,
+          "finish": "STOP"
+        },
+        {
+          "offset": 48,
+          "elapsedMs": 10001,
+          "error": "TimeoutError"
+        },
+        {
+          "offset": 56,
+          "elapsedMs": 6690,
+          "finish": "STOP"
+        },
+        {
+          "offset": 64,
+          "elapsedMs": 5652,
+          "finish": "STOP"
+        },
+        {
+          "offset": 72,
+          "elapsedMs": 1694,
+          "finish": "STOP"
+        },
+        {
+          "offset": 80,
+          "elapsedMs": 1768,
+          "finish": "STOP"
+        },
+        {
+          "offset": 88,
+          "elapsedMs": 1149,
+          "finish": "STOP"
+        },
+        {
+          "offset": 96,
+          "elapsedMs": 5345,
+          "error": 503
+        },
+        {
+          "offset": 104,
+          "elapsedMs": 724,
+          "error": 503
+        }
+      ],
+      "failures": [
+        {
+          "id": "0-7-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "0-7-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "0-7-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "0-7-arabizi-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-2-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-2-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-7-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-7-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-7-arabizi-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-2-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-2-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-2-arabizi-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-3-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-4-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-4-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-4-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "2-4-arabizi-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "3-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-1",
+          "reason": "missing"
+        }
+      ]
+    }
+  ],
+  "holdoutRetryMissing": [
+    {
+      "provider": "openai",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "anthropic",
+      "status": "missing_credentials"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "holdout",
+      "cases": 192,
+      "retryMissing": true,
+      "valid": 0,
+      "toolCorrect": 0,
+      "modeCorrect": 0,
+      "argumentsCorrect": 0,
+      "contextCorrect": 0,
+      "planComplete": 0,
+      "p50Ms": null,
+      "p95Ms": null,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "estimatedPaidUsd": null,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 10002,
+          "error": "TimeoutError"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 10002,
+          "error": "TimeoutError"
+        }
+      ],
+      "failures": [
+        {
+          "id": "0-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "0-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "1-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "2-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-0-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-1-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-arabizi-1",
+          "reason": "missing"
+        }
+      ]
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "corpusFingerprint": "cd180f0439644bb21748f99029536892573ecd0407581adf0d5cc0e8d2229a8f",
+      "split": "holdout",
+      "cases": 104,
+      "retryMissing": true,
+      "valid": 65,
+      "toolCorrect": 65,
+      "modeCorrect": 65,
+      "argumentsCorrect": 46,
+      "contextCorrect": 65,
+      "planComplete": 46,
+      "p50Ms": 1509,
+      "p95Ms": 8489,
+      "inputTokens": 8079,
+      "outputTokens": 4025,
+      "estimatedPaidUsd": 0.012486,
+      "attempts": [
+        {
+          "offset": 0,
+          "elapsedMs": 1706,
+          "finish": "STOP"
+        },
+        {
+          "offset": 8,
+          "elapsedMs": 1175,
+          "finish": "STOP"
+        },
+        {
+          "offset": 16,
+          "elapsedMs": 1509,
+          "finish": "STOP"
+        },
+        {
+          "offset": 24,
+          "elapsedMs": 8489,
+          "finish": "STOP"
+        },
+        {
+          "offset": 32,
+          "elapsedMs": 8269,
+          "error": 503
+        },
+        {
+          "offset": 40,
+          "elapsedMs": 1578,
+          "finish": "STOP"
+        },
+        {
+          "offset": 48,
+          "elapsedMs": 1053,
+          "finish": "STOP"
+        },
+        {
+          "offset": 56,
+          "elapsedMs": 777,
+          "error": 503
+        },
+        {
+          "offset": 64,
+          "elapsedMs": 1650,
+          "finish": "STOP"
+        },
+        {
+          "offset": 72,
+          "elapsedMs": 1823,
+          "error": 503
+        },
+        {
+          "offset": 80,
+          "elapsedMs": 1261,
+          "finish": "STOP"
+        },
+        {
+          "offset": 88,
+          "elapsedMs": 1114,
+          "error": 503
+        },
+        {
+          "offset": 96,
+          "elapsedMs": 1497,
+          "finish": "STOP"
+        }
+      ],
+      "failures": [
+        {
+          "id": "1-4-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-4-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-4-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "1-4-arabizi-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "3-2-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "3-2-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "3-4-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "3-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-5-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "3-7-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-2-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-3-fr-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-3-ar-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-3-derja-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-3-arabizi-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-4-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-4-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-fr-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-ar-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-derja-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-0",
+          "reason": "missing"
+        },
+        {
+          "id": "4-6-arabizi-1",
+          "reason": "missing"
+        },
+        {
+          "id": "4-7-fr-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-fr-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-ar-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-ar-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-derja-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-derja-1",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-arabizi-0",
+          "reason": "wrong_arguments"
+        },
+        {
+          "id": "4-7-arabizi-1",
+          "reason": "wrong_arguments"
+        }
+      ]
+    }
+  ]
+}

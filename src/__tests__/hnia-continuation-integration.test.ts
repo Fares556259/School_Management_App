@@ -1,0 +1,218 @@
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test, after } from 'node:test';
+import prisma from '../lib/prisma';
+import { runMobileAgent } from '../lib/agent/mobileAgent';
+import { loadContinuation } from '../lib/agent/continuation';
+import { selectStudent } from '../lib/agent/studentSelection';
+import { confirmMobileAction } from '../lib/agent/mobileConfirmation';
+import { schoolDate } from '../lib/agent/dataAccuracy';
+
+const url = new URL(process.env.DATABASE_URL ?? 'postgresql://invalid/invalid');
+assert(['localhost', '127.0.0.1'].includes(url.hostname) && url.pathname.endsWith('_test'),
+  'Use a disposable localhost database ending in _test.');
+
+after(() => prisma.$disconnect());
+
+test('roster selection resumes typed payment across turns and prevents stale writes', async () => {
+  const suffix = randomUUID();
+  const context = { schoolId: 'school-' + suffix, adminId: 'admin-' + suffix, adminName: 'Synthetic Admin', language: 'fr' };
+  await prisma.school.create({ data: { id: context.schoolId, subdomain: suffix, name: 'Synthetic School', updatedAt: new Date() } });
+  const [year, month] = schoolDate().split('-').map(Number);
+  const startYear = year - Number(month < 9);
+  await prisma.institution.create({ data: { schoolId: context.schoolId, academicYear: `${startYear}-${startYear + 1}`,
+    yearStart: new Date(Date.UTC(startYear, 8, 1)), yearEnd: new Date(Date.UTC(startYear + 1, 5, 30)) } });
+  await prisma.admin.create({ data: { id: context.adminId, username: context.adminId, schoolId: context.schoolId, status: 'active' } });
+  const level = await prisma.level.create({ data: { schoolId: context.schoolId, level: 1, tuitionFee: 170 } });
+  const group = await prisma.class.create({ data: { name: '1A', capacity: 30, levelId: level.id, schoolId: context.schoolId } });
+  const parentId = 'parent-' + suffix;
+  await prisma.parent.create({ data: { id: parentId, username: parentId, name: 'Habib', surname: 'Synthetic',
+    phone: suffix, address: '', schoolId: context.schoolId } });
+  const [student] = await Promise.all(['First', 'Second'].map(surname => {
+    const id = surname + '-' + suffix;
+    return prisma.student.create({ data: {
+      id, username: id, name: 'Adem', surname, sex: 'MALE', bloodType: '', address: '',
+      levelId: level.id, classId: group.id, schoolId: context.schoolId, parentId,
+    } });
+  }));
+
+  const opening = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem khales lyoma' });
+  const { conversationId } = opening;
+  const send = (userMessage: string) => runMobileAgent({ ...context, conversationId, userMessage });
+  const state = () => loadContinuation(conversationId, context);
+  const lookup = await state();
+  assert.equal(lookup?.phase, 'awaiting_entity');
+  assert(lookup.readId);
+  const read = await prisma.aIToolCall.findUniqueOrThrow({ where: { id: lookup.readId } });
+  assert.equal(read.toolName, 'get_students');
+  assert.equal((read.result as { total: number }).total, 2);
+  assert.equal(await loadContinuation(conversationId, { ...context, schoolId: 'foreign' }), null);
+  assert.equal((await send('classes')).executedTool, 'get_classes');
+  assert.equal((await state())?.selectionReadId, lookup.readId);
+  assert.equal((await send('reprends')).evidence?.toolCallId, lookup.readId);
+  const selection = await selectStudent({ readId: lookup.readId, studentId: student.id, task: 'profile' }, context);
+  assert.equal(selection.success, true);
+  assert.deepEqual(await state().then(s => [s?.intent, s?.phase, s?.studentId, s?.parentId, s?.classId]),
+    ['payment', 'awaiting_amount', student.id, parentId, group.id]);
+
+  await send('١٠٠');
+  const amount = await state();
+  assert.equal(amount?.amount, 100);
+  assert.equal(amount.phase, 'awaiting_confirmation');
+  await send('finalement ١٢٠ دينار');
+  assert.equal((await state())?.amount, 120);
+  assert.equal(await prisma.aIToolCall.findUnique({ where: { id: amount.proposalId! } }).then(call => call?.status), 'REJECTED');
+  await send('w octobre');
+  assert.match((await state())?.period ?? '', /-10$/);
+  const guardian = await send('son père');
+  assert(guardian.success);
+  assert.equal((await state())?.action, 'record_parent_payment');
+  await send('lui');
+  assert.equal((await state())?.action, 'record_payment');
+  await send('120');
+  const old = await state();
+  const interruption = await send('classes');
+  assert.equal(interruption.executedTool, 'get_classes');
+  assert.equal((await state())?.phase, 'paused');
+  const stale = await confirmMobileAction({ ...context, toolCallId: old!.proposalId!, action: 'confirm' });
+  assert.equal(stale.actionStatus, 'REJECTED');
+
+  await send('reprends');
+  const resumed = await state();
+  assert(resumed?.period && resumed.proposalId);
+  assert.equal(resumed.amount, 120);
+  const reviewed = await send('oui');
+  const card = reviewed.pendingConfirmation;
+  assert(card && !Array.isArray(card));
+  assert.equal(card.toolCallId, resumed.proposalId);
+  assert.equal(await prisma.payment.count({ where: { studentId: student.id } }), 0);
+  const confirmation = { ...context, toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action: 'confirm' as const };
+  const competing = await Promise.all([confirmMobileAction(confirmation), confirmMobileAction(confirmation)]);
+  assert(competing.some(result => result.actionStatus === 'EXECUTED'), JSON.stringify(competing));
+  const payments = await prisma.payment.findMany({ where: { studentId: student.id } });
+  assert.equal(payments.length, 1);
+  assert.equal(payments[0].amount, 120);
+  assert.equal(payments[0].month, 10);
+  assert.equal(schoolDate(payments[0].paidAt!), schoolDate());
+  assert.equal(await prisma.payment.count({ where: { schoolId: context.schoolId } }), 1);
+  assert.equal((await state())?.phase, 'completed');
+
+  const parentSearch = await runMobileAgent({ ...context, newConversation: true, userMessage: 'cherche parent 7abib' });
+  assert.equal(parentSearch.executedTool, 'get_parents');
+  assert.equal((await loadContinuation(parentSearch.conversationId, context))?.parentId, parentId);
+  const classSearch = await runMobileAgent({ ...context, newConversation: true, userMessage: 'cherche classe قسم أولى أ' });
+  assert.equal(classSearch.executedTool, 'get_classes');
+  assert.equal((await loadContinuation(classSearch.conversationId, context))?.classId, group.id);
+
+  const next = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem' });
+  const nextState = await loadContinuation(next.conversationId, context);
+  assert(nextState?.readId);
+  const profile = await selectStudent({ readId: nextState.readId, studentId: student.id, task: 'profile' }, context);
+  assert.equal(profile.success, true);
+  const sendNext = (userMessage: string) => runMobileAgent({ ...context, conversationId: next.conversationId, userMessage });
+  assert.equal((await sendNext('son père')).executedTool, 'get_parents');
+  assert.equal((await sendNext('lui')).executedTool, 'get_student_profile');
+  const originalModel = GoogleGenerativeAI.prototype.getGenerativeModel;
+  const originalKey = process.env.GEMINI_API_KEY;
+  const originalFlag = process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT;
+  process.env.GEMINI_API_KEY = 'synthetic-model-fixture';
+  try {
+    process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT = '1';
+    let nativeCalls = 0;
+    let structuredCalls = 0;
+    let invalid = false;
+    GoogleGenerativeAI.prototype.getGenerativeModel = ((params: any) => {
+      if (params.generationConfig?.responseMimeType === 'application/json') return {
+        generateContent: async () => {
+          structuredCalls++;
+          const value = invalid ? { intent: 'attendance', target: 'verified_context', studentId: 'foreign' }
+            : { intent: 'grades', target: 'verified_context' };
+          return { response: { text: () => JSON.stringify(value) } };
+        },
+      };
+      return { startChat: () => ({ sendMessage: async () => {
+        nativeCalls++;
+        return { response: { text: () => '', functionCalls: () => [
+          { name: 'get_student_attendance_history', args: { studentNameOrId: '$student' } },
+        ] } };
+      } }) };
+    }) as unknown as typeof originalModel;
+    assert.equal((await sendNext('Affiche ses notes du trimestre')).executedTool, 'get_student_grades');
+    assert.equal(structuredCalls, 1);
+    assert.equal(nativeCalls, 0);
+    invalid = true;
+    assert.equal((await sendNext('Montre l’historique de ses absences')).executedTool, 'get_student_attendance_history');
+    assert.equal(structuredCalls, 2);
+    assert.equal(nativeCalls, 1);
+    assert.equal(await prisma.payment.count({ where: { schoolId: context.schoolId } }), 1);
+    delete process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT;
+    const verified = await loadContinuation(next.conversationId, context);
+    assert.equal(verified?.studentId, student.id);
+    const attendanceRead = await prisma.aIToolCall.findUnique({ where: { id: verified!.readId! } });
+    assert.equal((attendanceRead?.arguments as { studentNameOrId: string })?.studentNameOrId, student.id);
+    GoogleGenerativeAI.prototype.getGenerativeModel = (() => ({
+      startChat: () => ({ sendMessage: async () => { throw Object.assign(new Error('Synthetic outage'), { status: 503 }); } }),
+    })) as unknown as typeof originalModel;
+    const failure = await sendNext('Explique les options de suivi des absences dans notre école');
+    assert.equal(failure.error, 'AI_GENERATION_FAILED');
+    assert(!failure.pendingConfirmation);
+    assert.equal((await sendNext('classes')).executedTool, 'get_classes', 'Verified shortcuts keep working during the outage.');
+    await sendNext('fiche de l’élève ' + student.id);
+  } finally {
+    GoogleGenerativeAI.prototype.getGenerativeModel = originalModel;
+    if (originalFlag === undefined) delete process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT;
+    else process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT = originalFlag;
+    if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalKey;
+  }
+
+  for (const cancel of ['non', 'annule']) {
+    const draft = await sendNext('Elle a payé 10 DT');
+    const pending = draft.pendingConfirmation;
+    assert(pending && !Array.isArray(pending));
+    await sendNext(cancel);
+    assert.equal((await loadContinuation(next.conversationId, context))?.phase, 'cancelled');
+    const rejected = await confirmMobileAction({ ...context, toolCallId: pending.toolCallId, reviewFingerprint: pending.reviewFingerprint, action: 'confirm' });
+    assert.equal(rejected.actionStatus, 'REJECTED');
+    await sendNext('fiche de l’élève ' + student.id);
+  }
+  const expired = await sendNext('Elle a payé 10 DT');
+  const expiringCard = expired.pendingConfirmation;
+  assert(expiringCard && !Array.isArray(expiringCard));
+  await prisma.aIToolCall.update({ where: { id: expiringCard.toolCallId }, data: { createdAt: new Date(Date.now() - 31 * 60_000) } });
+  const expiry = await confirmMobileAction({ ...context, toolCallId: expiringCard.toolCallId,
+    reviewFingerprint: expiringCard.reviewFingerprint, action: 'confirm' });
+  assert.equal(expiry.actionStatus, 'EXPIRED');
+  const family = await sendNext('Parent ' + parentId + ' a payé ٢٠ DT');
+  const familyCard = family.pendingConfirmation;
+  assert(familyCard && !Array.isArray(familyCard), family.message);
+  assert.equal(familyCard.arguments?.parentNameOrId, parentId);
+  assert.equal(familyCard.toolName, 'record_parent_payment');
+  const familyWrite = await confirmMobileAction({ ...context, toolCallId: familyCard.toolCallId,
+    reviewFingerprint: familyCard.reviewFingerprint, action: 'confirm' });
+  assert.equal(familyWrite.actionStatus, 'EXECUTED');
+  const expense = await sendNext('Chrina pc b 18 DT');
+  const expenseCard = expense.pendingConfirmation;
+  assert(expenseCard && !Array.isArray(expenseCard), expense.message);
+  assert.equal((await loadContinuation(next.conversationId, context))?.operation?.name, 'add_expense');
+  await sendNext('classes');
+  const previousExpense = await confirmMobileAction({ ...context, toolCallId: expenseCard.toolCallId,
+    reviewFingerprint: expenseCard.reviewFingerprint, action: 'confirm' });
+  assert.equal(previousExpense.actionStatus, 'REJECTED');
+  await sendNext('reprends');
+  const updatedExpense = await sendNext('finalement 22');
+  const revised = updatedExpense.pendingConfirmation;
+  assert(revised && !Array.isArray(revised));
+  assert.equal(revised.arguments?.amount, 22);
+  const foreignExpense = await confirmMobileAction({ ...context, schoolId: 'foreign-school', toolCallId: revised.toolCallId,
+    reviewFingerprint: revised.reviewFingerprint, action: 'confirm' });
+  assert.equal(foreignExpense.success, false);
+  const postedExpense = await confirmMobileAction({ ...context, toolCallId: revised.toolCallId,
+    reviewFingerprint: revised.reviewFingerprint, action: 'confirm' });
+  assert.equal(postedExpense.actionStatus, 'EXECUTED');
+  const expenses = await prisma.expense.findMany({ where: { schoolId: context.schoolId } });
+  assert.deepEqual(expenses.map(row => row.amount), [22]);
+  const revenue = await prisma.income.aggregate({ where: { schoolId: context.schoolId }, _sum: { amount: true } });
+  assert.equal(revenue._sum.amount, 140);
+});

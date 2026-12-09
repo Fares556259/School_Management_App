@@ -1,3 +1,6 @@
+import { normalizeStudentNationalId } from '../lib/studentIdentifier';
+import { schoolDate } from '../lib/agent/dataAccuracy';
+import { getSchoolYearMonths, MONTHS } from '../lib/dateUtils';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -14,7 +17,7 @@ async function main(){
   '@/lib/prisma':{__esModule:true,default:db},'@/utils/supabase/server':{getAuthenticatedUser:async()=>({id:'admin-a'})},
   './studentProfile':{getStudentAdminSchool:async()=>{if(!allowed)throw new Error('Denied');return 'school-a';}},
   './assignmentLessons':{getAssignmentAccess:async()=>{if(!allowed)throw new Error('Denied');return {schoolId:'school-a',teacherId:'teacher-a'};}},
-  './subjectConstants':{},'./studentIdentifier':{},'next/cache':{revalidatePath:()=>{}},'@/lib/cache':{invalidateTenantTags:()=>{}},'@/lib/audit':{createAuditLog:async()=>{}},'./notifications':{},'@prisma/client':{},bcryptjs:{},'./temporaryPassword':{},
+  '@/lib/agent/dataAccuracy':{schoolDate},'./dateUtils':{getSchoolYearMonths,MONTHS},'./subjectConstants':{},'./studentIdentifier':{},'next/cache':{revalidatePath:()=>{}},'@/lib/cache':{invalidateTenantTags:()=>{}},'@/lib/audit':{createAuditLog:async()=>{}},'./notifications':{},'@prisma/client':{},bcryptjs:{},'./temporaryPassword':{},
  };
  modules['./studentCharges']={ensureAnnualRegistration:async()=>{throw new Error('Not expected');},syncStudentCharges:async()=>{throw new Error('Not expected');}};
  vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/crudActions.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>{if(!(name in modules))throw new Error('Unmocked '+name);return modules[name];},console:{...console,error:()=>{},log:()=>{}},Date,Promise,Number});

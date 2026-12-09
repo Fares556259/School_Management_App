@@ -44,13 +44,17 @@ async function main() {
     replace(prisma.aIConversation, 'create', async () => ({ id: 'new-conversation' }));
     replace(prisma.aIConversation, 'update', async () => ({}));
     replace(prisma.aIMessage, 'create', async () => { writes++; return {}; });
-    replace(prisma.aIToolCall, 'findFirst', async ({ where }: any) => { assert.equal(where.conversationId, 'old-conversation'); assert.equal(where.requiresConfirm, false); return null; });
+    replace(prisma, '$transaction', async (callback: any) => callback({
+      $executeRaw: async () => 1, aIConversation: prisma.aIConversation, aIMessage: prisma.aIMessage,
+      aIToolCall: { findFirst: async () => null, upsert: async () => ({}) },
+    }));
+    replace(prisma.aIToolCall, 'findFirst', async ({ where }: any) => { if (where.toolName === 'hnia_continuation') return null; assert.equal(where.conversationId, 'old-conversation'); assert.equal(where.requiresConfirm, false); return null; });
     replace(TOOLS.get_students, 'execute', async () => { toolRuns++; return {}; });
     const result = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', userMessage: 'Bonjour', newConversation: true });
     assert.equal(result.conversationId, 'new-conversation'); assert.equal(lookupCount, 0, 'New topic must not resume latest conversation');
     const invalidRefresh = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', conversationId: 'old-conversation', userMessage: 'Refresh', refreshReadId: 'foreign-or-mutation' });
     assert.equal(invalidRefresh.error, 'READ_NOT_FOUND'); assert.equal(toolRuns, 0);
-    replace(prisma.aIToolCall, 'findFirst', async ({ where }: any) => { assert.equal(where.id, 'older-read'); return { toolName: 'get_students', arguments: { className: '1A', limit: 100 }, result: { scopeSchoolId: 'school-a', nextOffset: 100, hasMore: true } }; });
+    replace(prisma.aIToolCall, 'findFirst', async ({ where }: any) => { if (where.toolName === 'hnia_continuation') return null; assert.equal(where.id, 'older-read'); return { toolName: 'get_students', arguments: { className: '1A', limit: 100 }, result: { scopeSchoolId: 'school-a', nextOffset: 100, hasMore: true } }; });
     replace(prisma.aIToolCall, 'create', async () => ({ id: 'next-read' }));
     replace(TOOLS.get_students, 'execute', async (args: any) => { assert.equal(args.className, '1A'); assert.equal(args.offset, 100); return { total: 130, students: [], returned: 0, hasMore: false }; });
     const nextPage = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', conversationId: 'old-conversation', userMessage: 'Page suivante', refreshReadId: 'older-read', nextReadPage: true });

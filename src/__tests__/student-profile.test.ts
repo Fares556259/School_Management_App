@@ -1,3 +1,6 @@
+import { normalizeStudentNationalId } from '../lib/studentIdentifier';
+import { schoolDate } from '../lib/agent/dataAccuracy';
+import { getSchoolYearMonths, MONTHS } from '../lib/dateUtils';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -42,17 +45,17 @@ async function main() {
     level: { findFirst: async ({where}: any) => { assertSchool(where); return {id:4}; } },
   };
   const service = load('src/lib/studentProfile.ts', {
-    '@/lib/prisma': {__esModule:true,default:prisma}, '@/lib/school': {getSchoolId:async ()=>'school-a'},
+    '@/lib/studentIdentifier': {normalizeStudentNationalId}, '@/lib/prisma': {__esModule:true,default:prisma}, '@/lib/school': {getSchoolId:async ()=>'school-a'},
     '@/utils/supabase/server': {getAuthenticatedUser:async ()=>signedIn ? {id:'admin-a'} : null},
   });
   const identifiers = load('src/lib/studentIdentifier.ts', {'@/lib/prisma': {__esModule:true,default:prisma}});
   const actions = load('src/lib/crudActions.ts', {
     '@/utils/supabase/server':{getAuthenticatedUser:async()=>({id:'admin-a'})},
     'bcryptjs':{}, './temporaryPassword':{},
-    '@/lib/prisma': {__esModule:true,default:prisma}, '@/lib/school': {getSchoolId:async ()=>'school-a'},
-    './subjectConstants':{}, './assignmentLessons':{}, './studentProfile':service, './studentIdentifier':identifiers,
+    '@/lib/studentIdentifier': {normalizeStudentNationalId}, '@/lib/prisma': {__esModule:true,default:prisma}, '@/lib/school': {getSchoolId:async ()=>'school-a'},
+    '@/lib/agent/dataAccuracy':{schoolDate},'./dateUtils':{getSchoolYearMonths,MONTHS},'./subjectConstants':{}, './assignmentLessons':{}, './studentProfile':service, './studentIdentifier':identifiers,
     'next/cache':{revalidatePath:()=>{}}, '@/lib/cache':{invalidateTenantTags:()=>{}},
-    '@/lib/audit':{createAuditLog:async()=>{}}, './notifications':{}, '@prisma/client':{},
+    '@/lib/audit':{createAuditLog:async()=>{}}, './studentCharges':{ensureAnnualRegistration:async()=>{},syncStudentCharges:async()=>{}},'./notifications':{}, '@prisma/client':{},
   });
   const base = {name:'Demo',surname:'Student',sex:'MALE',classId:6,parentId:'parent-a'};
   assert.equal((await actions.createStudent({...base,nationalId:' 0012345678 '})).success,true);
@@ -119,6 +122,7 @@ async function main() {
     react:{...React,useState:(initial:any)=>{const index=stateIndex++;return [index===0?true:typeof initial==='function'?initial():initial,(value:any)=>changes.push({index,value})];},
       useTransition:()=>[false,(run:any)=>run()],useEffect:()=>{},useRef:()=>({current:null}),useCallback:(fn:any)=>fn,useId:()=>'test-form'},
     'next/navigation': {useRouter:()=>({refresh:()=>{}})}, 'react/jsx-runtime':require('react/jsx-runtime'), '@/utils/supabase/client':{},
+    '@/lib/agent/dataAccuracy':{schoolDate}, '@/lib/dateUtils':{getSchoolYearMonths,MONTHS},
     'next/image':{__esModule:true,default:()=>null}, './SearchableSelect':{__esModule:true,default:({name,id,defaultValue}:any)=>React.createElement('input',{id,name,defaultValue})},
     './MultiSelect':{__esModule:true,default:()=>null},
     './StudentProfileDialog':{StudentProfileDialog:({children}:any)=>{form=children;return children;},StudentProfileSections:presentation.StudentProfileSections},

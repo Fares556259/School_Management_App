@@ -1,3 +1,4 @@
+import { traceStage } from "./agent/tracing";
 import { PrismaClient } from "@prisma/client";
 import { withDatabaseReadRetry, isDroppedConnection } from "./databaseReadRetry";
 
@@ -49,7 +50,7 @@ const extendedPrisma = basePrisma.$extends({
   query: {
     $allModels: {
       async $allOperations({ operation, args, query }) {
-        return withDatabaseReadRetry(operation, () => query(args));
+        return traceStage("database", () => withDatabaseReadRetry(operation, () => query(args)), operation);
       },
     },
   },

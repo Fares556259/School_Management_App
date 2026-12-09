@@ -81,6 +81,12 @@ async function main() {
     const before = calls; assert.equal((await request()).success, false); assert.equal(calls, before);
     record = fresh(); replace(TOOLS.add_expense, 'execute', async () => { calls++; return { error: true, message: 'Not found' }; });
     assert.equal((await request()).success, false); assert.equal(record.status, 'FAILED');
+    // A tool may have posted a write even if its adapter returned an invalid acknowledgment.
+    record = fresh(); replace(TOOLS.add_expense, 'execute', async () => { calls++; return { message: 'Ambiguous result' }; });
+    const beforeUnknown = calls;
+    assert.equal((await request()).actionStatus, 'EXECUTING');
+    assert.equal((await request()).actionStatus, 'EXECUTING');
+    assert.equal(calls, beforeUnknown + 1);
     // Auxiliary history errors do not mislabel a completed change as failed.
     record = fresh(); failHistory = true; replace(TOOLS.add_expense, 'execute', async () => { calls++; return { success: true, message: 'Saved' }; });
     assert.equal((await request()).actionStatus, 'EXECUTED'); assert.equal(record.status, 'EXECUTED'); failHistory = false;
@@ -88,6 +94,11 @@ async function main() {
     // Generation: even a batch starting with a read cannot execute any following writes.
     replace(prisma.admin, 'findFirst', async () => admin);
     replace(prisma.aIConversation, 'findFirst', async () => ({ id: 'conversation-a', title: 'Test', messages: [], status: 'ACTIVE' }));
+    replace(prisma.aIToolCall, 'findFirst', async () => null);
+    replace(prisma, '$transaction', async (callback: any) => callback({
+      $executeRaw: async () => 1, aIConversation: prisma.aIConversation, aIMessage: prisma.aIMessage,
+      aIToolCall: { findFirst: async () => null, create: (...args: any[]) => (prisma.aIToolCall.create as any)(...args), upsert: async () => ({}) },
+    }));
     replace(prisma.aIConversation, 'update', async () => ({}));
     replace(prisma.aIKnowledge, 'findMany', async () => []);
     replace(prisma.class, 'findMany', async () => []);

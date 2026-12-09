@@ -1,3 +1,4 @@
+import { rankEntityCandidates } from '@/lib/agent/entityResolution';
 import { exactPerson } from "@/lib/agent/paymentActions";
 import { normalizeStudentNationalId, withUniqueStudentIdentifiers } from "@/lib/studentIdentifier";
 import { schoolDate, schoolDayRange } from "@/lib/agent/dataAccuracy";
@@ -11,7 +12,7 @@ import { MONTHS, getSchoolYearMonths, formatMonthFrench } from "@/lib/dateUtils"
 import { invalidateTenantTags } from "@/lib/cache";
 import { ToolContext } from "./readTools";
 import { WriteToolResult } from "./writeTools";
-import { resolveClassByName } from "./classResolver";
+import { normalizeClassName, resolveClassByName } from "./classResolver";
 import { buildNameSearchConditions, cleanHonorifics } from "./nameSearch";
 import { resolveStudentByName, resolveParentByName, resolveTeacherByName, resolveStaffByName, resolveSubjectByName } from "./entityResolvers";
 
@@ -57,6 +58,7 @@ export async function getStudentProfileTool(
     studentNameOrId: string;
     className?: string;
     parentNameOrId?: string;
+    exactId?: boolean;
   },
   context: ToolContext
 ) {
@@ -92,7 +94,7 @@ export async function getStudentProfileTool(
   let student = await prisma.student.findFirst({
     where: {
       schoolId: context.schoolId,
-      OR: [{ id: raw }, { nationalId: raw }, { id: query }],
+      ...(args.exactId ? { id: raw } : { OR: [{ id: raw }, { nationalId: raw }, { id: query }] }),
     },
     include: {
       class: true,
@@ -101,6 +103,7 @@ export async function getStudentProfileTool(
     },
   });
 
+  if (!student && args.exactId) return { found: false, message: "Élève introuvable." };
   if (!student) {
     // If target class or parent was specified, first try resolveStudentByName with scoring
     if (detectedClass || detectedParent) {
@@ -387,6 +390,7 @@ export async function getStudentProfileTool(
 export async function getParentsTool(
   args: {
     query?: string;
+    exactId?: string;
     month?: number;
     year?: number;
   },
@@ -396,7 +400,9 @@ export async function getParentsTool(
     schoolId: context.schoolId,
   };
 
-  if (args.query) {
+  if (args.exactId) {
+    where.id = args.exactId;
+  } else if (args.query) {
     const q = args.query.trim();
 
     // 1. Extract phone digits if present
@@ -418,6 +424,7 @@ export async function getParentsTool(
       orConditions.push({
         students: {
           some: {
+            schoolId: context.schoolId,
             OR: nameConds,
           },
         },
@@ -435,7 +442,7 @@ export async function getParentsTool(
     }
   }
 
-  const [totalCount, parents] = await Promise.all([
+  const [exactCount, directoryParents] = await Promise.all([
     prisma.parent.count({ where }),
     prisma.parent.findMany({
       where,
@@ -443,6 +450,7 @@ export async function getParentsTool(
       orderBy: { name: "asc" },
       include: {
         students: {
+          where: { schoolId: context.schoolId },
           select: {
             id: true,
             name: true,
@@ -460,6 +468,24 @@ export async function getParentsTool(
       },
     }),
   ]);
+
+  const query = args.query?.trim();
+  const fuzzyCandidates = !args.exactId && !exactCount && query && /\p{L}/u.test(query)
+    ? rankEntityCandidates(query, await prisma.parent.findMany({
+      where: { schoolId: context.schoolId },
+      select: { id: true, name: true, surname: true }, take: 1001, orderBy: { id: 'asc' },
+    }).then(rows => rows.length <= 1000 ? rows : []))
+    : [];
+  const fuzzyIds = fuzzyCandidates.slice(0, 25).map(parent => parent.id);
+  const fuzzyParents = fuzzyIds.length ? await prisma.parent.findMany({
+    where: { schoolId: context.schoolId, id: { in: fuzzyIds } },
+    include: { students: { where: { schoolId: context.schoolId }, include: {
+      class: true, level: true, payments: { where: { schoolId: context.schoolId, userType: 'STUDENT' } },
+    } } },
+  }) : [];
+  const fuzzyById = new Map(fuzzyParents.map(parent => [parent.id, parent]));
+  const parents = fuzzyIds.length ? fuzzyIds.flatMap(id => fuzzyById.get(id) ?? []) : directoryParents;
+  const totalCount = exactCount || fuzzyCandidates.length;
 
   const now = new Date();
   const { month: targetMonth, year: targetYear } = schoolMonth(args.month,args.year);
@@ -615,6 +641,7 @@ export async function getParentsTool(
 export async function getClassesTool(
   args: {
     levelNumber?: number;
+    query?: string;
   },
   context: ToolContext
 ) {
@@ -637,9 +664,15 @@ export async function getClassesTool(
     },
   });
 
+  const query = args.query ? normalizeClassName(args.query) : undefined;
+  const exact = query ? classes.filter(row => normalizeClassName(row.name) === query) : [];
+  const ranked = exact.length ? exact : query ? rankEntityCandidates(query, classes.map(row => ({
+    id: String(row.id), name: normalizeClassName(row.name), surname: '', row,
+  }))).map(candidate => candidate.row) : classes;
   return {
-    totalClasses: classes.length,
-    classes: classes.map((c) => ({
+    totalClasses: ranked.length,
+    classes: ranked.map((c) => ({
+      id: c.id,
       name: c.name,
       teachers: [...new Map(c.lessons.flatMap(({ teacher }) => teacher?.schoolId === context.schoolId
         ? [[teacher.id, `${teacher.name} ${teacher.surname}`.trim()] as const] : [])).values()],

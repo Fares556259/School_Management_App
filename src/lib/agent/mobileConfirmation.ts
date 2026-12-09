@@ -1,3 +1,5 @@
+import { runRegisteredTool, ToolFailure } from "./toolRegistry";
+import { traceStage, traceTurn } from "./tracing";
 import { PAYMENT_ACTIONS, preparePaymentAction } from "./paymentActions";
 import prisma from "@/lib/prisma";
 import type { Prisma } from '@prisma/client';
@@ -13,7 +15,7 @@ import { prepareExpenseReversal } from './expenseReversal';
 type ActionStatus = "PENDING" | "EXECUTING" | "EXECUTED" | "REJECTED" | "FAILED" | "EXPIRED";
 
 /** The only mobile entry point allowed to execute a proposed change. */
-export async function confirmMobileAction(params: {
+async function confirmAction(params: {
   toolCallId: string;
   action: "confirm" | "cancel";
   adminId: string;
@@ -62,7 +64,7 @@ export async function confirmMobileAction(params: {
   if (!toolCall.requiresConfirm || !tool || !requiresActionConfirmation(toolCall.toolName, tool)) {
     return { success: false, message: "Cette action ne possède pas de demande de confirmation valide." };
   }
-  const ownership = { conversation: { adminId, admin: { schoolId }, status: { not: "DELETED" } } };
+  const ownership = { conversation: { adminId, admin: { schoolId, status: 'active', School: { status: 'ACTIVE' } }, status: { not: "DELETED" } } };
   if (action === "cancel") {
     const cancelled = await prisma.aIToolCall.updateMany({
       where: { id: toolCallId, status: "PENDING", ...ownership }, data: { status: "REJECTED" },
@@ -71,7 +73,7 @@ export async function confirmMobileAction(params: {
     await prisma.aIMessage.create({ data: { conversationId: toolCall.conversationId, role: "assistant", content: outputText(language, 'Action annulée. Aucune modification effectuée.', 'Action cancelled. No data was changed.', 'أُلغيت العملية. لم تُعدَّل أي بيانات.') } }).catch(() => null);
     return resultFor("REJECTED", "Action annulée. Aucune modification effectuée.");
   }
-  if (isActionExpired(toolCall.createdAt)) {
+  if (isActionExpired(toolCall.createdAt) || ((toolCall.result as { continuation?: boolean } | null)?.continuation && Date.now() - toolCall.createdAt.getTime() >= 30 * 60_000)) {
     await prisma.aIToolCall.updateMany({ where: { id: toolCallId, status: "PENDING", ...ownership }, data: { status: "EXPIRED" } });
     return resultFor("EXPIRED", "Cette proposition a expiré. Préparez une nouvelle demande pour vérifier les détails.");
   }
@@ -95,7 +97,7 @@ export async function confirmMobileAction(params: {
       return resultFor('FAILED', 'Cette dépense est introuvable ou a déjà été annulée. Aucune nouvelle annulation effectuée.');
     }
     if (!sameActionArguments(args, prepared.args) || !sameActionArguments((toolCall.result as any)?.proposalDisplay?.expense, prepared.display.expense)) {
-      const revised = await prisma.aIToolCall.updateMany({ where: { id: toolCallId, status: 'PENDING', arguments: { equals: toolCall.arguments as Prisma.InputJsonValue }, ...ownership }, data: { arguments: prepared.args, result: { proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) } } });
+      const revised = await prisma.aIToolCall.updateMany({ where: { id: toolCallId, status: 'PENDING', arguments: { equals: toolCall.arguments as Prisma.InputJsonValue }, ...ownership }, data: { arguments: prepared.args, result: { ...((toolCall.result as { continuation?: boolean } | null)?.continuation ? { continuation: true } : {}), proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) } } });
       if (!revised.count) return { success: false, actionStatus: 'PENDING' as ActionStatus, message: 'La proposition a changé. Actualisez la discussion.' };
       return review('Vérifiez les détails actuels de la dépense, puis confirmez son annulation. Aucune modification effectuée.', prepared.args, prepared.display);
     }
@@ -104,7 +106,7 @@ export async function confirmMobileAction(params: {
     try {
       const prepared = await preparePaymentAction(toolCall.toolName, args, { schoolId, adminId, adminName: 'Admin', language });
       if (prepared && (!sameActionArguments(prepared.args, toolCall.arguments) || !sameActionArguments(prepared.display, (toolCall.result as any)?.proposalDisplay))) {
-        const revised = await prisma.aIToolCall.updateMany({ where: { id: toolCallId, status: 'PENDING', arguments: { equals: toolCall.arguments as Prisma.InputJsonValue }, ...ownership }, data: { arguments: prepared.args, result: { proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) } } });
+        const revised = await prisma.aIToolCall.updateMany({ where: { id: toolCallId, status: 'PENDING', arguments: { equals: toolCall.arguments as Prisma.InputJsonValue }, ...ownership }, data: { arguments: prepared.args, result: { ...((toolCall.result as { continuation?: boolean } | null)?.continuation ? { continuation: true } : {}), proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) } } });
         if (!revised.count) return review('La proposition a changé. Actualisez la discussion.');
         return review('Vérifiez les montants et les soldes mis à jour, puis confirmez. Aucun paiement effectué.', prepared.args, prepared.display);
       }
@@ -145,7 +147,7 @@ export async function confirmMobileAction(params: {
   const context: ToolContext = { schoolId, adminId, language, actionId: toolCall.id, adminName: [admin.name, admin.surname].filter(Boolean).join(" ") || admin.username || "Admin" };
   let executionFinished = false;
   try {
-    const result = await tool.execute(args, context);
+    const result = await runRegisteredTool(tool.name, args, context, "confirmed_mutation") as any;
     const failed = !result || result.success === false || Boolean(result.error);
     executionFinished = !failed;
     const message = outputText(language, cleanTelegramFormattingForMobile(result?.message || result?.formattedText || (failed ? "L'action n'a pas pu être enregistrée." : 'Action enregistrée avec succès.')), failed ? 'The action could not be recorded. Check its status before trying again.' : 'The action was recorded successfully.', failed ? 'تعذّر تسجيل العملية. يرجى التحقق من حالتها قبل إعادة المحاولة.' : 'تم تسجيل العملية بنجاح.');
@@ -157,9 +159,13 @@ export async function confirmMobileAction(params: {
     await prisma.aIMessage.create({ data: { conversationId: toolCall.conversationId, role: "assistant", content: message } }).catch(error => console.warn("[MobileAgent] Action history unavailable", error));
     return resultFor(failed ? "FAILED" : "EXECUTED", message, result);
   } catch (error: any) {
-    console.error("[MobileAgent] Confirmed action error:", error);
-    if (executionFinished) return resultFor("EXECUTING", "L'action a été traitée mais sa vérification est indisponible. Vérifiez les données avant toute nouvelle demande.");
+    console.warn("[Hnia] Confirmation could not be verified", { type: error?.name, code: error instanceof ToolFailure ? error.code : undefined });
+    if (executionFinished || (error instanceof ToolFailure && error.code === 'UNVERIFIED_RESULT')) return resultFor("EXECUTING", "L'action a été traitée mais sa vérification est indisponible. Vérifiez les données avant toute nouvelle demande.");
     await prisma.aIToolCall.update({ where: { id: toolCallId }, data: { status: "FAILED", result: { error: "EXECUTION_FAILED" } } }).catch(() => null);
     return resultFor("FAILED", "L'action n'a pas pu être confirmée. Vérifiez son résultat avant de préparer une nouvelle demande.");
   }
+}
+
+export function confirmMobileAction(params: Parameters<typeof confirmAction>[0]) {
+  return traceTurn(() => traceStage("confirmation", () => confirmAction(params)));
 }

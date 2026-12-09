@@ -77,34 +77,4 @@ These instructions govern this web repository. They do not automatically update 
 
 ## Latest handoff
 
-2026-12-06 — [Matched the Net result card to the dashboard KPI row](docs/agents/change-log.md#2026-12-06--match-the-net-result-card-to-the-kpi-row).
-
-2026-12-06 — [Hardened school isolation and disabled Telegram by default](docs/agents/change-log.md#2026-12-06--harden-school-isolation-and-disable-telegram). Provider-side revocation and production deployment are pending.
-
-2026-12-08 — Marked the daily cashbook PDF link as a browser download so NavigationLoader skips it. The PDF route still generates the selected day’s attachment.
-
-2026-12-08 — Manual revenues recorded for the current Tunis day use the actual save time. Editing revenue without changing its Tunis date preserves its timestamp.
-
-2026-12-08 — Updated student payment receipt typography to Helvetica for Latin text and retained Amiri for Arabic names.
-
-2026-12-08 — Same-day student collections now record the actual timestamp for tuition and service charges. Explicit historical payment dates retain their existing date-only convention.
-
-2026-12-08 — Assignment uploads use ASCII storage keys with unique IDs and keep the file extension, so Arabic filenames are accepted. The same file can be selected again after an upload error.
-
-2026-12-08 — Hnia mobile chat and transcription share a 50-second request deadline and propagate client cancellation. Timeouts return AI_TIMEOUT over JSON or the event stream.
-
-2026-12-08 — Hnia uses the preceding user request to route explicit short follow-ups. Action confirmation remains in the review-card workflow.
-
-2026-12-08 — Arabic payment, receipt, expense, payroll and cashbook vocabulary now routes mobile Hnia to finance tools.
-
-2026-12-08 — Hnia recognizes explicit tuition collection commands and links confirmed student payments to their official receipt PDF and matching cashbook entries. See the agent change log.
-
-2026-12-08 — Hnia presents finance, classes and timetable on mobile with shortcuts to confirmation-gated edits. See the agent change log.
-
-2026-12-08 — Hnia mobile student directory, profile, billing and reviewed edits expanded. Short greetings and payment references from the preceding single-student result are handled locally. See the agent change log.
-
-2026-12-09 — Mobile quick collection uses monthly tuition overrides and refreshes the web caches after ledger writes.
-
-2026-12-09 — Hnia routes Derja year rosters, class unpaid lookups and guardian payment wording through verified reads and reviewed drafts.
-
-2026-12-09 — Hnia routes a name-only message to the student search card with selectable results.
+2026-12-09 — [Benchmarked the opt-in Phase 6 structured intent runtime](docs/agents/hnia-phase-6.md). Valid paired coverage, live completion, Android and migration rehearsal remain release gates.

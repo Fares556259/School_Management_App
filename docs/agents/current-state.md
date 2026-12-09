@@ -88,6 +88,8 @@ The create-only tool guards the project and duplicate email, writes transactiona
 
 ## Verification and deployment boundaries
 
+Private-school showcase (2026-12-01): a second, isolated fictional school was provisioned with a populated timetable and sample tuition. Live administrator sign-in, selected dashboards, admin billing read, mobile parent sign-in and each sibling's timetable were verified. Mobile tuition and the family-data endpoint returned HTTP 500. The production Payment.overtimeFixedAmount column is absent; the existing migration was not applied as part of demo setup. See [demo walkthrough and verification](../demo-account.md#private-school-showcase--2026-12-01).
+
 Known local checks: TypeScript, targeted lint, import/family/roster/code checks passed for their respective changes. Legacy tools were relocated, not executed or certified against the current schema. No production test import was run by the agent.
 
 For any next task, inspect fresh logs/schema and verify only within the user's authorized scope. A missing migration is a deployment task, not a reason to invent data, drop relations, reset the database or broadly push the schema.
@@ -103,3 +105,9 @@ Mobile quick collection uses per-month tuition overrides and refreshes the schoo
 Hnia routes the demonstrated Derja second-year roster and unpaid-class requests through exact school reads. Guardian wording uses the student as the payment beneficiary and preserves the confirmation step.
 
 Hnia name-only messages use student directory search and return selectable profiles with payment shortcuts.
+
+Hnia mobile payment conversations and authenticated student selection now share typed, versioned continuation state. Payment cards expire after 30 minutes. Text acceptance opens the review card. The explicit card decision executes the payment. Web and mobile now share the Hnia turn handler, verified context, and reviewed mutations. Telegram remains disabled. Phase 4 verified additive reconciliation from clean and populated local databases. Live provider scoring is incomplete, and native device verification and a production-like migration rehearsal are open. See the change log for local verification and regression failures.
+
+Phase 5 verified mixed-script payment corrections and compared native tool calling with structured intent on a fresh holdout. Sample coverage is insufficient for release. See [the Phase 5 report](hnia-phase-5.md).
+
+Phase 6 added a default-off structured intent experiment for contextual reads. The [Phase 6 report](hnia-phase-6.md) records the provider results and release gates.

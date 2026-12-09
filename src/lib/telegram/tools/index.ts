@@ -258,7 +258,7 @@ export const TOOLS: Record<string, ToolDefinition> = {
         type: SchemaType.OBJECT,
         required: ["studentNameOrId"],
         properties: {
-          studentNameOrId: { type: SchemaType.STRING, description: "Nom ou identifiant de l'élève." },
+          studentNameOrId: { type: SchemaType.STRING, description: "Élève exact ou $student si déjà vérifié." },
           className: { type: SchemaType.STRING, description: "Nom de la classe (ex: '3A', '1A') pour désambiguïser les homonymes." },
           parentNameOrId: { type: SchemaType.STRING, description: "Nom ou téléphone du parent pour désambiguïser les homonymes." },
         },
@@ -296,6 +296,7 @@ export const TOOLS: Record<string, ToolDefinition> = {
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
+          query: { type: SchemaType.STRING, description: "Nom ou code de classe à rechercher." },
           levelNumber: { type: SchemaType.NUMBER, description: "Filtrer par niveau (ex: 8)." },
         },
       },
@@ -1323,18 +1324,18 @@ Souhaitez-vous enregistrer ce versement pour <b>${student.name} ${student.surnam
     requiresConfirmation: true,
     declaration: {
       name: "record_parent_payment",
-      description: "Encaisser un paiement d'un parent et ventiler automatiquement la somme entre ses enfants endettés.",
+      description: "Proposer un versement familial reçu. Le serveur vérifie le parent et ventile le montant. Pour le paiement d’un seul élève, utiliser record_payment.",
       parameters: {
         type: SchemaType.OBJECT,
-        required: ["parentNameOrId", "amount"],
+        required: ["parentNameOrId"],
         properties: {
           parentNameOrId: {
             type: SchemaType.STRING,
-            description: "Nom, prénom ou téléphone du parent (ex: 'fares selmi', '123456789').",
+            description: "Parent exact ou $parent pour le responsable déjà vérifié.",
           },
           amount: {
             type: SchemaType.NUMBER,
-            description: "Montant total versé par le parent en Dinars Tunisiens (ex: 300).",
+            description: "Somme reçue explicitement dans ce message. Laisser vide si inconnue.",
           },
           month: {
             type: SchemaType.NUMBER,

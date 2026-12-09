@@ -1,3 +1,10 @@
+function maskParentPhone(parent?: string) {
+  return parent?.replace(/\(([^)]+)\)/g, (_match, value) => {
+    const digits = String(value).replace(/\D/g, '');
+    return digits.length >= 8 ? `(${digits.slice(0, 2)}••••${digits.slice(-2)})` : '(••••)';
+  });
+}
+
 /** UI metadata is derived from the tool result, never from generated text. */
 export function buildReadPresentation(name: string, args: Record<string, any>, output: any, scope: { schoolId: string; schoolName?: string }, toolCallId: string) {
   if (!output || output.error || output.success === false || output.found === false) return { evidence: null, widget: null };
@@ -87,7 +94,7 @@ export function buildReadPresentation(name: string, args: Record<string, any>, o
   if (!['get_students', 'get_payments', 'get_incomes', 'get_expenses'].includes(name) || !rows) return { evidence, widget: null };
   return { evidence, widget: { type: 'school_records' as const, data: {
     title: args.className ? `Classe ${args.className}` : ({ get_payments: 'Paiements', get_incomes: 'Recettes', get_expenses: 'Dépenses' } as any)[name] || 'Élèves', kind: name, total: total ?? rows.length, offset: output.offset || 0,
-    rows: rows.map((student: any, index: number) => ({ key: String(index), title: student.fullName || student.studentName || student.title, subtitle: student.class || student.category, readPrompt: name === 'get_students' && student.id ? `Fiche de l’élève ${student.id}` : undefined, paymentPrompt: name === 'get_students' && student.id ? `Prépare un encaissement pour élève ${student.id}` : undefined, detail: name === 'get_students' ? [student.level && `Niveau ${student.level}`, student.nationalId, student.address, student.parent?.replace(/\(([^)]+)\)/g, ''), ({ PAID: 'Payé', PARTIAL: 'Partiel', UNPAID: 'Non payé' } as Record<string, string>)[student.paymentStatus], ...(student.services || [])].filter(Boolean).join(' · ') : student.parent ? String(student.parent).replace(/\(([^)]+)\)/g, (_match, phone) => `(${String(phone).slice(0, 2)}••••${String(phone).slice(-2)})`) : student.parentName || student.date || null, editPrompt: student.editable && name === 'get_incomes' ? `Modifie la recette n°${student.id} : ` : student.editable && name === 'get_expenses' ? `Modifie la dépense n°${student.id} : ` : undefined, amount: name === 'get_payments' ? student.dueAmount : student.amount })),
+    rows: rows.map((student: any, index: number) => ({ key: String(index), studentId: name === 'get_students' ? student.id : undefined, title: student.fullName || student.studentName || student.title, subtitle: student.class || student.category, readPrompt: name === 'get_students' && student.id ? `Fiche de l’élève ${student.id}` : undefined, paymentPrompt: name === 'get_students' && student.id ? `Prépare un encaissement pour élève ${student.id}` : undefined, detail: name === 'get_students' ? [student.level && `Niveau ${student.level}`, student.nationalId, student.address, maskParentPhone(student.parent), ({ PAID: 'Payé', PARTIAL: 'Partiel', UNPAID: 'Non payé' } as Record<string, string>)[student.paymentStatus], ...(student.services || [])].filter(Boolean).join(' · ') : student.parent ? String(student.parent).replace(/\(([^)]+)\)/g, (_match, phone) => `(${String(phone).slice(0, 2)}••••${String(phone).slice(-2)})`) : student.parentName || student.date || null, editPrompt: student.editable && name === 'get_incomes' ? `Modifie la recette n°${student.id} : ` : student.editable && name === 'get_expenses' ? `Modifie la dépense n°${student.id} : ` : undefined, amount: name === 'get_payments' ? student.dueAmount : student.amount })),
     searchQuery: name === 'get_students' ? args.query : undefined,
     levelNumber: name === 'get_students' ? args.levelNumber : undefined,
     createPrompt: name === 'get_students' ? 'Ajoute un élève : ' : undefined,

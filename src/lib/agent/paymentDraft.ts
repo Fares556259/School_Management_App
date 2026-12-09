@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
+import { normalizeSpokenText } from './semanticIntent';
 import { explicitCurrencyAmounts } from './purchaseDraft';
 import { schoolMonth } from './dataAccuracy';
 import { outputText } from './outputLanguage';
@@ -38,32 +39,6 @@ export function getPronounPayment(message: string): string | null {
     ? text.replace(/^\S+\s+/, '') : null;
 }
 
-export function resumePaymentClarification(
-  reply: string,
-  history: { role: string; content: string }[],
-): string | null {
-  const [request, response] = history.slice(-2);
-  if (request?.role !== 'user' || response?.role !== 'assistant' ||
-      !/^(Plusieurs personnes correspondent|Aucun élève ou parent ne correspond|Several people match|No student or parent matches|توجد عدة نتائج مطابقة|لم يُعثر على تلميذ أو ولي مطابق)/u.test(response.content)) return null;
-  const previous = request.content.match(NAMED_PAYMENT);
-  if (!previous) return null;
-  const selectedClass = reply.trim().match(/^(?:(?:the one|celui|celle)\s+)?(?:(?:in|en)\s+)?(?:class(?:e)?\s+)?(\d{1,2}[a-z])\s*[.!]?$/i);
-  if (selectedClass && !/^(?:parent|weli|ولي)\s/i.test(previous[1])) {
-    const name = previous[1].replace(/\s+(?:classe|class)\s+[\p{L}\p{N}-]+$/iu, '');
-    return `${name} classe ${selectedClass[1]} ${previous[2]}${previous[3]}`;
-  }
-  const target = reply.trim();
-  if (!/^(?:élève|eleve|student|parent|weli|ولي|تلميذ)\s+\S.{0,100}$/iu.test(target) || /[!?؟\n]/u.test(target)) return null;
-  if (NAMED_PAYMENT.test(target)) return null;
-  return `${target} ${previous[2]}${previous[3]}`;
-}
-
-export function paymentMonthFollowup(reply: string): number | null {
-  const match = reply.trim().match(/^(?:same student,?\s+(?:but\s+)?for|même élève,?\s+(?:mais\s+)?pour)\s+([\p{L}]+)[.!]?$/iu);
-  if (!match) return null;
-  return monthNumber(match[1]);
-}
-
 export function billingStatusFollowup(message: string): { kind?: string; currentMonth?: boolean } | null {
   const text = message.trim();
   if (/^(?:chn(?:w|ou)a|chnou|chneya)\s+(?:il\s+)?kh[aâe]?l+[ae]?s\b/iu.test(text) ||
@@ -79,6 +54,7 @@ export function billingStatusFollowup(message: string): { kind?: string; current
 export async function getNamedPaymentDraft(message: string, context: ToolContext): Promise<{
   toolName?: 'record_payment' | 'record_parent_payment'; args?: Record<string, any>; beneficiary?: string; clarification?: string;
   suggestions?: string[];
+  pending?: { query: string; className?: string; role?: 'student' | 'parent'; month: number; year: number; amount?: number; paymentMethod?: string };
 } | null> {
   if (billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
   const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
@@ -102,8 +78,8 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   const classSuffix = query.match(/\s+(?:classe|class)\s+([\p{L}\p{N}-]+)$/iu);
   const className = classSuffix?.[1];
   if (classSuffix) query = query.slice(0, classSuffix.index).trim();
-  const amounts = explicitCurrencyAmounts(match[3]);
-  const remainder = match[3].replace(/\b(?:lyouma|lyoum|youma|today|aujourd'hui)\b|اليوم/gi, '').trim();
+  const amounts = explicitCurrencyAmounts(normalizeSpokenText(match[3]));
+  const remainder = normalizeSpokenText(match[3]).replace(/\b(?:lyouma|lyoum|youma|today|aujourd'hui)\b|اليوم/gi, '').trim();
   if (!amounts.length && /^(?:b\s*)?-?\d+(?:[.,]\d+)?$/.test(remainder)) amounts.push(Number(remainder.replace(/^b\s*/, '').replace(',', '.')));
   if (amounts.length > 1 || (amounts.length === 1 && (!Number.isFinite(amounts[0]) || amounts[0] <= 0))) return { clarification: outputText(context.language, 'Précisez un seul montant reçu, strictement positif, en DT.', 'Specify one positive amount received in TND.', 'يرجى تحديد مبلغ مستلم واحد موجب بالدينار.') };
   const parts = query.split(/\s+/);
@@ -134,14 +110,17 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
     const target = person.role === 'parent' ? `Parent ${name}` : `Élève ${name}${group ? ` classe ${group}` : ''}`;
     return { label, target };
   });
-  if (candidates.length !== 1) return { suggestions: choices
+  const period = schoolMonth(requestedMonth || undefined, requestedMonth && requestedPeriod?.[2] ? Number(requestedPeriod[2]) : undefined);
+  if (candidates.length !== 1) return {
+    pending: { query, className, role: requestedRole ?? (candidates.every(person => person.role === 'student') ? 'student' : undefined),
+      month: period.month, year: period.year, amount: amounts[0], paymentMethod: method ? paymentMethods[method[1].toLowerCase()] : undefined },
+    suggestions: choices
     .filter(choice => choices.filter(other => other.target.toLowerCase() === choice.target.toLowerCase()).length === 1)
     .map(({ label, target }) => `payment-choice:${JSON.stringify([label, command ? command[0].slice(0, -command[2].length) + target + command[2].slice(commandTarget.length) : `${target} ${match[2]}${match[3]}`])}`),
     clarification: candidates.length
     ? outputText(context.language, 'Plusieurs personnes correspondent. Reformulez par exemple : « Élève Prénom Nom classe 1A a payé 50 DT » ou « Parent Prénom Nom a payé 50 DT ». Si le nom reste ambigu, utilisez l’identifiant exact.', 'Several people match. Try “Student First Last class 1A paid 50 TND” or “Parent First Last paid 50 TND”. If the name is still ambiguous, use the exact identifier.', 'توجد عدة نتائج مطابقة. أعد كتابة الطلب مع تحديد «تلميذ» أو «ولي» قبل الاسم الكامل، وأضف معرّف الشخص عند الحاجة.')
     : outputText(context.language, 'Aucun élève ou parent ne correspond à ce nom exact dans votre école. Précisez son nom complet ou son identifiant.', 'No student or parent matches that exact name in your school. Provide the full name or identifier.', 'لم يُعثر على تلميذ أو ولي مطابق لهذا الاسم في مدرستكم. يرجى ذكر الاسم الكامل أو المعرّف.') };
   const person = candidates[0];
-  const period = schoolMonth(requestedMonth || undefined, requestedMonth && requestedPeriod?.[2] ? Number(requestedPeriod[2]) : undefined);
   return { toolName: person.role === 'student' ? 'record_payment' : 'record_parent_payment',
     args: { [person.role === 'student' ? 'studentNameOrId' : 'parentNameOrId']: person.id, ...(amounts.length ? { amount: amounts[0] } : {}), month: period.month, year: period.year, ...(method ? { paymentMethod: paymentMethods[method[1].toLowerCase()] } : {}) },
     beneficiary: `${person.name} ${person.surname}`.trim() + ('class' in person && (person as any).class?.name ? ` · ${(person as any).class.name}` : ''),

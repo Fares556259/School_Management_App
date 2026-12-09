@@ -5,22 +5,21 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { MessageCircle, X, Send, Sparkles, Minus, Maximize2, Camera } from 'lucide-react';
 import Image from 'next/image';
 import ReactMarkdown from 'react-markdown';
-import { getChatResponse, upsertConversation, isAIQuotaReached, getAIContext } from '../actions/aiActions';
-import { executeAICommand } from '../actions/crudActions';
+import { upsertConversation, isAIQuotaReached, getAIContext } from '../actions/aiActions';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/lib/translations/LanguageContext';
 import { Lock, CheckCircle, AlertTriangle, Trash2, Settings, Receipt, HandCoins, LineChart, Megaphone, Check } from 'lucide-react';
-import { AICommand } from '../actions/crudActions';
+import { sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from '../actions/hniaActions';
+import type { ActionCardData } from '@/lib/agent/actionCards';
 import remarkGfm from 'remark-gfm';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
   image?: string;
-  command?: AICommand;
-  commands?: AICommand[];
-  commandExecuted?: boolean;
-  executedCommandIndices?: number[];
+  runtimeConversationId?: string;
+  reviewedAction?: ActionCardData;
+  studentChoices?: { readId: string; rows: { studentId: string; title: string; subtitle?: string }[] };
 }
 
 interface SnapAssistantProps {
@@ -55,108 +54,68 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
   const [isContextLoading, setIsContextLoading] = useState(false);
   
   const [quota, setQuota] = useState(10);
-  const [pendingCommandId, setPendingCommandId] = useState<number | null>(null);
   const [isExecuting, setIsExecuting] = useState(false);
 
-  const handleConfirmCommand = async (msgIndex: number, commandIndex?: number) => {
-    const msg = messages[msgIndex];
-    const targetCommand = typeof commandIndex === 'number' ? msg.commands?.[commandIndex] : msg.command;
-    if (!targetCommand || isExecuting) return;
-
+  const handleReviewedDecision = async (index: number, action: 'confirm' | 'cancel') => {
+    const card = messages[index]?.reviewedAction;
+    if (!card || isExecuting) return;
     setIsExecuting(true);
-    // Track which specific card is loading
-    setPendingCommandId(msgIndex); 
-
     try {
-      // Find the last image in history if needed for the command
-      let imgUrl = msg.image;
-      if (!imgUrl) {
-         const lastWithImage = [...messages.slice(0, msgIndex + 1)].reverse().find(m => m.image);
-         imgUrl = lastWithImage?.image;
-      }
-      
-      const finalCommand = {
-        ...targetCommand,
-        type: targetCommand.type.toUpperCase().trim() as any,
-        data: {
-          ...targetCommand.data,
-          img: imgUrl || targetCommand.data.img
-        }
-      };
-
-      const res = await executeAICommand(finalCommand);
-      
-      if (res.success) {
-        setMessages(prev => {
-          const newMsgs = [...prev];
-          const currentMsg = { ...newMsgs[msgIndex] };
-          
-          if (typeof commandIndex === 'number') {
-            const executed = currentMsg.executedCommandIndices || [];
-            currentMsg.executedCommandIndices = [...executed, commandIndex];
-          } else {
-            currentMsg.commandExecuted = true;
-          }
-          
-          newMsgs[msgIndex] = currentMsg;
-          return [...newMsgs, { role: 'assistant', content: `✅ **${t.zbiba.success}**: ${res.message}` }];
-        });
-        router.refresh();
-      } else {
-        setMessages(prev => [...prev, { role: 'assistant', content: `❌ **${t.zbiba.error}**: ${res.error}` }]);
-      }
-    } catch (err: any) {
-      console.error("Action confirmation error:", err);
-      setMessages(prev => [...prev, { role: 'assistant', content: `❌ **Error**: Execution failed. ${err.message || ""}` }]);
+      const result = await decideHniaWebAction({ toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action });
+      setMessages(previous => [
+        ...previous.map((message, at) => at === index
+          ? { ...message, reviewedAction: 'proposal' in result && result.proposal ? result.proposal : result.success ? undefined : message.reviewedAction }
+          : message),
+        { role: 'assistant', content: result.message, runtimeConversationId: messages[index]?.runtimeConversationId },
+      ]);
+      if (result.success) router.refresh();
+    } catch {
+      setMessages(previous => [...previous, { role: 'assistant', content: 'Impossible de vérifier cette décision.' }]);
     } finally {
       setIsExecuting(false);
-      setPendingCommandId(null);
     }
   };
 
-  const handleCancelCommand = (msgIndex: number, commandIndex?: number) => {
-    setMessages(prev => {
-      const newMsgs = [...prev];
-      const currentMsg = { ...newMsgs[msgIndex] };
-
-      if (typeof commandIndex === 'number') {
-        const executed = currentMsg.executedCommandIndices || [];
-        currentMsg.executedCommandIndices = [...executed, commandIndex];
-      } else {
-        currentMsg.commandExecuted = true;
-      }
-
-      newMsgs[msgIndex] = currentMsg;
-      return [...newMsgs, { role: 'assistant', content: locale === "fr" ? "L'action a été annulée." : "Action has been cancelled." }];
-    });
+  const handleStudentChoice = async (readId: string, studentId: string) => {
+    if (isExecuting) return;
+    setIsExecuting(true);
+    try {
+      const response = await selectHniaWebStudent({ readId, studentId, task: 'profile' });
+      const entry: Message = { role: 'assistant', content: response.message,
+        runtimeConversationId: 'conversationId' in response ? response.conversationId : undefined,
+        reviewedAction: 'pendingConfirmation' in response ? response.pendingConfirmation : undefined };
+      setMessages(previous => [...previous, entry]);
+    } catch {
+      setMessages(previous => [...previous, { role: 'assistant', content: 'Impossible de vérifier cette sélection.' }]);
+    } finally {
+      setIsExecuting(false);
+    }
   };
 
-  useEffect(() => {
-    if (isOpen && (!activeContext.studentCensus || activeContext.studentCensus.length === 0)) {
-      const fetchEnrichedContext = async () => {
-        setIsContextLoading(true);
-        try {
-          const enriched = await getAIContext(month, year);
-          setActiveContext((prev: any) => ({
-            ...prev,
-            ...enriched
-          }));
-        } catch (err) {
-          console.error("Failed to load AI context:", err);
-        } finally {
-          setIsContextLoading(false);
-        }
-      };
-      fetchEnrichedContext();
-    }
-  }, [isOpen, activeContext.studentCensus, month, year]);
+  const renderStudentChoices = (choices: NonNullable<Message['studentChoices']>) => (
+    <ul className="mt-2">
+      {choices.rows.map(row => (
+        <li key={row.studentId}>
+          <button type="button" disabled={isExecuting} onClick={() => void handleStudentChoice(choices.readId, row.studentId)}>
+            {row.title}{row.subtitle ? ` · ${row.subtitle}` : ''}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 
-  useEffect(() => {
-    // 🛠️ HARD STABILIZATION: Force unlock and prevent takeover
-    setIsLocked(false);
-  }, []);
-  
-  // Initialize with initialMessages if provided, otherwise the welcome message
+  const renderReviewedAction = (card: ActionCardData, index: number) => (
+    <div className="mt-3 rounded-lg border p-3">
+      <p className="font-semibold">{card.actionTitle}</p>
+      {card.fields?.map(field => <p key={field.label}>{field.label} · {field.value}</p>)}
+      <div className="mt-3 flex gap-3">
+        <button type="button" disabled={isExecuting} onClick={() => void handleReviewedDecision(index, 'confirm')}>Confirmer</button>
+        <button type="button" disabled={isExecuting} onClick={() => void handleReviewedDecision(index, 'cancel')}>Annuler</button>
+      </div>
+    </div>
+  );
+
+
   const [messages, setMessages] = useState<Message[]>(
     initialMessages.length > 0 
       ? initialMessages 
@@ -286,24 +245,22 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
     }
 
     try {
-      // Enrich context with current month/year view
-      const enrichedContext = {
-        ...activeContext,
-        currentPeriod: { month, year }
-      };
+      const runtimeConversationId = [...messages].reverse().find(message => message.runtimeConversationId)?.runtimeConversationId;
+      const result = await sendHniaWebMessage({ message: userMessage, conversationId: runtimeConversationId, imageBase64, language: locale });
 
-      const result = await getChatResponse(userMessage, enrichedContext, imageBase64, locale, messages);
-
-      if (result.response || result.commands) {
-        if (onUsageUpdate) onUsageUpdate();
-        
-        const assistantMsgObj: Message = { 
-          role: 'assistant', 
-          content: result.response || result.error || "No response received",
-          command: result.command,
-          commands: result.commands
+      {
+        onUsageUpdate?.();
+        const data = result.widget?.type === 'school_records' ? result.widget.data as { kind: string; rows?: NonNullable<Message['studentChoices']>['rows'] } : null;
+        const readId = result.evidence?.toolCallId;
+        const assistantMsgObj: Message = {
+          role: 'assistant',
+          content: result.message,
+          runtimeConversationId: result.conversationId || runtimeConversationId,
+          studentChoices: readId && data?.kind === 'get_students' && data.rows
+            ? { readId, rows: data.rows.filter(row => row.studentId) } : undefined,
+          reviewedAction: result.pendingConfirmation && !Array.isArray(result.pendingConfirmation) ? result.pendingConfirmation : undefined,
         };
-        
+
         setMessages(prev => [...prev, assistantMsgObj]);
 
         // PERSIST TO DATABASE
@@ -322,20 +279,6 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
           }
         }
         
-        // HANDLE AI COMMANDS (Legacy check, primarily handles single commands if emitted)
-        if (result.command && result.command.type) {
-          // ... legacy block handled by unified commands array above
-        }
-      } else {
-        if (result.error?.startsWith("DAILY_QUOTA_REACHED")) {
-          const quota = result.error.split("|")[1] || "10";
-          setMessages(prev => [...prev, { 
-            role: 'assistant', 
-            content: `✨ **Limite Quotidienne Atteinte** (${quota}/${quota})\n\nZbiba a besoin de plus d'énergie pour continuer ses analyses stratégiques aujourd'hui. \n\n🚀 **Passez à SnapSchool Premium** pour débloquer :\n- ⚡️ Analyses illimitées 24/7\n- 📊 Rapports financiers avancés\n- 🛡️ Support Prioritaire\n\n[Cliquez sur "Passer à Premium" dans la barre latérale pour continuer !]` 
-          }]);
-        } else {
-          setMessages(prev => [...prev, { role: 'assistant', content: result.error || "I'm sorry, I'm having trouble connecting right now." }]);
-        }
       }
     } catch (err) {
       setMessages(prev => [...prev, { role: 'assistant', content: "❌ **Error**: Connection failed." }]);
@@ -415,37 +358,9 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                           <Image src={m.image} alt="Uploaded" fill className="object-contain bg-slate-50" />
                         </div>
                       )}
-                      {m.command && !m.commandExecuted && (
-                        <ActionCard 
-                          command={m.command}
-                          locale={locale}
-                          isLoading={isExecuting && pendingCommandId === i}
-                          isExecuted={!!m.commandExecuted}
-                          onConfirm={() => handleConfirmCommand(i)}
-                          onCancel={() => handleCancelCommand(i)}
-                        />
-                      )}
+                      {m.studentChoices && renderStudentChoices(m.studentChoices)}
+                          {m.reviewedAction && renderReviewedAction(m.reviewedAction, i)}
                       
-                      {/* BATCH COMMANDS SUPPORT */}
-                      {m.commands && m.commands.length > 0 && (
-                        <div className="flex flex-col gap-4 mt-4">
-                          {m.commands.map((cmd, cmdIdx) => {
-                            const isExecuted = m.executedCommandIndices?.includes(cmdIdx);
-                            if (isExecuted) return null;
-                            return (
-                              <ActionCard 
-                                key={cmdIdx}
-                                command={cmd}
-                                locale={locale}
-                                isLoading={isExecuting && pendingCommandId === i}
-                                isExecuted={false}
-                                onConfirm={() => handleConfirmCommand(i, cmdIdx)}
-                                onCancel={() => handleCancelCommand(i, cmdIdx)}
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
                   </div>
                 </div>
               </motion.div>
@@ -497,6 +412,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
               <div className="relative flex-1">
                 <input
                   type="text"
+                  aria-label="Message à Hnia"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
@@ -506,6 +422,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                 />
                 <button
                   onClick={handleSend}
+                  aria-label="Envoyer le message"
                   disabled={isLoading || (!input.trim() && !selectedImage)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-4 bg-indigo-600 text-white rounded-[22px] shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 disabled:opacity-50 disabled:scale-100 active:scale-95 transition-all"
                 >
@@ -601,38 +518,9 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                               <Image src={m.image} alt="Uploaded" fill className="object-cover" />
                             </div>
                           )}
-                          {m.command && !m.commandExecuted && (
-                            <ActionCard 
-                              command={m.command}
-                              locale={locale}
-                              isLoading={isExecuting && pendingCommandId === i}
-                              isExecuted={!!m.commandExecuted}
-                              onConfirm={() => handleConfirmCommand(i)}
-                              onCancel={() => handleCancelCommand(i)}
-                              mini
-                            />
-                          )}
+                          {m.studentChoices && renderStudentChoices(m.studentChoices)}
+                          {m.reviewedAction && renderReviewedAction(m.reviewedAction, i)}
 
-                          {m.commands && m.commands.length > 0 && (
-                            <div className="flex flex-col gap-2 mt-3">
-                              {m.commands.map((cmd, cmdIdx) => {
-                                const isExecuted = m.executedCommandIndices?.includes(cmdIdx);
-                                if (isExecuted) return null;
-                                return (
-                                  <ActionCard 
-                                    key={cmdIdx}
-                                    command={cmd}
-                                    locale={locale}
-                                    isLoading={isExecuting && pendingCommandId === i}
-                                    isExecuted={false}
-                                    onConfirm={() => handleConfirmCommand(i, cmdIdx)}
-                                    onCancel={() => handleCancelCommand(i, cmdIdx)}
-                                    mini
-                                  />
-                                );
-                              })}
-                            </div>
-                          )}
                       </div>
                     </div>
                   </motion.div>
@@ -695,6 +583,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
               <div className="relative flex-1">
                 <input
                   type="text"
+                  aria-label="Message à Hnia"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleSend()}
@@ -703,6 +592,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                 />
                 <button
                   onClick={handleSend}
+                  aria-label="Envoyer le message"
                   disabled={isLoading || (!input.trim() && !selectedImage)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-indigo-600 text-white rounded-xl shadow-lg shadow-indigo-100 hover:bg-indigo-700 disabled:opacity-50 disabled:scale-100 active:scale-95 transition-all"
                 >
@@ -764,207 +654,5 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
     </div>
   );
 };
-
-interface ActionCardProps {
-  command: AICommand;
-  onConfirm: () => void;
-  onCancel: () => void;
-  isLoading: boolean;
-  isExecuted: boolean;
-  locale: string;
-  mini?: boolean;
-}
-
-const ActionCard: React.FC<ActionCardProps> = ({ 
-  command, 
-  onConfirm, 
-  onCancel, 
-  isLoading, 
-  isExecuted,
-  locale,
-  mini = false
-}) => {
-  const getInfo = () => {
-    const rawType = command.type || "UNKNOWN";
-    const type = rawType.toUpperCase().trim();
-    
-    const mappedType = 
-       (type.includes("PAYMENT") || type.includes("PAID")) ? "MARK_PAID" :
-       (type.includes("EXPENSE")) ? "ADD_EXPENSE" :
-       (type.includes("INCOME")) ? "ADD_INCOME" :
-       (type.includes("NOTICE") || type.includes("ANNOUNCE")) ? "POST_NOTICE" :
-       (type.includes("GRADE") || type.includes("MARK") || type.includes("RESULT")) ? "RECORD_GRADES" :
-       type;
-
-    switch(mappedType) {
-      case "MARK_PAID": return { icon: HandCoins, color: "emerald", label: locale === "fr" ? "Confirmer Paiement" : "Confirm Payment" };
-      case "ADD_EXPENSE": return { icon: Receipt, color: "rose", label: locale === "fr" ? "Enregistrer Dépense" : "Record Expense" };
-      case "ADD_INCOME": return { icon: HandCoins, color: "emerald", label: locale === "fr" ? "Enregistrer Revenu" : "Record Income" };
-      case "POST_NOTICE": return { icon: Megaphone, color: "amber", label: locale === "fr" ? "Publier l'Annonce" : "Post Announcement" };
-      case "RECORD_GRADES": return { icon: LineChart, color: "indigo", label: locale === "fr" ? "Enregistrer les Notes" : "Record Grades" };
-      default: return { icon: Settings, color: "slate", label: `${locale === "fr" ? "Confirmer Action" : "Confirm Action"} (${rawType})` };
-    }
-  };
-
-  const info = getInfo();
-  const Icon = info.icon;
-
-  if (isExecuted) return null;
-
-  const designs: Record<string, any> = {
-    emerald: {
-      bg: "bg-emerald-50/50",
-      border: "border-emerald-100",
-      accent: "bg-emerald-500",
-      text: "text-emerald-900",
-      label: "text-emerald-600",
-      button: "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-100",
-      iconBg: "bg-emerald-100 text-emerald-600"
-    },
-    rose: {
-      bg: "bg-rose-50/50",
-      border: "border-rose-100",
-      accent: "bg-rose-500",
-      text: "text-rose-900",
-      label: "text-rose-600",
-      button: "bg-rose-600 hover:bg-rose-700 shadow-rose-100",
-      iconBg: "bg-rose-100 text-rose-600"
-    },
-    amber: {
-      bg: "bg-amber-50/50",
-      border: "border-amber-100",
-      accent: "bg-amber-500",
-      text: "text-amber-900",
-      label: "text-amber-600",
-      button: "bg-amber-600 hover:bg-amber-700 shadow-amber-100",
-      iconBg: "bg-amber-100 text-amber-600"
-    },
-    indigo: {
-      bg: "bg-indigo-50/50",
-      border: "border-indigo-100",
-      accent: "bg-indigo-500",
-      text: "text-indigo-900",
-      label: "text-indigo-600",
-      button: "bg-indigo-600 hover:bg-indigo-700 shadow-indigo-100",
-      iconBg: "bg-indigo-100 text-indigo-600"
-    },
-    slate: {
-      bg: "bg-slate-50/50",
-      border: "border-slate-100",
-      accent: "bg-slate-500",
-      text: "text-slate-900",
-      label: "text-slate-600",
-      button: "bg-slate-600 hover:bg-slate-700 shadow-slate-100",
-      iconBg: "bg-slate-100 text-slate-600"
-    }
-  };
-
-  const style = designs[info.color] || designs.slate;
-
-  return (
-    <motion.div 
-      initial={{ opacity: 0, scale: 0.95, y: 10 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      className={`mt-4 ${style.bg} border-2 ${style.border} rounded-[24px] p-4 shadow-xl shadow-slate-200/20 overflow-hidden relative group`}
-    >
-      <div className={`absolute top-0 left-0 w-1.5 h-full ${style.accent}`} />
-      
-      <div className="flex items-start gap-3">
-        <div className={`p-2.5 ${style.iconBg} rounded-xl shadow-sm shrink-0`}>
-          <Icon size={mini ? 16 : 20} />
-        </div>
-        
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-col mb-3">
-            <h4 className={`text-[9px] font-black ${style.label} uppercase tracking-[0.15em] mb-0.5`}>
-              {locale === "fr" ? "Ordre de Zbiba" : "Zbiba Command"}
-            </h4>
-            <h3 className={`text-base font-black ${style.text} tracking-tight leading-tight`}>
-              {info.label}
-            </h3>
-          </div>
-
-          <div className="space-y-1 bg-white/60 backdrop-blur-sm rounded-xl p-3 border border-white/80 shadow-inner">
-             {Object.entries(command.data).map(([key, val]: [string, any]) => (
-               key !== 'img' && key !== 'studentId' && (
-                <div key={key} className="flex justify-between items-center py-1 border-b border-white last:border-0 gap-3">
-                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest shrink-0">{key}</span>
-                  <span className="text-[11px] font-bold text-slate-700 truncate text-right">
-                    {typeof val === 'object' ? JSON.stringify(val) : val}
-                    {key.toLowerCase().includes('amount') ? ' DT' : ''}
-                  </span>
-                </div>
-               )
-             ))}
-          </div>
-          
-          <div className="mt-4 flex gap-2">
-            <button 
-              onClick={onConfirm}
-              disabled={isLoading}
-              className={`flex-[2] py-2.5 rounded-xl ${style.button} text-white text-[10px] font-black uppercase tracking-[0.1em] transition-all flex items-center justify-center gap-2 shadow-xl disabled:opacity-50 active:scale-95 group/btn`}
-            >
-              {isLoading ? (
-                <span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : <Check size={16} className="group-hover:scale-110 transition-transform" />}
-              {locale === "fr" ? "Confirmer" : "Confirm"}
-            </button>
-            <button 
-              onClick={onCancel}
-              disabled={isLoading}
-              className="flex-1 py-2.5 rounded-xl bg-white text-slate-400 text-[10px] font-black uppercase tracking-[0.1em] border-2 border-slate-50 hover:bg-slate-50 hover:border-slate-100 transition-all disabled:opacity-50 active:scale-95"
-            >
-              {locale === "fr" ? "Ignorer" : "Ignore"}
-            </button>
-          </div>
-        </div>
-      </div>
-      
-      {!isLoading && (
-        <div className={`absolute -right-4 -bottom-4 w-20 h-20 ${style.accent} opacity-[0.03] rounded-full blur-2xl group-hover:opacity-[0.08] transition-opacity`} />
-      )}
-    </motion.div>
-  );
-};
-
-// Add custom styles for markdown tables
-const markdownStyles = `
-  .custom-markdown table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 1rem 0;
-    font-size: 0.85rem;
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid #f1f5f9;
-  }
-  .custom-markdown th {
-    background: #f8fafc;
-    padding: 10px;
-    text-align: left;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: #475569;
-    border-bottom: 2px solid #e2e8f0;
-  }
-  .custom-markdown td {
-    padding: 10px;
-    border-bottom: 1px solid #f1f5f9;
-    color: #64748b;
-  }
-  .custom-markdown tr:last-child td {
-    border-bottom: none;
-  }
-  .custom-markdown tr:hover td {
-    background: #fdfdfd;
-  }
-`;
-
-if (typeof document !== 'undefined') {
-  const style = document.createElement('style');
-  style.textContent = markdownStyles;
-  document.head.appendChild(style);
-}
 
 export default SnapAssistant;

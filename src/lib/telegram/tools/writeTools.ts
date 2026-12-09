@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { getHalfBoundaryMonths } from '@/lib/serverTuition';
 import { studentTuitionForMonth } from '@/lib/tuitionPolicy';
 import { MONTHS, formatMonthFrench } from "@/lib/dateUtils";
@@ -24,9 +25,10 @@ export async function calculateStudentPaymentAllocation(
   amount: number,
   schoolId: string,
   startMonth?: number,
-  startYear?: number
+  startYear?: number,
+  db: Prisma.TransactionClient = prisma,
 ) {
-  const student = await prisma.student.findFirst({
+  const student = await db.student.findFirst({
     where: { id: studentId, schoolId },
     include: { level: true, class: true },
   });
@@ -34,11 +36,11 @@ export async function calculateStudentPaymentAllocation(
 
   const { getSchoolYearMonths } = await import("@/lib/dateUtils");
   const tuitionFee = student.customTuition ?? student.level?.tuitionFee ?? 450;
-  const halfBoundaryMonths = await getHalfBoundaryMonths(schoolId);
+  const halfBoundaryMonths = await getHalfBoundaryMonths(schoolId, db);
   const schoolYearMonths = getSchoolYearMonths();
 
   // Fetch existing payments for the student
-  const existingPayments = await prisma.payment.findMany({
+  const existingPayments = await db.payment.findMany({
     where: {
       studentId: student.id,
       schoolId,
@@ -424,16 +426,19 @@ export async function calculateParentPaymentDistribution(
   schoolId: string,
   targetMonth?: number,
   targetYear?: number,
-  explicitDistribution?: Array<{ studentNameOrId: string; amount: number }>
+  explicitDistribution?: Array<{ studentNameOrId: string; amount: number }>,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{
   allocations: ParentChildAllocation[];
   unallocatedAmount: number;
   totalDebtAcrossChildren: number;
 } | null> {
-  const parent = await prisma.parent.findFirst({
+  const parent = await db.parent.findFirst({
     where: { id: parentId, schoolId },
     include: {
       students: {
+        where: { schoolId },
+        orderBy: { id: "asc" },
         include: { class: true, level: true },
       },
     },
@@ -458,7 +463,7 @@ export async function calculateParentPaymentDistribution(
       );
       if (!student) continue;
 
-      const testAlloc = await calculateStudentPaymentAllocation(student.id, 99999, schoolId, m, y);
+      const testAlloc = await calculateStudentPaymentAllocation(student.id, 99999, schoolId, m, y, db);
       const studentDebt = testAlloc?.paymentsToProcess.reduce((sum, p) => sum + p.newMoneyCollected, 0) || 0;
       const amt = Number(item.amount) || 0;
       if (amt <= 0 || amt > studentDebt) return null;
@@ -492,7 +497,7 @@ export async function calculateParentPaymentDistribution(
   let totalDebtAcrossChildren = 0;
 
   for (const s of parent.students) {
-    const testAlloc = await calculateStudentPaymentAllocation(s.id, 99999, schoolId, m, y);
+    const testAlloc = await calculateStudentPaymentAllocation(s.id, 99999, schoolId, m, y, db);
     const childDebt = testAlloc?.paymentsToProcess.reduce((sum, p) => sum + p.newMoneyCollected, 0) || 0;
     if (childDebt > 0) {
       studentDebtList.push({ student: s, debt: childDebt });
@@ -529,13 +534,6 @@ export async function calculateParentPaymentDistribution(
     });
   }
 
-  // If excess money remains after settling all debts, allocate excess to last child
-  if (moneyLeft > 0 && allocations.length > 0) {
-    const last = allocations[allocations.length - 1];
-    last.amount += moneyLeft;
-    moneyLeft = 0;
-  }
-
   return {
     allocations,
     unallocatedAmount: moneyLeft,
@@ -557,7 +555,9 @@ export async function recordParentPaymentTool(
   },
   context: ToolContext
 ): Promise<WriteToolResult> {
-  const parent = await resolveParentByName(context.schoolId, args.parentNameOrId);
+  const parent = context.actionId
+    ? await prisma.parent.findFirst({ where: { id: args.parentNameOrId, schoolId: context.schoolId } })
+    : await resolveParentByName(context.schoolId, args.parentNameOrId);
   if (!parent) {
     return {
       success: false,
@@ -570,41 +570,40 @@ export async function recordParentPaymentTool(
   const targetMonth = args.month || now.getMonth() + 1;
   const targetYear = args.year || now.getFullYear();
 
-  const dist = await calculateParentPaymentDistribution(
-    parent.id,
-    args.amount,
-    context.schoolId,
-    targetMonth,
-    targetYear,
-    args.distribution
-  );
-
-  if (!dist || dist.allocations.length === 0) {
-    return {
-      success: false,
-      message: `Tous les enfants de **${parent.name} ${parent.surname}** semblent déjà en règle sans impayé.`,
-      summary: `Aucun impayé trouvé pour ce parent`,
-    };
+  if (!Number.isFinite(args.amount) || args.amount <= 0) {
+    return { success: false, message: 'Montant invalide.', summary: 'Montant invalide' };
   }
-
-  if (dist.unallocatedAmount > 0.001) return { success: false, message: 'Le montant dépasse le solde familial de cette année scolaire. Aucun paiement enregistré.', summary: 'Montant supérieur au solde familial' };
 
   const processedStudents: string[] = [];
 
-  await prisma.$transaction(
+  const dist = await prisma.$transaction(
     async (tx) => {
+      const children = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Student" WHERE "parentId" = ${parent.id} AND "schoolId" = ${context.schoolId}
+        ORDER BY id FOR UPDATE
+      `;
+      if (!children.length) throw new Error('Aucun élève rattaché à ce parent.');
+      const dist = await calculateParentPaymentDistribution(
+        parent.id, args.amount, context.schoolId, targetMonth, targetYear, args.distribution, tx,
+      );
+      if (!dist?.allocations.length || dist.unallocatedAmount > 0.001 ||
+          Math.abs(dist.allocations.reduce((total, row) => total + row.amount, 0) - args.amount) > 0.001) {
+        throw new Error('Le montant ne correspond pas au solde familial.');
+      }
+      const locked = new Set(children.map(child => child.id));
       for (const alloc of dist.allocations) {
-        if (alloc.amount <= 0) continue;
+        if (!locked.has(alloc.studentId) || alloc.amount <= 0) throw new Error('Le bénéficiaire a changé.');
 
         const allocation = await calculateStudentPaymentAllocation(
           alloc.studentId,
           alloc.amount,
           context.schoolId,
           targetMonth,
-          targetYear
+          targetYear,
+          tx,
         );
 
-        if (!allocation || allocation.paymentsToProcess.length === 0) continue;
+        if (!allocation?.paymentsToProcess.length || allocation.unallocatedAmount > 0.001) throw new Error('Le solde familial a changé.');
 
         const { paymentsToProcess } = allocation;
         const upsertedPayments: any[] = [];
@@ -693,6 +692,7 @@ export async function recordParentPaymentTool(
 
         processedStudents.push(alloc.studentName);
       }
+      return dist;
     },
     { timeout: 20000 }
   );

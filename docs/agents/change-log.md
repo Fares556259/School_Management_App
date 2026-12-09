@@ -69,6 +69,21 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Operations: code-only release through Git. See Git history for push status. Production deployment is unverified.
 - Remaining work: confirm with the school's roster after normal deployment.
 
+## 2026-12-01 — Prepare a private-school showcase account
+
+- Request/reason: prepare a working fictional school for a private-school presentation. The first demo's temporary credential file was unavailable.
+- Changes and affected paths: added a private-school showcase option to `scripts/createIsolatedDemoAccount.ts`, including Arabic student names, 45 published lessons and two sample tuition records. New demo accounts use a randomized non-routable phone prefix to avoid reusing the first demo's numbers.
+- Verification: TypeScript, plan-only and diff checks passed. Live admin sign-in, eight authenticated web pages, billing read, parent sign-in with two linked children, both daily timetables, mobile student/attendance/results reads and database fixture counts were checked. Web pages were checked over authenticated HTTP.
+- Operations: provisioned a new fictional tenant in the existing database. Outside-tenant counts checked unchanged. Credential file mode verified as 0600. No shared database migration or deployment was performed.
+- Remaining work: mobile tuition and family-data reads returned HTTP 500. The database reproduced Prisma P2022 for missing Payment.overtimeFixedAmount; review the existing migration separately. No device UI or payment collection tested.
+
+## 2026-12-01 — Keep income controls visible on narrow windows
+
+- Request/reason: narrowing the dashboard clipped the Add Income button because the header forced its controls onto one row.
+- Changes: `list/incomes/IncomesListClient.tsx` lets the title, search, month selector and actions wrap to fit the available panel width. Summary cards reflow with the panel and wide tables keep their own horizontal scroll.
+- Verification: TypeScript and targeted ESLint passed. An offline Chromium fixture rendered the page component and checked all four toolbar controls and page/table overflow at six widths from 320 to 1,440 pixels in EN, FR and AR.
+- Operations: local working-tree change. Live deployment and live interactions were not checked.
+
 ## 2026-12-05 — Compact the Audit Log
 
 - Request/reason: the panel showed a large white area below short results.
@@ -108,6 +123,20 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - `FinancialKpiSection.tsx` uses the same white panel as the neighboring cards, with a blue icon accent and rose text for a negative balance. Updated the workspace guidance in `docs/brand-system.md`.
 - TypeScript, targeted ESLint and whitespace checks passed. Production verification is pending.
 
+## 2026-12-08 — Prepare a fresh private-school demo
+
+- Created a fresh fictional Horizon tenant with the guarded create-only provisioning script. The transaction checked 12 students, eight parents, three classes, 45 timetable sessions, two fictional tuition records, and unchanged outside-tenant counts.
+- Verified live administrator authentication and HTTP responses for the dashboard, students, parents, classes, timetable, grades, cash register, and partial payments. Parent mobile authentication returned two linked children. Parent data and payments returned HTTP 500, and a read-only schema query confirmed the missing `Payment.overtimeFixedAmount` column.
+- Credentials were saved outside Git with private permissions. No payment was collected and no shared schema was changed. Keep the presentation on the verified web pages until the mobile billing blocker is repaired and retested.
+
+## 2026-12-08 — Populate Horizon finance and staff
+
+- Added fictional September–December ledger entries and three staff profiles to the existing isolated demo school. The transaction verified the demo tenant and its student IDs before writing and confirmed eight income entries, eight expenses and three staff records. No payment was collected.
+
+## 2026-12-08 — Expand the Horizon showcase rosters
+
+- Expanded the existing isolated fictional tenant. The transaction verified 72 students (eight unassigned), 48 parent records, 12 teachers, 193 grades, 294 attendance records, and 31 paid and 16 partial December tuition examples. New parents are pending and the original demo credentials still apply. No live payments were collected. Counts were verified in the database.
+
 ## 2026-12-08 — Connect Hnia mobile collections to receipts and cashbook entries
 
 - Request/reason: Complete a student tuition payment from a phone after the demo command returned a billing lookup.
@@ -145,3 +174,35 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 
 - Name-only chat messages use the school-scoped student directory with paginated results. Each row opens its exact student record or starts a payment review for that student.
 - Search cards show the entered name and more results in the initial preview. Changes are local and device verification is pending.
+
+## 2026-12-09 — Hnia engine audit and typed student selection
+
+- Added an authenticated student-selection event backed by the original school-scoped result and a repeatable payment proposal ID. The mobile adapter sends student IDs directly.
+- Added bounded student fuzzy fallback, privacy-safe selection latency events and a 320-case synthetic entity benchmark. See the engine audit for measured results and provider failures.
+- Local changes only. No schema migration, deploy or Telegram activation.
+
+## 2026-12-09 — Persist Hnia payment continuations
+
+[Detailed implementation and verification report](hnia-phase-2.md)
+
+- Mobile chat and student card selection now use the same validated continuation state, stored in the existing tool-call table. State tracks intent, school-scoped entity IDs, period, amount, method, allocations, required fields, verified reads, expiry and version. Proposal rows own the status of decisions and edits. Prose is no longer used to reconstruct payment continuations.
+- Student selections and payment follow-ups create review cards. Corrections revoke the previous card in the same transaction. Paused drafts revalidate current balances before presenting a new card. Parent and class lookups use shared candidate ranking, and the existing family payment transaction now locks and reads its student balances in the same transaction.
+- Verified TypeScript and the synthetic PostgreSQL flow from a homonym roster through selection, corrections, interruption, resumption, cancellation, expiration, concurrent confirmation and revenue. The web regression suite reported 77 passed and 5 baseline failures. Mobile Jest reported 102 passing tests and one suite blocked at startup by the missing native AsyncStorage mock. Eight ranking cases measured 90.9% precision, 100% recall and 100% top-one accuracy. The separate 320-case benchmark measured candidate recall.
+- The database audit, business cases, audio/vision fallback and cron checks passed on the synthetic database. Legacy partial-payment, attendance and security/audit scripts depend on fixed seed tenants and records and did not pass on this fixture. Empty-database migration replay failed at the historical timetable migration because its input schema lacks `TimetableSlot.schoolId`. Integration ran on a disposable database initialized from the current Prisma datamodel.
+- Local changes only. Telegram remains disabled and no production model, deployment or schema changed. The web chat adapter and non-payment actions still need continuation integration. Live provider scoring, device validation, and large-school transliteration coverage remain open. Family proposals support cash; receipts and other methods need the family workflow migration onto the dedicated billing service.
+
+## 2026-12-09 — Share the Hnia runtime across web and mobile
+
+Web and mobile now share verified conversation context, tool policies, confirmation cards and bounded provider calls. The native Jest mock and five baseline web failures were fixed. On disposable PostgreSQL, migration replay passed and 85 web tests passed. All 105 mobile Jest tests passed. The 320-case offline benchmark passed its context-binding and policy assertions. Live holdout scoring is incomplete, and the historical migration chain still differs from the full datamodel. No production changes or deployments. [Phase 3 report](hnia-phase-3.md)
+
+## 2026-12-09 — Verify Hnia intelligence and rehearse reconciliation
+
+Validated the multilingual scorer with controlled outputs and measured Gemini on the frozen holdout. Restored 18 missing tables and verified clean replay and two populated upgrades locally. Fixed web assistant tenant scoping, added remaining read-result contracts, and passed Chromium, mobile HTTP, 89 Web tests, 105 mobile Jest tests and TypeScript. Native execution, complete provider comparison and a production-like migration rehearsal remain open. No production changes. [Phase 4 readiness report](hnia-phase-4.md)
+
+## 2026-12-09 — Benchmark Hnia intent extraction and deterministic argument resolution
+
+Moved unambiguous money and read qualifiers into deterministic parsing, extended exact tenant-scoped family payment resolution, and compared native calling with structured intent on 20 new frozen scenarios. Flash Lite scored 10 of 11 valid native plans and 14 of 14 valid intent plans in the serial run, with seven paired responses. Web (91), mobile Jest (105), mixed-script mobile HTTP payment and Chromium checks passed, with a browser retry. The populated local migration rehearsal preserved counts and totals. Native Android, a production-like snapshot and both 95% release gates remain open. [Phase 5 report](hnia-phase-5.md)
+
+## 2026-12-09 — Add the structured intent experiment
+
+Added a default-off contextual read path with native fallback before execution and ran a 224-case paired comparison. See [Phase 6 verification](hnia-phase-6.md).

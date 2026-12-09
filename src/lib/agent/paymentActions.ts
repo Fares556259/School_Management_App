@@ -54,7 +54,7 @@ export const PAYMENT_ACTIONS = new Set([
 
 /** Names must identify one person in this school. Ambiguous matches never select the first row. */
 export async function exactPerson(
-  role: "student" | "teacher",
+  role: "student" | "teacher" | "parent",
   query: unknown,
   schoolId: string,
   className?: string,
@@ -105,11 +105,19 @@ export async function exactPerson(
           },
           take: 2,
         })
+      : role === "parent"
+        ? await prisma.parent.findMany({
+            where: { schoolId, OR },
+            select: { id: true, name: true, surname: true },
+            take: 2,
+          })
       : await prisma.teacher.findMany({
           where: { schoolId, OR },
           select: { id: true, name: true, surname: true },
           take: 2,
         });
+  const exactId = rows.find(row => row.id === text);
+  if (exactId) return exactId;
   if (rows.length !== 1)
     throw new Error(
       "Personne introuvable ou nom ambigu. Précisez le nom complet, la classe ou l’identifiant exact dans cette école.",

@@ -26,6 +26,7 @@ export async function getStudentGradesTool(
   const grades = await prisma.grade.findMany({
     where: {
       studentId: student.id,
+      schoolId: context.schoolId,
       term,
     },
     include: {
@@ -37,6 +38,7 @@ export async function getStudentGradesTool(
   if (grades.length === 0) {
     return {
       found: true,
+      studentId: student.id,
       student: `${student.name} ${student.surname} (${student.class?.name || "Sans classe"})`,
       term,
       message: `Aucune note enregistrée pour le Trimestre ${term}.`,
@@ -50,6 +52,7 @@ export async function getStudentGradesTool(
 
   return {
     found: true,
+      studentId: student.id,
     student: `${student.name} ${student.surname} (${student.class?.name || "Sans classe"})`,
     term,
     gradesCount: grades.length,

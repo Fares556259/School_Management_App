@@ -1,3 +1,6 @@
+import { normalizeStudentNationalId } from '../lib/studentIdentifier';
+import { schoolDate } from '../lib/agent/dataAccuracy';
+import { getSchoolYearMonths, MONTHS } from '../lib/dateUtils';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -9,9 +12,9 @@ async function main(){
  for(const model of ['attendance','grade','result','payment','notification'])db[model]={deleteMany:async({where}:any)=>{assert.equal(where.schoolId,'school-a');assert.equal(where.studentId,'child-a');writes++;return {count:0};}};
  db.notice={updateMany:async({where}:any)=>{assert.equal(where.schoolId,'school-a');writes++;return {count:0};}};
  db.auditLog={create:async({data}:any)=>{assert.equal(data.performedBy,'admin-a');assert.equal(data.schoolId,'school-a');writes++;return{};}};
- const auth={'@/lib/prisma':{__esModule:true,default:db},'@/lib/school':{getSchoolId:async()=>'school-a'},'@/utils/supabase/server':{getAuthenticatedUser:async()=>signedIn?{id:'admin-a'}:null}};
+ const auth={'@/lib/studentIdentifier':{normalizeStudentNationalId},'@/lib/prisma':{__esModule:true,default:db},'@/lib/school':{getSchoolId:async()=>'school-a'},'@/utils/supabase/server':{getAuthenticatedUser:async()=>signedIn?{id:'admin-a'}:null}};
  const service=load('src/lib/studentProfile.ts',auth);
- const actions=load('src/lib/crudActions.ts',{...auth,'./studentProfile':service,'./subjectConstants':{},'./assignmentLessons':{},'./studentIdentifier':{},'next/cache':{revalidatePath:()=>{}},'@/lib/cache':{invalidateTenantTags:()=>{}},'@/lib/audit':{createAuditLog:async()=>{}},'./notifications':{},'@prisma/client':{},bcryptjs:{hash:async(v:string)=>'HASH:'+v},'./temporaryPassword':{generateTemporaryParentPassword:()=>'12345678'}});
+ const actions=load('src/lib/crudActions.ts',{...auth,'./studentProfile':service,'@/lib/agent/dataAccuracy':{schoolDate},'./dateUtils':{getSchoolYearMonths,MONTHS},'./subjectConstants':{},'./assignmentLessons':{},'./studentIdentifier':{},'next/cache':{revalidatePath:()=>{}},'@/lib/cache':{invalidateTenantTags:()=>{}},'@/lib/audit':{createAuditLog:async()=>{}},'./studentCharges':{ensureAnnualRegistration:async()=>{},syncStudentCharges:async()=>{}},'./notifications':{},'@prisma/client':{},bcryptjs:{hash:async(v:string)=>'HASH:'+v},'./temporaryPassword':{generateTemporaryParentPassword:()=>'12345678'}});
  for(const mutation of [()=>actions.deleteStudent('child-a'),()=>actions.resetParentPassword('parent-a')]){
   signedIn=false;assert.equal((await mutation()).success,false);signedIn=true;active=false;assert.equal((await mutation()).success,false);active=true;foreign=true;assert.equal((await mutation()).success,false);foreign=false;assert.equal(writes,0);
  }

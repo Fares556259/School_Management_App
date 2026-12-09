@@ -1,11 +1,14 @@
-import { preparePaymentAction } from "./paymentActions";
+import { extractStructuredIntent, resolveStructuredPlan, structuredIntentEnabled } from './structuredIntent';
+import { explicitReceivedAmount, resolveSemanticIntent } from './semanticIntent';
+import { prepareReviewedAction, prepareReviewedBatch, reviewPendingAction } from './actionContinuation';
+import { bindVerifiedContext, contextReferenceInstruction } from './conversationRuntime';
+import { traceStage, traceTurn } from './tracing';
 import { executeFreshSchoolRead, formatSchoolRead, getExactSchoolRead } from "./schoolRead";
 import { buildReadPresentation } from './readPresentation';
 import { buildMobileImageMessage, explicitCurrencyAmounts, getPurchaseDraft } from './purchaseDraft';
-import { billingStatusFollowup, getNamedPaymentDraft, getPronounPayment, PAYMENT_WORDS, resumePaymentClarification, paymentMonthFollowup } from './paymentDraft';
+import { billingStatusFollowup, getNamedPaymentDraft, getPronounPayment, PAYMENT_WORDS } from './paymentDraft';
 import { outputText, outputLanguageInstruction, proposalMessage, claimsUnbackedAction } from './outputLanguage';
-import { prepareExpenseReversal } from './expenseReversal';
-import { prepareConfirmedArguments, freezeMobileActionArguments } from './actionPolicy';
+import { freezeMobileActionArguments } from './actionPolicy';
 import { isVerificationFollowup, isNextPage, needsFreshSchoolData, schoolDate } from "./dataAccuracy";
 import { READ_ONLY_ACTIONS } from "./actionPolicy";
 import { ActionCardData, buildActionCardMetadata } from "./actionCards";
@@ -17,13 +20,16 @@ export { cleanTelegramFormattingForMobile } from "./mobileFormatting";
 export { confirmMobileAction } from "./mobileConfirmation";
 import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
 import prisma from "@/lib/prisma";
-import type { Prisma } from '@prisma/client';
-import { isActionExpired } from './actionPolicy';
+import { continuationReply, loadContinuation, studentContext, transitionContinuation } from './continuation';
+import { normalizeEntityName } from './entityResolution';
+import { selectStudent } from './studentSelection';
+import { handlePaymentContinuation, prepareContinuationPayment } from './paymentContinuation';
 import { TOOLS, getGeminiFunctionDeclarations, getPrunedGeminiDeclarations } from "@/lib/telegram/tools";
 import { ToolContext } from "@/lib/telegram/tools/readTools";
 import { buildMobileHniaSystemInstruction } from "./hniaPrompt";
 import { analyzeTelegramImage, uploadTelegramPhotoToStorage } from "@/lib/telegram/vision";
 import {
+  createModelBudget,
   getAvailableModels,
   getHniaModelTimeoutMs,
   getMobileHniaModels,
@@ -34,6 +40,7 @@ import {
 
 export interface MobileAgentInput {
   userMessage?: string;
+  source?: "mobile" | "web";
   adminId: string;
   schoolId: string;
   conversationId?: string;
@@ -223,11 +230,11 @@ RULES:
       }
       if (text && !text.toUpperCase().includes("NO_SPEECH") && !text.toUpperCase().includes("EMPTY")) {
         markModelSuccess(modelName);
-        console.log(`[Mobile Voice] Successfully transcribed with ${modelName}: "${text.slice(0, 60)}"`);
+        console.info("[Mobile Voice] Transcription complete", { model: modelName });
         return text;
       }
     } catch (err: any) {
-      console.warn(`[Mobile Voice] Failed with ${modelName}:`, err.message);
+      console.warn("[Mobile Voice] Transcription attempt failed", { status: err.status, type: err.name });
       const retryable = isRetryableModelError(err);
       if (retryable) markModelFailure(modelName);
       if (!retryable || modelIndex === candidateModels.length - 1) break;
@@ -303,18 +310,9 @@ export function generateSmartConversationTitle(userText: string, doc?: any): str
 /**
  * Main agent runner for SnapSchool Mobile app requests.
  */
-export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAgentResponse> {
+async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgentResponse> {
   const requestStartedAt = Date.now();
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
-    return {
-      success: false,
-      conversationId: input.conversationId || "",
-      message: "⚠️ Clé GEMINI_API_KEY non configurée sur le serveur.",
-      error: "MISSING_API_KEY",
-    };
-  }
-
   // 1. Parallel startup: fetch admin, transcribe audio (if provided), and load conversation
   const originalUserText = (input.userMessage || "").trim();
 
@@ -328,12 +326,12 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
 
   const [admin, transcriptionResult, conversationLookup] = await Promise.all([
     prisma.admin.findFirst({
-      where: { id: input.adminId, schoolId: input.schoolId },
+      where: { id: input.adminId, schoolId: input.schoolId, status: 'active', School: { status: 'ACTIVE' } },
       include: { School: true },
     }),
     input.audioBase64
       ? transcribeMobileAudio(input.audioBase64, input.audioMimeType, input.signal).catch((audioErr) => {
-          console.error("[MobileAgent] Audio transcription error:", audioErr);
+          console.warn("[MobileAgent] Audio transcription failed", { type: audioErr?.name });
           return "";
         })
       : Promise.resolve(""),
@@ -422,7 +420,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
         effectiveUserMessage = buildMobileImageMessage(effectiveUserMessage, analyzedDoc, publicUrl || undefined);
       }
     } catch (imgErr) {
-      console.error("[MobileAgent] Image analysis error:", imgErr);
+      console.warn("[MobileAgent] Image analysis failed", { type: imgErr instanceof Error ? imgErr.name : "unknown" });
     }
   }
 
@@ -490,7 +488,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
     const newConv = await prisma.aIConversation.create({
       data: {
         adminId: input.adminId,
-        source: "mobile",
+        source: input.source ?? "mobile",
         status: "ACTIVE",
         title: smartTitle,
       },
@@ -513,7 +511,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       data: { updatedAt: new Date() },
     });
   } catch (saveErr) {
-    console.warn("[MobileAgent] User message save failed:", saveErr);
+    console.warn("[MobileAgent] User message save failed", { type: saveErr instanceof Error ? saveErr.name : "unknown" });
   }
 
   // 5. Tool Context
@@ -524,143 +522,202 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
     language: input.language || "fr",
   };
 
+  let state = await loadContinuation(conversationId, context);
   if (input.prepareExpenseReversalId !== undefined) {
-    const prepared = await prepareExpenseReversal({ expenseId: input.prepareExpenseReversalId }, context);
-    const message = prepared
-      ? outputText(input.language, 'Vérifiez la dépense ci-dessous avant de confirmer son annulation.', 'Review this expense before confirming its cancellation.', 'يرجى مراجعة المصروف أدناه قبل تأكيد إلغائه.')
-      : outputText(input.language, 'Cette dépense est introuvable ou ne peut plus être annulée. Aucune modification effectuée.', 'This expense was not found or can no longer be cancelled. No data was changed.', 'تعذّر العثور على هذا المصروف أو لم يعد قابلاً للإلغاء. لم تُعدَّل أي بيانات.');
-    let card: ActionCardData | undefined;
-    if (prepared) {
-      const record = await prisma.aIToolCall.create({ data: { conversationId, toolName: 'void_expense', arguments: prepared.args, result: { proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) }, requiresConfirm: true, status: 'PENDING' } });
-      card = buildActionCardMetadata(record.id, 'void_expense', prepared.args, message, prepared.display);
+    try {
+      return await prepareReviewedAction(conversationId, context, state, 'void_expense', { expenseId: input.prepareExpenseReversalId });
+    } catch {
+      return { success: false, conversationId, message: 'Cette dépense est introuvable ou ne peut plus être annulée.', pendingConfirmation: null };
     }
-    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, ...(card ? { toolCallId: card.toolCallId } : {}) } });
-    return { success: true, conversationId, message, pendingConfirmation: card || null, widget: card ? { type: 'action_card', data: card } : null, followUpSuggestions: [] };
+  }
+  const activeState = state && state.expiresAt > Date.now() ? state : null;
+  const plainTurn = !input.imageBase64 && !input.refreshReadId;
+  const reference = await traceStage('intent', async () => plainTurn ? continuationReply(intentMessage) : null);
+  const guardianRead = activeState?.intent === 'read' && activeState.parentId && reference?.kind === 'guardian'
+    ? { name: 'get_parents', args: { exactId: activeState.parentId } } : null;
+  const studentRead = activeState?.intent === 'read' && activeState.studentId && reference?.kind === 'student'
+    ? { name: 'get_student_profile', args: { studentNameOrId: activeState.studentId, exactId: true } } : null;
+  if (activeState?.proposalIds?.length && reference?.kind === 'cancel') {
+    const cancelled = await transitionContinuation(conversationId, context, state, async () => ({
+      state: { intent: 'action', phase: 'cancelled', required: [] }, value: true,
+    }));
+    return { success: Boolean(cancelled), conversationId, message: cancelled ? 'Propositions annulées.' : 'Une décision est en cours.' };
+  }
+  if (activeState?.intent === 'action' && activeState.operation && reference && reference.kind !== 'other') {
+    if (reference.kind === 'review') {
+      return await reviewPendingAction(conversationId, activeState) ?? { success: false, conversationId, message: 'Aucune proposition active.' };
+    }
+    if (reference.kind === 'cancel') {
+      const saved = await transitionContinuation(conversationId, context, state, async () => ({
+        state: { ...activeState, phase: 'cancelled', proposalId: undefined, operation: undefined, required: [] },
+        value: true,
+      }), Boolean(activeState.proposalFingerprint));
+      return { success: Boolean(saved), conversationId, message: saved ? 'Proposition annulée.' : 'La proposition a changé.' };
+    }
+    if (activeState.phase === 'paused' && reference.kind === 'resume') {
+      return prepareReviewedAction(conversationId, context, state, activeState.operation.name, activeState.operation.args)
+        .catch(() => ({ success: false, conversationId, message: 'Les détails de cette proposition ne sont plus valides.' }));
+    }
+    if (activeState.phase === 'awaiting_confirmation' && reference.kind === 'amount' &&
+        typeof activeState.operation.args.amount === 'number' && reference.amount > 0) {
+      return prepareReviewedAction(conversationId, context, state, activeState.operation.name, { ...activeState.operation.args, amount: reference.amount })
+        .catch(() => ({ success: false, conversationId, message: 'Le montant proposé est invalide.' }));
+    }
+  }
+  if (reference?.kind === 'resume' && activeState?.phase === 'awaiting_entity' && activeState.selectionReadId) {
+    const read = await prisma.aIToolCall.findFirst({ where: {
+      id: activeState.selectionReadId, conversationId, status: 'EXECUTED', requiresConfirm: false,
+      toolName: activeState.targetRole === 'parent' ? 'get_parents' : 'get_students',
+    } });
+    if (read && (read.result as { scopeSchoolId?: string } | null)?.scopeSchoolId === context.schoolId) {
+      const message = activeState.targetRole === 'parent' ? 'Précisez le parent dans cette liste.' : 'Sélectionnez l’élève pour reprendre le paiement.';
+      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, toolCallId: read.id } });
+      return { success: true, conversationId, message, ...buildReadPresentation(read.toolName, read.arguments as Record<string, unknown>, read.result, context, read.id) };
+    }
+  }
+  if (plainTurn && !guardianRead && !studentRead) {
+    const continuation = await handlePaymentContinuation(intentMessage, conversationId, context, state);
+    if (continuation) return continuation;
+  }
+  const billingFollowup = plainTurn ? billingStatusFollowup(intentMessage) : null;
+  let billingRead: ReturnType<typeof getExactSchoolRead> = null;
+  if (billingFollowup && activeState?.studentId) {
+    billingRead = { name: 'get_student_billing', args: {
+      studentNameOrId: activeState.studentId,
+      ...(billingFollowup.kind ? { kind: billingFollowup.kind } : {}),
+      ...(billingFollowup.currentMonth ? { period: schoolDate().slice(0, 7) } : {}),
+    } };
+  }
+  const pronounPayment = plainTurn ? getPronounPayment(intentMessage) : null;
+  if ((pronounPayment || billingFollowup) && !activeState?.studentId) {
+    const message = 'De quel élève s’agit-il ? Indiquez son nom ou son identifiant.';
+    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+    return { success: true, conversationId, message };
+  }
+  const contextualPayment = pronounPayment && activeState?.studentId ? `Élève ${activeState.studentId} ${pronounPayment}` : null;
+  if (plainTurn && activeState?.phase === 'awaiting_entity' && activeState.targetRole === 'parent' && activeState.selectionReadId) {
+    const previous = await prisma.aIToolCall.findFirst({ where: {
+      id: activeState.selectionReadId, conversationId, toolName: 'get_parents', status: 'EXECUTED', requiresConfirm: false,
+    } });
+    const payload = previous?.result as { scopeSchoolId?: string; parents?: { id: string; fullName: string }[]; hasMore?: boolean } | null;
+    const target = intentMessage.trim().replace(/^(?:parent|weli|ولي)\s+/iu, '');
+    const matches = payload?.scopeSchoolId === context.schoolId
+      ? payload.parents?.filter(parent => parent.id === target || (!payload.hasMore &&
+        normalizeEntityName(parent.fullName) === normalizeEntityName(target)))
+      : [];
+    if (matches?.length === 1) {
+      const [year, month] = (activeState.period ?? '').split('-').map(Number);
+      return await prepareContinuationPayment(conversationId, context, state, 'record_parent_payment', {
+        parentNameOrId: matches[0].id, amount: activeState.amount, paymentMethod: activeState.paymentMethod,
+        ...(month && year ? { month, year } : {}),
+      }).catch(() => ({ success: false, conversationId, error: 'PAYMENT_UNAVAILABLE', message: 'Vérifiez le bénéficiaire, le mois et le montant.' }));
+    }
+  }
+  const classReply = plainTurn && activeState?.phase === 'awaiting_entity' && activeState.targetRole === 'student'
+    ? intentMessage.match(/^(?:(?:celui|celle) (?:de la classe|en)|the one in|classe)?\s*(\d+[a-z])$/iu)?.[1] : undefined;
+  if (classReply && activeState?.selectionReadId) {
+    const original = await prisma.aIToolCall.findFirst({ where: {
+      id: activeState.selectionReadId, conversationId, toolName: 'get_students', status: 'EXECUTED', requiresConfirm: false,
+    } });
+    const filters = original?.arguments as { query?: string } | undefined;
+    if (filters?.query) {
+      const args = { query: filters.query, className: classReply, limit: 50 };
+      const fresh = await executeFreshSchoolRead('get_students', args, context, conversationId);
+      if (fresh.success) {
+        const saved = await transitionContinuation(conversationId, context, state, async () => ({
+          state: { ...activeState, readId: fresh.toolCallId, selectionReadId: fresh.toolCallId }, value: true,
+        }));
+        if (!saved) return { success: false, conversationId, error: 'STALE_CONTINUATION', message: 'La discussion a changé. Réessayez.' };
+        if (fresh.output.total === 1 && fresh.output.students?.[0]?.id) {
+          return { conversationId, ...await selectStudent({
+            readId: fresh.toolCallId, studentId: fresh.output.students[0].id, task: 'payment',
+          }, context) };
+        }
+        await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: fresh.message, toolCallId: fresh.toolCallId } });
+        return { success: true, conversationId, message: fresh.message, executedTool: 'get_students',
+          ...buildReadPresentation('get_students', args, fresh.output, context, fresh.toolCallId) };
+      }
+    }
+  }
+  const paymentDraft = billingRead || guardianRead || studentRead ? null : await getNamedPaymentDraft(contextualPayment || intentMessage, context);
+  if (paymentDraft?.args && paymentDraft.toolName) {
+    try {
+      return await prepareContinuationPayment(conversationId, context, state, paymentDraft.toolName, paymentDraft.args);
+    } catch (error) {
+      return { success: false, conversationId, message: error instanceof Error ? error.message : 'Proposition indisponible.' };
+    }
+  }
+  if (state?.proposalIds?.length) {
+    const saved = await transitionContinuation(conversationId, context, state, async () => ({
+      state: { intent: 'read', phase: 'ready' }, value: true,
+    }));
+    if (!saved) return { success: false, conversationId, error: 'STALE_CONTINUATION', message: 'Une décision est en cours.' };
+    state = await loadContinuation(conversationId, context);
+  }
+  if (state?.proposalId) {
+    const pending = Boolean(state.proposalFingerprint);
+    const interrupted = await transitionContinuation(conversationId, context, state, async () => ({
+      state: { ...state!, proposalId: undefined, phase: pending && activeState ? 'paused' : 'ready',
+        ...(pending && activeState ? {} : { intent: 'read' }) },
+      value: true,
+    }), Boolean(pending));
+    if (!interrupted) return { success: false, conversationId, error: 'STALE_CONTINUATION', message: 'La discussion a changé. Réessayez.' };
+    state = await loadContinuation(conversationId, context);
+  }
+  if (paymentDraft?.pending?.role) {
+    const { role, query, className, month, year, amount, paymentMethod } = paymentDraft.pending;
+    const tool = role === 'student' ? 'get_students' : 'get_parents';
+    const args = { query, ...(className ? { className } : {}), month, year };
+    const fresh = await executeFreshSchoolRead(tool, args, context, conversationId);
+    if (fresh.success) {
+      const message = role === 'parent'
+        ? `${fresh.message}\n\nIndiquez le nom complet ou l’identifiant du parent pour poursuivre.`
+        : fresh.output.students?.length ? 'Sélectionnez l’élève pour préparer le paiement.' : 'Aucun élève trouvé. Précisez son nom ou sa classe.';
+      const saved = await transitionContinuation(conversationId, context, state, async tx => {
+        await tx.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, toolCallId: fresh.toolCallId } });
+        return { state: { intent: 'payment', phase: 'awaiting_entity', action: role === 'student' ? 'record_payment' : 'record_parent_payment', targetRole: role,
+          period: `${year}-${String(month).padStart(2, '0')}`, amount, paymentMethod, readId: fresh.toolCallId, selectionReadId: fresh.toolCallId,
+          required: amount === undefined ? ['entity', 'amount', 'confirmation'] : ['entity', 'confirmation'] }, value: true };
+      });
+      if (!saved) return { success: false, error: 'STALE_CONTINUATION', conversationId, message: 'La discussion a changé. Réessayez.' };
+      return { success: true, conversationId, message,
+        ...buildReadPresentation(tool, args, fresh.output, context, fresh.toolCallId) };
+    }
+  }
+  if (paymentDraft) {
+    const message = paymentDraft.clarification || proposalMessage(input.language, true);
+    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+    return { success: true, conversationId, message, followUpSuggestions: paymentDraft.suggestions || [] };
   }
 
-  const resumedPayment = !input.imageBase64 && !input.refreshReadId
-    ? resumePaymentClarification(intentMessage, historyMessages)
-    : null;
-  const lastReply = historyMessages.at(-1);
-  const amountReply = !input.imageBase64 && !input.refreshReadId &&
-    intentMessage.trim().match(/^(?:actually\s+|finalement\s+)?(\d+(?:[.,]\d{1,3})?)\s*(?:tnd|dt|دينار)?$/iu);
-  const monthReply = !input.imageBase64 && !input.refreshReadId ? paymentMonthFollowup(intentMessage) : null;
-  if ((amountReply || monthReply) && lastReply?.role === 'assistant' && lastReply.toolCallId) {
-    const draft = await prisma.aIToolCall.findFirst({
-      where: { id: lastReply.toolCallId, conversationId, status: 'PENDING', requiresConfirm: true, toolName: 'record_payment' },
-    });
-    if (draft && !isActionExpired(draft.createdAt)) {
-      const previousArgs = draft.arguments as Record<string, any>;
-      const amount = amountReply ? Number(amountReply[1].replace(',', '.')) : previousArgs.amount;
-      let prepared;
-      try {
-        const args = { ...previousArgs };
-        if ((amountReply && amount <= 0) || args.items?.some((item: any) => item.kind !== 'TUITION')) {
-          throw new Error('Use the payment editor to adjust this selection.');
-        }
-        delete args.amount;
-        delete args.items;
-        delete args._paymentVersion;
-        if (monthReply) {
-          const schoolYearStart = args.year - (args.month < 9 ? 1 : 0);
-          args.month = monthReply;
-          args.year = schoolYearStart + (monthReply < 9 ? 1 : 0);
-          if (amount > 0) {
-            const period = `${args.year}-${String(monthReply).padStart(2, '0')}`;
-            args.items = [{ kind: 'TUITION', period, amount }];
-          }
-        } else {
-          args.amount = amount;
-        }
-        prepared = await preparePaymentAction(draft.toolName, args, context);
-      } catch {
-        // Return the existing card so the admin can choose months or correct the amount.
-      }
-      const changed = prepared && await prisma.aIToolCall.updateMany({
-        where: { id: draft.id, conversationId, status: 'PENDING', arguments: { equals: draft.arguments as Prisma.InputJsonValue } },
-        data: { arguments: prepared.args, result: { proposalDisplay: JSON.parse(JSON.stringify(prepared.display)) } },
-      });
-      const message = changed?.count
-        ? proposalMessage(input.language, prepared?.args.amount === undefined)
-        : outputText(input.language, 'Vérifiez le montant et les mois dans la carte de paiement.', 'Check the amount and months in the payment card.', 'تحقق من المبلغ والأشهر في بطاقة الدفع.');
-      const card = changed?.count && prepared
-        ? buildActionCardMetadata(draft.id, draft.toolName, prepared.args, message, prepared.display)
-        : null;
-      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, toolCallId: draft.id } });
-      return { success: true, conversationId, message, pendingConfirmation: card, widget: card ? { type: 'action_card', data: card } : null, followUpSuggestions: [] };
-    }
-  }
-  const billingFollowup = !input.imageBase64 && !input.refreshReadId
-    ? billingStatusFollowup(intentMessage)
-    : null;
-  let billingRead: ReturnType<typeof getExactSchoolRead> = null;
-  if (billingFollowup) {
-    const recentToolIds = historyMessages.flatMap((message) => message.toolCallId ? [message.toolCallId] : []);
-    const previous = await prisma.aIToolCall.findFirst({
-      where: {
-        id: { in: recentToolIds }, conversationId,
-        OR: [
-          { toolName: 'get_student_billing', status: 'EXECUTED' },
-          { toolName: 'record_payment', status: { in: ['PENDING', 'EXECUTED'] } },
-        ],
+  const rememberRead = async (fresh: Awaited<ReturnType<typeof executeFreshSchoolRead>>) => {
+    if (!fresh.success || fresh.output?.scopeSchoolId !== context.schoolId) return;
+    const id = fresh.output.studentId ?? fresh.output.student?.id
+      ?? (fresh.output.records?.length === 1 && fresh.output.hasMore === false ? fresh.output.records[0].studentId : undefined);
+    const entities = typeof id === 'string' ? await studentContext(id, context.schoolId) : {
+      ...(fresh.output.totalClasses === 1 && Number.isInteger(fresh.output.classes?.[0]?.id) ? { classId: fresh.output.classes[0].id as number } : {}),
+      ...(Number.isInteger(fresh.output.classId) ? { classId: fresh.output.classId as number } : {}),
+      ...(fresh.output.parents?.length === 1 && fresh.output.total === 1 && typeof fresh.output.parents[0].id === 'string'
+        ? { parentId: fresh.output.parents[0].id as string } : {}),
+    };
+    const pending = state && state.expiresAt > Date.now() && (state.phase === 'paused' || state.phase === 'awaiting_entity') ? state : null;
+    const candidatePage = pending?.phase === 'awaiting_entity' && pending.targetRole === 'student' && Array.isArray(fresh.output.students);
+    await transitionContinuation(conversationId, context, state, async () => ({
+      state: {
+        ...(pending ?? { intent: 'read', phase: 'ready',
+          studentId: Array.isArray(fresh.output.students) ? undefined : activeState?.studentId,
+          parentId: Array.isArray(fresh.output.parents) ? undefined : activeState?.parentId,
+          classId: Array.isArray(fresh.output.classes) ? undefined : activeState?.classId,
+          period: Number.isInteger(fresh.output.year) && Number.isInteger(fresh.output.month)
+            ? `${fresh.output.year}-${String(fresh.output.month).padStart(2, '0')}` : activeState?.period,
+          ...entities }),
+        readId: fresh.toolCallId,
+        ...(candidatePage ? { selectionReadId: fresh.toolCallId } : {}),
       },
-      orderBy: { createdAt: 'desc' },
-    });
-    const previousResult = previous?.result as { studentId?: string; scopeSchoolId?: string } | null;
-    const previousArgs = previous?.arguments as { studentNameOrId?: string; className?: string } | null;
-    const studentNameOrId = previousResult?.studentId ?? previousArgs?.studentNameOrId;
-    if (studentNameOrId && (!previousResult?.scopeSchoolId || previousResult.scopeSchoolId === input.schoolId)) {
-      billingRead = { name: 'get_student_billing', args: {
-        studentNameOrId, className: previousArgs?.className,
-        ...(billingFollowup.kind ? { kind: billingFollowup.kind } : {}),
-        ...(billingFollowup.currentMonth ? { period: schoolDate().slice(0, 7) } : {}),
-      } };
-      if (!billingRead.args.className) delete billingRead.args.className;
-    } else {
-      const message = outputText(input.language, 'Pour quel élève souhaitez-vous vérifier les paiements ?', 'Which student’s payments would you like to check?', 'لأي تلميذ تريد التحقق من الدفعات؟');
-      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
-      return { success: true, conversationId, message, followUpSuggestions: [] };
-    }
-  }
-  const pronounPayment = !input.imageBase64 && !input.refreshReadId ? getPronounPayment(intentMessage) : null;
-  let contextualPayment: string | undefined;
-  if (pronounPayment) {
-    const recentId = lastReply?.role === 'assistant' ? lastReply.toolCallId : undefined;
-    const read = recentId ? await prisma.aIToolCall.findFirst({
-      where: { id: recentId, conversationId, status: 'EXECUTED', toolName: { in: ['get_payments', 'get_student_billing', 'get_student_profile'] } },
-      select: { toolName: true, result: true },
-    }) : null;
-    const result = read?.result as { scopeSchoolId?: string; studentId?: string; student?: { id?: string }; records?: { studentId?: string }[]; hasMore?: boolean } | null;
-    const studentId = result?.scopeSchoolId === input.schoolId
-      ? read?.toolName === 'get_payments'
-        ? (result.records?.length === 1 && !result.hasMore ? result.records[0].studentId : undefined)
-        : result.studentId || result.student?.id
-      : undefined;
-    if (!studentId) {
-      const message = outputText(input.language, 'De quel élève s’agit-il ? Indiquez son nom ou son identifiant pour préparer le paiement.', 'Which student paid? Give their name or ID to prepare the payment.', 'عن أي تلميذ تتحدث؟ اذكر الاسم أو المعرّف لإعداد الدفعة.');
-      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
-      return { success: true, conversationId, message, followUpSuggestions: [] };
-    }
-    contextualPayment = `Élève ${studentId} ${pronounPayment}`;
-  }
-  const paymentDraft = billingRead ? null : await getNamedPaymentDraft(contextualPayment || resumedPayment || intentMessage, context);
-  if (paymentDraft) {
-    let message = paymentDraft.clarification;
-    let card: ActionCardData | undefined;
-    if (paymentDraft.args && paymentDraft.toolName) {
-      let prepared;
-      try { prepared = await preparePaymentAction(paymentDraft.toolName, paymentDraft.args, context); }
-      catch (error: any) { return { success: true, conversationId, message: error.message, followUpSuggestions: [] }; }
-      if (prepared) paymentDraft.args = prepared.args;
-      const display = prepared?.display || { beneficiary: paymentDraft.beneficiary };
-      const record = await prisma.aIToolCall.create({ data: { conversationId, toolName: paymentDraft.toolName, arguments: paymentDraft.args, status: 'PENDING', requiresConfirm: true, result: { proposalDisplay: JSON.parse(JSON.stringify(display)) } } });
-      message = proposalMessage(input.language, paymentDraft.args.amount === undefined);
-      card = buildActionCardMetadata(record.id, paymentDraft.toolName, paymentDraft.args, message, display);
-    }
-    message ||= proposalMessage(input.language, true);
-    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, ...(card ? { toolCallId: card.toolCallId } : {}) } });
-    return { success: true, conversationId, message, transcription, pendingConfirmation: card || null, widget: card ? { type: 'action_card', data: card } : null, followUpSuggestions: paymentDraft.suggestions || [] };
-  }
+      value: true,
+    }));
+
+  };
 
   // Resolve explicit purchases before general chat/history can select an unrelated read.
   // This path only creates a proposal; the expense tool runs exclusively in confirmMobileAction.
@@ -670,15 +727,9 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: purchaseDraft.clarification } });
       return { success: true, conversationId, message: purchaseDraft.clarification, imageUrl: uploadedImageUrl, transcription };
     }
-    const args = prepareConfirmedArguments(TOOLS.add_expense, purchaseDraft.args);
-    const proposal = await prisma.aIToolCall.create({ data: {
-      conversationId, toolName: 'add_expense', arguments: args, status: 'PENDING', requiresConfirm: true,
-    } });
-    const card = buildActionCardMetadata(proposal.id, 'add_expense', args, 'Vérifiez les détails puis confirmez.');
-    const message = outputText(input.language, 'Dépense proposée. Vérifiez le montant et les détails, puis appuyez sur Confirmer. Aucune dépense enregistrée pour le moment.', 'Expense proposed. Review the amount and details, then press Confirm. No expense has been recorded yet.', 'يرجى مراجعة مبلغ المصروف وتفاصيله، ثم الضغط على «تأكيد». لم يُسجَّل أي مصروف بعد.');
-    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, toolCallId: proposal.id } });
-    return { success: true, conversationId, message, transcription, imageUrl: uploadedImageUrl,
-      pendingConfirmation: card, widget: { type: 'action_card', data: card }, followUpSuggestions: [] };
+    return { ...await prepareReviewedAction(conversationId, context, state, 'add_expense', purchaseDraft.args || {}),
+      transcription, imageUrl: uploadedImageUrl };
+
   }
 
   // 6. Fast-path checks
@@ -702,7 +753,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
   }
 
   // Only exact, unambiguous shortcuts may bypass model parsing. Scoped questions use native tool arguments.
-  let exactRead = billingRead ?? getExactSchoolRead(intentMessage);
+  let exactRead = billingRead ?? guardianRead ?? studentRead ?? getExactSchoolRead(intentMessage);
   if (input.refreshReadId) {
     const previous = await prisma.aIToolCall.findFirst({ where: { id: input.refreshReadId, conversationId, status: 'EXECUTED', requiresConfirm: false, toolName: { in: [...READ_ONLY_ACTIONS] } } });
     if (!previous) return { success: false, conversationId, message: 'Cette consultation ne peut pas être actualisée.', error: 'READ_NOT_FOUND' };
@@ -718,7 +769,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
   const nextPage = isNextPage(intentMessage);
   if (!input.refreshReadId && (verifying || nextPage)) {
     const previous = await prisma.aIToolCall.findFirst({
-      where: { conversationId, status: "EXECUTED", requiresConfirm: false, toolName: { in: [...READ_ONLY_ACTIONS] }, ...(nextPage ? { id: lastReply?.toolCallId || '' } : {}) },
+      where: { conversationId, status: "EXECUTED", requiresConfirm: false, toolName: { in: [...READ_ONLY_ACTIONS] }, ...(state?.readId ? { id: state.readId } : nextPage ? { id: '' } : {}) },
       orderBy: { createdAt: "desc" },
     });
     if (previous) {
@@ -749,6 +800,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
   if (exactRead) {
     await input.onStatusUpdate?.({ step: verifying ? "Nouvelle vérification en base..." : "Consultation des données...", tool: exactRead.name });
     const fresh = await executeFreshSchoolRead(exactRead.name, exactRead.args, context, conversationId);
+    await rememberRead(fresh);
     const message = (verifying && fresh.success ? "**Nouvelle vérification en base effectuée.**\n\n" : "") + fresh.message;
     const presentation = buildReadPresentation(exactRead.name, exactRead.args, fresh.output, { schoolId: input.schoolId, schoolName }, fresh.toolCallId);
     if (presentation.evidence?.total !== null && presentation.evidence?.total !== undefined) await input.onStatusUpdate?.({ step: `${presentation.evidence.total} résultat(s) vérifié(s)`, tool: exactRead.name });
@@ -769,7 +821,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
     schoolName,
     adminName,
     classNames: realClassNames,
-  }) + '\n' + outputLanguageInstruction(input.language);
+  }) + '\n' + outputLanguageInstruction(input.language) + '\n' + contextReferenceInstruction;
 
   // 9. Build History
   const rawTurns: { role: "user" | "model"; text: string }[] = [];
@@ -808,17 +860,21 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
     parts: [{ text: t.text }],
   }));
 
+  if (!apiKey) {
+    return { success: false, conversationId, message: "Clé GEMINI_API_KEY non configurée sur le serveur.", error: "MISSING_API_KEY" };
+  }
   const genAI = new GoogleGenerativeAI(apiKey);
   // Tool selection is based on the user's intent, never the vocabulary injected by vision.
   const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
   const declarations = getMobileDeclarations(intentMessage, previousUserMessage);
   const permittedToolNames = new Set(declarations.map(tool => tool.name));
   const typedAmounts = explicitCurrencyAmounts(originalUserText || transcription || '');
+  const receivedAmount = explicitReceivedAmount(originalUserText || transcription || '');
   const proposalArgs = (name: string, args: Record<string, any>) => {
     const value = { ...args };
-    if (['record_payment', 'record_parent_payment'].includes(name)) {
-      if (typedAmounts.length === 1 && !Array.isArray(value.items)) value.amount = typedAmounts[0];
-      else if (!Array.isArray(value.items)) delete value.amount; // An unstated received amount cannot be inferred from chat history or tuition.
+    if (['record_payment', 'record_parent_payment'].includes(name) && !Array.isArray(value.items)) {
+      if (receivedAmount !== undefined) value.amount = receivedAmount;
+      else delete value.amount;
     } else if (name === 'add_expense' && typedAmounts.length === 1) value.amount = typedAmounts[0];
     if (['create_student', 'update_student'].includes(name)) {
       if (uploadedImageUrl && /(?:photo|portrait|profil)/iu.test(originalUserText || transcription || '')) value.img = uploadedImageUrl;
@@ -827,15 +883,42 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
     return freezeMobileActionArguments(name, value);
   };
   const mayProposeAction = declarations.some(tool => requiresActionConfirmation(tool.name, TOOLS[tool.name]));
-  const modelTimeoutMs = getHniaModelTimeoutMs();
+  const turnDeadlineMs = getHniaModelTimeoutMs();
+  const modelBudget = createModelBudget(turnDeadlineMs, input.signal);
   const candidateModels = getAvailableModels(getMobileHniaModels());
+
+  if (structuredIntentEnabled() && plainTurn && !input.audioBase64 && !input.imageBase64 &&
+      state?.intent === 'read' && state.phase === 'ready' && state.expiresAt > Date.now() &&
+      declarations.some(tool => !requiresActionConfirmation(tool.name, TOOLS[tool.name])) && candidateModels[0] && (state.studentId || state.parentId || state.classId || state.period)) {
+    let experimentalPlan: Awaited<ReturnType<typeof resolveStructuredPlan>> = null;
+    try {
+      const verified = [state.studentId && 'student', state.parentId && 'parent', state.classId && 'class', state.period && 'period']
+        .filter((value): value is string => Boolean(value));
+      const extracted = await traceStage('model', () => modelBudget.run(
+        options => extractStructuredIntent(genAI, candidateModels[0], intentMessage, verified, options),
+        Math.min(3_500, Math.floor(turnDeadlineMs / 3)),
+      ), 'structured_intent');
+      experimentalPlan = await resolveStructuredPlan(extracted, intentMessage, state, context, permittedToolNames);
+    } catch {
+      // Classifier failures happen before a tool runs and share the native turn deadline.
+    }
+    if (experimentalPlan) {
+      const fresh = await executeFreshSchoolRead(experimentalPlan.tool, experimentalPlan.args, context, conversationId);
+      await rememberRead(fresh);
+      const presentation = buildReadPresentation(experimentalPlan.tool, experimentalPlan.args, fresh.output,
+        { schoolId: context.schoolId, schoolName }, fresh.toolCallId);
+      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: fresh.message, toolCallId: fresh.toolCallId } });
+      return { success: fresh.success, conversationId, message: fresh.message, executedTool: experimentalPlan.tool, ...presentation };
+    }
+  }
 
   let executedToolResults: Map<string, any> = new Map();
 
-  for (let modelIndex = 0; modelIndex < candidateModels.length; modelIndex++) {
+  for (let modelIndex = 0; modelIndex < candidateModels.length && modelBudget.available(); modelIndex++) {
     const modelName = candidateModels[modelIndex];
     const modelStartedAt = Date.now();
     let streamedAnyToken = false;
+    const attemptLimitMs = modelIndex < candidateModels.length - 1 ? Math.floor(turnDeadlineMs * 0.6) : turnDeadlineMs;
     try {
       const model = genAI.getGenerativeModel({
         model: modelName,
@@ -864,8 +947,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       const chat = model.startChat({ history: historyContents });
       await input.onStatusUpdate?.({ step: "Recherche en cours..." });
       
-      const requestOptions = { timeout: modelTimeoutMs, signal: input.signal };
-      const sendMessage = async (parts: Parameters<typeof chat.sendMessage>[0]) => {
+      const sendMessage = (parts: Parameters<typeof chat.sendMessage>[0]) => traceStage('model', () => modelBudget.run(async requestOptions => {
         if (!input.onTokenDelta) return chat.sendMessage(parts, requestOptions);
         const streamed = await chat.sendMessageStream(parts, requestOptions);
         for await (const chunk of streamed.stream) {
@@ -876,7 +958,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
           }
         }
         return { response: await streamed.response };
-      };
+      }, attemptLimitMs), 'generate');
       let response = await sendMessage([{ text: effectiveUserMessage }]);
       let candidate = response.response;
 
@@ -902,7 +984,6 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       }
       let lastExecutedTool: string | undefined;
       let finalReply: string | undefined;
-      let pendingConfirmation: MobileAgentResponse["pendingConfirmation"] = null;
       let detectedWidget: MobileAgentResponse["widget"] = null;
       let evidence: any = null;
       let readToolCallId: string | undefined;
@@ -914,6 +995,25 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
         iterations++;
         if (functionCalls.some(call => !permittedToolNames.has(call.name))) {
           finalReply = "Je n'ai pas pu relier cette réponse à votre demande. Précisez l'opération souhaitée. Aucune modification effectuée.";
+          break;
+        }
+        try {
+          functionCalls = await Promise.all(functionCalls.map(async call => {
+            const args = await bindVerifiedContext(call.name, call.args || {}, state, context);
+            const intent = call.name === 'get_class_timetable' ? 'timetable'
+              : call.name === 'get_student_billing' ? 'billing_status' : undefined;
+            if (intent) {
+              const trusted = resolveSemanticIntent(intent, intentMessage, {
+                ...(typeof args.className === 'string' ? { className: args.className } : {}),
+                ...(typeof args.studentNameOrId === 'string' ? { studentId: args.studentNameOrId } : {}),
+              });
+              const slot = intent === 'timetable' ? 'day' : 'kind';
+              if (trusted?.args[slot] !== undefined) args[slot] = trusted.args[slot];
+            }
+            return { ...call, args };
+          }));
+        } catch {
+          finalReply = 'Précisez la personne, la classe ou la période concernée.';
           break;
         }
         const call = functionCalls[0];
@@ -955,69 +1055,17 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
         const stepLabel = toolLabels[toolName] || `Exécution : ${toolName}...`;
         await input.onStatusUpdate?.({ step: stepLabel, tool: toolName });
 
-        // Action requires confirmation
-        if (functionCalls.some(c => TOOLS[c.name] && requiresActionConfirmation(c.name, TOOLS[c.name]))) {
-          let pendingConfirmations: ActionCardData[] = [];
-          for (const c of functionCalls) {
-            const tName = c.name;
-            let tArgs = proposalArgs(tName, (c.args || {}) as Record<string, any>);
-            const tDef = TOOLS[tName];
-            if (tDef && requiresActionConfirmation(tName, tDef)) {
-              const reversal = tName === 'void_expense' ? await prepareExpenseReversal(tArgs, context) : null;
-              if (tName === 'void_expense' && !reversal) return { success: true, conversationId, message: outputText(input.language, 'Précisez la dépense à annuler. Aucun changement effectué.', 'Specify the expense to cancel. No data was changed.', 'يرجى تحديد المصروف المطلوب إلغاؤه. لم تُعدَّل أي بيانات.') };
-              if (reversal) tArgs = reversal.args;
-              let payment;
-              try { payment = await preparePaymentAction(tName, tArgs, context); }
-              catch (error: any) { return { success: true, conversationId, message: error.message, followUpSuggestions: [] }; }
-              if (payment) tArgs = payment.args;
-              const display = payment?.display || reversal?.display;
-              const toolCallRecord = await prisma.aIToolCall.create({
-                data: {
-                  conversationId,
-                  toolName: tName,
-                  arguments: tArgs,
-                  status: "PENDING",
-                  requiresConfirm: true,
-                  ...(display ? { result: { proposalDisplay: JSON.parse(JSON.stringify(display)) } } : {}),
-                },
-              });
-
-              const rawConfirmText = payment ? proposalMessage(input.language, false) : tDef.formatConfirmationMessage
-                ? await Promise.resolve(tDef.formatConfirmationMessage(tArgs, context))
-                : `❓ Souhaitez-vous confirmer l'exécution de l'action **${tName}** ?`;
-              const confirmText = cleanTelegramFormattingForMobile(rawConfirmText);
-
-              const actionCard = buildActionCardMetadata(toolCallRecord.id, tName, tArgs, confirmText, display);
-              pendingConfirmations.push(actionCard);
-              await prisma.aIMessage.create({ data: {
-                conversationId, role: "assistant", toolCallId: toolCallRecord.id,
-                content: `Veuillez vérifier et confirmer l'action ci-dessous :\n\n${confirmText}`,
-              } });
-            }
+        if (functionCalls.some(call => requiresActionConfirmation(call.name, TOOLS[call.name]))) {
+          if (functionCalls.length !== 1) {
+            return await prepareReviewedBatch(conversationId, context, state, functionCalls
+              .filter(call => requiresActionConfirmation(call.name, TOOLS[call.name]))
+              .map(call => ({ name: call.name, args: proposalArgs(call.name, call.args || {}) })));
           }
-
-          const primaryCard = pendingConfirmations.length === 1 ? pendingConfirmations[0] : pendingConfirmations;
-          pendingConfirmation = primaryCard as any;
-          detectedWidget = {
-            type: "action_card",
-            data: primaryCard,
-          };
-
-          const firstCard = pendingConfirmations[0];
-          const summaryDesc = firstCard?.fields?.map((f) => `• ${f.label} : **${f.value}**`).join("\n") || "";
-          finalReply = proposalMessage(input.language);
-
-          return {
-            success: true,
-            conversationId,
-            message: finalReply,
-            transcription,
-            analyzedDocument: analyzedDoc,
-            imageUrl: uploadedImageUrl,
-            pendingConfirmation,
-            widget: detectedWidget,
-            followUpSuggestions: [],
-          };
+          const args = proposalArgs(toolName, toolArgs);
+          if (toolName === 'record_payment' || toolName === 'record_parent_payment') {
+            return await prepareContinuationPayment(conversationId, context, state, toolName, args);
+          }
+          return await prepareReviewedAction(conversationId, context, state, toolName, args);
         }
 
         if (functionCalls.length > 1) {
@@ -1026,6 +1074,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
             break;
           }
           const results = await Promise.all(functionCalls.map(c => executeFreshSchoolRead(c.name, (c.args || {}) as Record<string, any>, context, conversationId)));
+          if (results.length) await rememberRead(results[results.length - 1]);
           finalReply = results.map(result => result.message).join("\n\n---\n\n");
           evidence = { source: 'school_database', schoolId: input.schoolId, schoolName, reads: results.map((result, index) => buildReadPresentation(functionCalls![index].name, (functionCalls![index].args || {}) as any, result.output, { schoolId: input.schoolId, schoolName }, result.toolCallId).evidence).filter(Boolean), verified: results.every(result => result.success) };
           break;
@@ -1039,6 +1088,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
           toolOutput = executedToolResults.get(cacheKey);
         } else {
           const fresh = await executeFreshSchoolRead(toolName, toolArgs, context, conversationId);
+          await rememberRead(fresh);
           toolOutput = fresh.output;
           readToolCallId = fresh.toolCallId;
           const presentation = buildReadPresentation(toolName, toolArgs, toolOutput, { schoolId: input.schoolId, schoolName }, fresh.toolCallId);
@@ -1130,7 +1180,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
               const toolName = parsed.action;
               const payload = parsed.payload || {};
 
-              let toolArgs: Record<string, any> = proposalArgs(toolName, { ...payload });
+              let toolArgs: Record<string, any> = proposalArgs(toolName, await bindVerifiedContext(toolName, payload, state, context));
               if (payload.first_name && !toolArgs.name) toolArgs.name = payload.first_name;
               if (payload.last_name && !toolArgs.surname) toolArgs.surname = payload.last_name;
               if (payload.class_name && !toolArgs.className) toolArgs.className = payload.class_name;
@@ -1139,42 +1189,15 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
 
               const toolDef = TOOLS[toolName];
               if (toolDef && permittedToolNames.has(toolName) && requiresActionConfirmation(toolName, toolDef)) {
-                const reversal = toolName === 'void_expense' ? await prepareExpenseReversal(toolArgs, context) : null;
-                if (toolName === 'void_expense' && !reversal) return { success: true, conversationId, message: outputText(input.language, 'Précisez la dépense à annuler. Aucun changement effectué.', 'Specify the expense to cancel. No data was changed.', 'يرجى تحديد المصروف المطلوب إلغاؤه. لم تُعدَّل أي بيانات.') };
-                if (reversal) toolArgs = reversal.args;
-                const payment = await preparePaymentAction(toolName, toolArgs, context);
-                if (payment) toolArgs = payment.args;
-                const display = payment?.display || reversal?.display;
-                const toolCallRecord = await prisma.aIToolCall.create({
-                  data: {
-                    conversationId,
-                    toolName,
-                    arguments: toolArgs,
-                    status: "PENDING",
-                    requiresConfirm: true,
-                    ...(display ? { result: { proposalDisplay: JSON.parse(JSON.stringify(display)) } } : {}),
-                  },
-                });
-
-                const rawConfirmText = payment ? proposalMessage(input.language, false) : toolDef.formatConfirmationMessage
-                  ? await Promise.resolve(toolDef.formatConfirmationMessage(toolArgs, context))
-                  : `❓ Souhaitez-vous confirmer l'exécution de l'action **${toolName}** ?`;
-                const confirmText = cleanTelegramFormattingForMobile(rawConfirmText);
-
-                const actionCard = buildActionCardMetadata(toolCallRecord.id, toolName, toolArgs, confirmText, display);
-                pendingConfirmation = actionCard;
-                detectedWidget = {
-                  type: "action_card",
-                  data: actionCard,
-                };
-
-                // Strip the JSON block completely from the displayed message
-                finalReply = "Veuillez vérifier les détails puis appuyer sur Confirmer pour exécuter cette action.";
+                if (toolName === 'record_payment' || toolName === 'record_parent_payment') {
+                  return await prepareContinuationPayment(conversationId, context, state, toolName, toolArgs);
+                }
+                return await prepareReviewedAction(conversationId, context, state, toolName, toolArgs);
               } else {
                 finalReply = cleanTelegramFormattingForMobile(rawText.replace(jsonActionMatch[0], "").trim() || rawText);
               }
             } catch (jsonErr) {
-              console.warn("[MobileAgent] JSON action parsing error:", jsonErr);
+              console.warn("[MobileAgent] JSON action parsing failed", { type: jsonErr instanceof Error ? jsonErr.name : "unknown" });
               finalReply = cleanTelegramFormattingForMobile(rawText);
             }
           } else {
@@ -1193,7 +1216,6 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
           conversationId,
           role: "assistant",
           content: finalReply,
-          ...(pendingConfirmation && !Array.isArray(pendingConfirmation) ? { toolCallId: pendingConfirmation.toolCallId } : {}),
           ...(readToolCallId ? { toolCallId: readToolCallId } : {}),
         },
       });
@@ -1223,7 +1245,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
         transcription,
         analyzedDocument: analyzedDoc,
         imageUrl: uploadedImageUrl,
-        pendingConfirmation: pendingConfirmation || null,
+        pendingConfirmation: null,
         executedTool: lastExecutedTool,
         evidence,
         widget: detectedWidget,
@@ -1233,7 +1255,7 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
       const retryable = isRetryableModelError(modelErr);
       if (retryable) markModelFailure(modelName);
       console.warn(`[MobileAgent] Model ${modelName} error`, {
-        message: modelErr?.message,
+        errorType: modelErr?.name,
         status: modelErr?.status,
         retryable,
         durationMs: Date.now() - modelStartedAt,
@@ -1243,9 +1265,14 @@ export async function runMobileAgent(input: MobileAgentInput): Promise<MobileAge
   }
 
   return {
-    success: false,
-    conversationId: conversationId || "",
-    message: "Désolée, une erreur temporaire est survenue. Veuillez réessayer dans quelques instants.",
+    success: false, conversationId,
+    message: "Le service IA est temporairement indisponible. Vous pouvez toujours consulter les élèves, les classes ou la caisse avec les raccourcis.",
     error: "AI_GENERATION_FAILED",
   };
 }
+
+export function runHniaAgent(input: MobileAgentInput): Promise<MobileAgentResponse> {
+  return traceTurn(() => traceStage("response", () => runConversationTurn(input)));
+}
+
+export const runMobileAgent = runHniaAgent;
