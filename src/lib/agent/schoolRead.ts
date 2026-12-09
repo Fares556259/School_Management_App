@@ -6,7 +6,7 @@ import { cleanTelegramFormattingForMobile } from './mobileFormatting';
 import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
-  const text=message.trim().replace(/[?!.]+$/,'').trim();
+  const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
   const timetable = text.match(/^(?:(?:montre|affiche)\s+(?:l[’'])?)?(?:emploi du temps|timetable)\s+(?:(?:de (?:la )?classe|for class)\s+)?(\d+\s*[a-z])$/iu);
   if (timetable) return { name: 'get_class_timetable', args: { className: timetable[1].replace(/\s/g, '').toUpperCase() } };
@@ -32,6 +32,10 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
     name: student[1].toLowerCase() === 'fiche' ? 'get_student_profile' : 'get_student_billing',
     args: { studentNameOrId: student[2] },
   };
+  const yearRoster = text.match(/^(?:chkoun|chkoune|chkon)\s+ya[9q]raw?\s+(?:fi\s+)?s[ae]na\s+(thenya|theniya|thania)$/iu);
+  if (yearRoster) return { name: 'get_students', args: { levelNumber: 2, limit: 100, offset: 0 } };
+  const unpaidClass = text.match(/^(\d+\s*[a-z])\s+(?:chkoun|chkon)\s+ya[9q]raw?\s+w\s*ma\s*kh[aâe]?l+[ae]?s(?:ch|h)$/iu);
+  if (unpaidClass) return { name: 'get_payments', args: { className: unpaidClass[1].replace(/\s/g, '').toUpperCase(), status: 'UNPAID' } };
   const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
   if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
   if(/^(?:caisse(?: du jour)?|point de caisse|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};
@@ -39,6 +43,11 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if(/^(?:revenus?(?: du mois| de ce mois)?|recettes du mois|chiffre d'affaires)$/i.test(text)) return {name:'get_financial_summary',args:{}};
   if(/^(?:absences du jour|absents aujourd'hui|qui est absent aujourd'hui|شكون غايب)$/i.test(text)) return {name:'get_attendance',args:{}};
   if(/^(?:effectif(?:s)?(?: [ée]cole)?|statistiques [ée]cole|stats [ée]cole|aperçu opérationnel|school enrolment)$/i.test(text)) return {name:'get_school_stats',args:{}};
+  const explicitSearch = text.match(/^(?:cherche|recherche)\s+l[’']élève\s+([\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}\s’'-]{1,99})$/iu);
+  if (explicitSearch) return { name: 'get_students', args: { query: explicitSearch[1].trim(), limit: 50, offset: 0 } };
+  const singleName = /^[\p{L}][\p{L}\p{M}’'-]{1,39}$/u.test(text);
+  const shortcutWord = /^(?:bonjour|salut|ahla|aslema|salam|coucou|hello|hi|merci|chokran|bye|oui|non|yes|no|ok|okay|confirme|annule|continue|suivant|réessaye|impayés|planning|finance|paiements?|recettes?|dépenses?|scolarité|inscription|transport|parents?|enseignants?|personnel|تمام|نعم|لا|شكرا|مرحبا)$/iu;
+  if (singleName && !shortcutWord.test(text)) return { name: 'get_students', args: { query: text, limit: 50, offset: 0 } };
   return null;
 }
 

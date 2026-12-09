@@ -134,3 +134,14 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Quick-pay search, outstanding balances and collection use per-month tuition overrides. Pending amounts do not count as cash received.
 - The mobile cash endpoint invalidates the affected school’s student, income, expense and finance caches after writes. The web daily register reads income and expense rows for the Tunis business date.
 - TypeScript, cash register and student billing tests passed. The cash test verifies the status and linked ledger writes with mocked Prisma. Live cache and phone verification remain pending.
+
+## 2026-12-09 — Fix Hnia routing from the phone demo
+
+- Second-year roster and unpaid-class questions in Derja use school-scoped reads. Guardian wording including the reported typo prepares a draft for the named student. Disambiguation accepts an explicit replacement identity.
+- Completed mobile action cards hide earlier draft instructions.
+- Web TypeScript, Hnia data accuracy and payment draft tests passed. Live device verification is pending.
+
+## 2026-12-09 — Add selectable student search in Hnia
+
+- Name-only chat messages use the school-scoped student directory with paginated results. Each row opens its exact student record or starts a payment review for that student.
+- Search cards show the entered name and more results in the initial preview. Changes are local and device verification is pending.

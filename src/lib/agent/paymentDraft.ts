@@ -44,11 +44,18 @@ export function resumePaymentClarification(
 ): string | null {
   const [request, response] = history.slice(-2);
   if (request?.role !== 'user' || response?.role !== 'assistant' ||
-      !/^(Plusieurs personnes correspondent|Several people match|توجد عدة نتائج مطابقة)/u.test(response.content)) return null;
+      !/^(Plusieurs personnes correspondent|Aucun élève ou parent ne correspond|Several people match|No student or parent matches|توجد عدة نتائج مطابقة|لم يُعثر على تلميذ أو ولي مطابق)/u.test(response.content)) return null;
   const previous = request.content.match(NAMED_PAYMENT);
+  if (!previous) return null;
   const selectedClass = reply.trim().match(/^(?:(?:the one|celui|celle)\s+)?(?:(?:in|en)\s+)?(?:class(?:e)?\s+)?(\d{1,2}[a-z])\s*[.!]?$/i);
-  if (!previous || !selectedClass || /^(?:parent|weli|ولي)\s/i.test(previous[1])) return null;
-  return `${previous[1]} classe ${selectedClass[1]} ${previous[2]}${previous[3]}`;
+  if (selectedClass && !/^(?:parent|weli|ولي)\s/i.test(previous[1])) {
+    const name = previous[1].replace(/\s+(?:classe|class)\s+[\p{L}\p{N}-]+$/iu, '');
+    return `${name} classe ${selectedClass[1]} ${previous[2]}${previous[3]}`;
+  }
+  const target = reply.trim();
+  if (!/^(?:élève|eleve|student|parent|weli|ولي|تلميذ)\s+\S.{0,100}$/iu.test(target) || /[!?؟\n]/u.test(target)) return null;
+  if (NAMED_PAYMENT.test(target)) return null;
+  return `${target} ${previous[2]}${previous[3]}`;
 }
 
 export function paymentMonthFollowup(reply: string): number | null {
@@ -88,7 +95,9 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   // Multi-service instructions need the typed payment tool, not tuition-only allocation.
   if (/(?:bus|transport|garde|inscription|registration|service|حضانة|نقل|تسجيل)/i.test(match[3])) return null;
   let query = match[1].trim();
-  const requestedRole = /^(?:parent|weli|ولي)\s+/i.test(query) ? 'parent' : /^(?:élève|eleve|student|تلميذ)\s+/i.test(query) ? 'student' : undefined;
+  const paidByGuardian = /\s+son\s+(?:parent|parznt)$/iu.test(query);
+  if (paidByGuardian) query = query.replace(/\s+son\s+(?:parent|parznt)$/iu, "");
+  const requestedRole = paidByGuardian ? 'student' : /^(?:parent|weli|ولي)\s+/i.test(query) ? 'parent' : /^(?:élève|eleve|student|تلميذ)\s+/i.test(query) ? 'student' : undefined;
   query = query.replace(/^(?:parent|weli|ولي|élève|eleve|student|تلميذ)\s+/i, '');
   const classSuffix = query.match(/\s+(?:classe|class)\s+([\p{L}\p{N}-]+)$/iu);
   const className = classSuffix?.[1];

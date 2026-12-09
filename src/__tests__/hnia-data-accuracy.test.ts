@@ -1,3 +1,4 @@
+import { buildReadPresentation } from '../lib/agent/readPresentation';
 import assert from 'node:assert/strict';
 import { Prisma } from '@prisma/client';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -119,6 +120,17 @@ async function main() {
   const derjaTeachers=getMobileDeclarations('9adeh 3ana mn mou3alem fl ecole');assert(derjaTeachers.some(tool=>tool.name==='get_teachers'));assert(derjaTeachers.length<40);
   const fallback=getMobileDeclarations('chneya rayek fel school');assert(fallback.length>0&&fallback.length<20);assert(fallback.every(tool=>!TOOLS[tool.name]?.requiresConfirmation),'Unclassified fallback stays read-only');
   assert.equal(getExactSchoolRead('revenus septembre 2025'),null);assert.equal(getExactSchoolRead('impayés classe 1A'),null);assert.equal(getExactSchoolRead('caisse hier'),null);
+  assert.deepEqual(getExactSchoolRead('Adem'),{name:'get_students',args:{query:'Adem',limit:50,offset:0}});
+  const search = buildReadPresentation('get_students', {query:'Adem'}, {total:2, students:[
+    {id:'student-one',fullName:'Adem Test',class:'1A'},
+    {id:'student-two',fullName:'Adem Example',class:'2B'},
+  ]}, {schoolId:'school-a'}, 'lookup');
+  assert.deepEqual((search.widget?.data as any).rows.map((row:any)=>row.readPrompt), [
+    'Fiche de l’élève student-one', 'Fiche de l’élève student-two',
+  ]);
+  assert.equal(getExactSchoolRead('Oui'),null);
+  assert.deepEqual(getExactSchoolRead('Bonjour chkoun ya9ra sana thenya'),{name:'get_students',args:{levelNumber:2,limit:100,offset:0}});
+  assert.deepEqual(getExactSchoolRead('1a chkoun ya9ra wmakhalesch'),{name:'get_payments',args:{className:'1A',status:'UNPAID'}});
   assert.deepEqual(getExactSchoolRead('Chkoun ya9raw 1a'),{name:'get_students',args:{className:'1A',limit:100,offset:0}});
   assert(isVerificationFollowup('U sure'));assert(isVerificationFollowup('Khw hedhom eli ya9raw'));
   const profileText=formatSchoolRead('get_student_profile',{student:{fullName:'Meriem Test',class:'1A',tuitionSummary:{monthlyFee:'200 DT / mois',totalPaid:'0 DT',totalRemainingDue:'2000 DT'},parent:{name:'Amel Test'}}});

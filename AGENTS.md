@@ -104,3 +104,7 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-08 — Hnia mobile student directory, profile, billing and reviewed edits expanded. Short greetings and payment references from the preceding single-student result are handled locally. See the agent change log.
 
 2026-12-09 — Mobile quick collection uses monthly tuition overrides and refreshes the web caches after ledger writes.
+
+2026-12-09 — Hnia routes Derja year rosters, class unpaid lookups and guardian payment wording through verified reads and reviewed drafts.
+
+2026-12-09 — Hnia routes a name-only message to the student search card with selectable results.

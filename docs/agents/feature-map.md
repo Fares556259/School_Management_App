@@ -38,3 +38,7 @@ Hnia finance, class and timetable cards derive from `src/lib/agent/readPresentat
 Student directory and profile tools are in `src/lib/telegram/tools/{readTools,academicTools}.ts`. Hnia presents their results via `src/lib/agent/readPresentation.ts` and reuses the authenticated billing receipt route.
 
 Mobile quick payment and expense writes use `src/app/api/mobile/admin/caisse/route.ts`. The web daily register reads the shared ledger through `src/lib/cashRegister.ts`.
+
+Derja roster and unpaid-class shortcuts are in `src/lib/agent/schoolRead.ts`. Guardian payment drafts and identity clarification are in `src/lib/agent/paymentDraft.ts`.
+
+Name-only student searches use the exact read router in `src/lib/agent/schoolRead.ts` and existing student directory cards.

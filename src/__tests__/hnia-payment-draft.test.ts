@@ -120,6 +120,9 @@ async function main() {
     assert.match(greeting.message, /Bonjour/);
     assert.equal(modelCalls, beforeGreeting);
     duplicate = false;
+    const guardian = await getNamedPaymentDraft('Fares son parznt khales lyouma', { adminId: 'admin-test', schoolId: 'school-test', adminName: 'Test', language: 'fr' });
+    assert.equal(guardian?.args?.studentNameOrId, 'student-exact-id');
+    assert.equal(guardian?.args?.amount, undefined);
     const firstName = await getNamedPaymentDraft('Fares khalsetni', { adminId: 'admin-test', schoolId: 'school-test', adminName: 'Test', language: 'fr' });
     assert.equal(firstName?.args?.studentNameOrId, 'student-exact-id');
     replace(prisma.aIToolCall, 'findFirst', async () => ({

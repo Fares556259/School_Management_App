@@ -25,6 +25,7 @@ export async function getStudentsTool(
   args: {
     query?: string;
     className?: string;
+    levelNumber?: number;
     limit?: number;
     offset?: number;
     month?: number;
@@ -40,6 +41,10 @@ export async function getStudentsTool(
   };
 
   const { month, year } = schoolMonth(args.month, args.year);
+  if (args.levelNumber !== undefined) {
+    if (!Number.isInteger(args.levelNumber) || args.levelNumber < 1) throw new Error("Niveau invalide.");
+    where.level = { schoolId: context.schoolId, level: args.levelNumber };
+  }
   const paymentPeriod = { schoolId: context.schoolId, month, year, userType: "STUDENT" as const };
   if (args.paymentStatus) {
     where.payments = args.paymentStatus === "UNPAID"
@@ -134,7 +139,7 @@ export async function getStudentsTool(
     nextOffset: offset + sortedStudents.length < totalCount ? offset + sortedStudents.length : null,
     source: "school_database",
     fetchedAt: new Date().toISOString(),
-    filters: { className: args.className || null, query: args.query || null },
+    filters: { className: args.className || null, levelNumber: args.levelNumber ?? null, query: args.query || null },
     formattedText: `**Élèves${args.className ? ` — classe ${args.className}` : ""} : ${totalCount} au total**\n\n` + sortedStudents.map((student,index) => `${offset+index+1}. **${student.name} ${student.surname}** — ${student.class?.name || "Sans classe"}`).join("\n") + `\n\n**${sortedStudents.length} affiché(s) sur ${totalCount}**${offset+sortedStudents.length<totalCount ? " — dites « page suivante » pour continuer." : " — liste complète pour ce filtre, vérifiée en base."}`,
     exactMatch,
     students: sortedStudents.map((s) => ({

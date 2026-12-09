@@ -99,3 +99,7 @@ Hnia mobile formats monthly finance and its 12-month trend, class directories an
 Hnia mobile presents student profiles, directory payment filters, balances and recent receipts. Student creation and updates accept identification, contact and per-month tuition fields. Deletion checks for financial history. The phone examples for short greetings and payment statements now have explicit routing paths. Live device verification is pending.
 
 Mobile quick collection uses per-month tuition overrides and refreshes the school’s affected web caches after writes. Confirmed payments create linked revenue entries. Mobile expenses appear in the expense ledger and daily cash register. Live verification remains pending.
+
+Hnia routes the demonstrated Derja second-year roster and unpaid-class requests through exact school reads. Guardian wording uses the student as the payment beneficiary and preserves the confirmation step.
+
+Hnia name-only messages use student directory search and return selectable profiles with payment shortcuts.

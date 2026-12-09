@@ -9,7 +9,7 @@ export function buildReadPresentation(name: string, args: Record<string, any>, o
   const total = [output.total, output.count, output.summary?.selectedCount, output.summary?.filteredPeriodCount, name === 'get_payments' ? rows?.length : undefined, output.unpaidCount, output.totalClasses, output.totalSessions].find(value => Number.isInteger(value) && value >= 0);
   const filters: Record<string, string | number> = {};
   const merged = { ...args, ...(output.filters || {}), ...(output.month ? { month: output.month } : {}), ...(output.year ? { year: output.year } : {}), ...(output.date ? { date: output.date } : {}) };
-  for (const key of ['className', 'query', 'month', 'year', 'date', 'status', 'studentName', 'category']) {
+  for (const key of ['className', 'levelNumber', 'query', 'month', 'year', 'date', 'status', 'studentName', 'category']) {
     if (typeof merged[key] === 'string' || typeof merged[key] === 'number') filters[key] = merged[key];
   }
   if (output.period || output.periodFrench) filters.period = String(output.periodFrench || output.period);
@@ -88,6 +88,8 @@ export function buildReadPresentation(name: string, args: Record<string, any>, o
   return { evidence, widget: { type: 'school_records' as const, data: {
     title: args.className ? `Classe ${args.className}` : ({ get_payments: 'Paiements', get_incomes: 'Recettes', get_expenses: 'Dépenses' } as any)[name] || 'Élèves', kind: name, total: total ?? rows.length, offset: output.offset || 0,
     rows: rows.map((student: any, index: number) => ({ key: String(index), title: student.fullName || student.studentName || student.title, subtitle: student.class || student.category, readPrompt: name === 'get_students' && student.id ? `Fiche de l’élève ${student.id}` : undefined, paymentPrompt: name === 'get_students' && student.id ? `Prépare un encaissement pour élève ${student.id}` : undefined, detail: name === 'get_students' ? [student.level && `Niveau ${student.level}`, student.nationalId, student.address, student.parent?.replace(/\(([^)]+)\)/g, ''), ({ PAID: 'Payé', PARTIAL: 'Partiel', UNPAID: 'Non payé' } as Record<string, string>)[student.paymentStatus], ...(student.services || [])].filter(Boolean).join(' · ') : student.parent ? String(student.parent).replace(/\(([^)]+)\)/g, (_match, phone) => `(${String(phone).slice(0, 2)}••••${String(phone).slice(-2)})`) : student.parentName || student.date || null, editPrompt: student.editable && name === 'get_incomes' ? `Modifie la recette n°${student.id} : ` : student.editable && name === 'get_expenses' ? `Modifie la dépense n°${student.id} : ` : undefined, amount: name === 'get_payments' ? student.dueAmount : student.amount })),
+    searchQuery: name === 'get_students' ? args.query : undefined,
+    levelNumber: name === 'get_students' ? args.levelNumber : undefined,
     createPrompt: name === 'get_students' ? 'Ajoute un élève : ' : undefined,
     periodKey: name === 'get_students' && output.month && output.year ? `${output.year}-${String(output.month).padStart(2, '0')}` : undefined,
     paymentFilter: name === 'get_students' ? args.paymentStatus : undefined,
