@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getHalfBoundaryMonths, tuitionFactorSql } from '@/lib/serverTuition';
-import { tuitionForMonth } from '@/lib/tuitionPolicy';
+import { getHalfBoundaryMonths, studentTuitionSql } from '@/lib/serverTuition';
+import { studentTuitionForMonth } from '@/lib/tuitionPolicy';
 import { computeTeacherRowStatus, computeTeacherPaymentStatus } from '@/lib/payrollUtils';
 import { schoolDate, schoolDayRange } from "@/lib/agent/dataAccuracy";
+import { invalidateTenantTags } from "@/lib/cache";
 import { authenticateMobileRequest } from "@/lib/mobileAuth";
 
 export const dynamic = "force-dynamic";
@@ -58,6 +59,7 @@ export async function GET(request: NextRequest) {
           surname: true,
           img: true,
           customTuition: true,
+          tuitionOverrides: true,
           class: { select: { name: true } },
           level: { select: { tuitionFee: true } },
           parent: { select: { name: true, surname: true, phone: true } },
@@ -70,10 +72,10 @@ export async function GET(request: NextRequest) {
       });
 
       const formattedSearchResults = matchedStudents.map((s) => {
-        const fullFee = tuitionForMonth(s.customTuition ?? s.level?.tuitionFee ?? 450, activeMonth, halfBoundaryMonths);
+        const fullFee = studentTuitionForMonth(s, activeMonth, activeYear, halfBoundaryMonths);
         const currentPay = s.payments[0];
         const status = currentPay?.status || "UNPAID";
-        const paidAmount = currentPay?.amount || 0;
+        const paidAmount = status === "PAID" || status === "PARTIAL" ? (currentPay?.amount ?? 0) : 0;
         const dueAmount = status === "PAID" ? 0 : Math.max(0, fullFee - paidAmount);
 
         return {
@@ -136,7 +138,7 @@ export async function GET(request: NextRequest) {
         SELECT 
           s.id, s.name, s.surname, 
           p.name as "pName", p.surname as "pSurname", p.phone as "parentPhone",
-          ROUND((COALESCE(s."customTuition", l."tuitionFee", 450) * ${tuitionFactorSql(schoolId, activeMonth)})::numeric, 3)::float as "tuitionFee",
+          ${studentTuitionSql(schoolId, activeMonth, activeYear)}::float as "tuitionFee",
           c.name as "className",
           pay.status as "paymentStatus", 
           COALESCE(pay.amount, 0)::float as "paidAmount", 
@@ -439,7 +441,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: "Élève introuvable." }, { status: 404 });
       }
 
-      const fullFee = tuitionForMonth(student.customTuition ?? student.level?.tuitionFee ?? 450, activeMonth, await getHalfBoundaryMonths(schoolId));
+      const fullFee = studentTuitionForMonth(student, activeMonth, activeYear, await getHalfBoundaryMonths(schoolId));
 
       const { finalStatus } = await prisma.$transaction(async (tx) => {
         // Serialize collections for this student, including the first payment.
@@ -447,7 +449,9 @@ export async function POST(request: NextRequest) {
         const existingPayment = await tx.payment.findUnique({
           where: { studentId_month_year: { studentId, month: activeMonth, year: activeYear } },
         });
-        const totalNowPaid = Math.round(((existingPayment?.amount || 0) + numAmount) * 1000) / 1000;
+        const previousAmount = existingPayment?.status === "PAID" || existingPayment?.status === "PARTIAL"
+          ? existingPayment.amount : 0;
+        const totalNowPaid = Math.round((previousAmount + numAmount) * 1000) / 1000;
         const finalStatus = totalNowPaid >= fullFee ? "PAID" : "PARTIAL";
         const deferredAmount = Math.max(0, Math.round((fullFee - totalNowPaid) * 1000) / 1000);
         // 1. Upsert payment record
@@ -493,6 +497,7 @@ export async function POST(request: NextRequest) {
         });
         return { finalStatus };
       });
+      invalidateTenantTags(schoolId, "students", "incomes", "finance", "dashboard");
 
       return NextResponse.json({
         success: true,
@@ -524,6 +529,7 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      invalidateTenantTags(schoolId, "expenses", "finance", "dashboard");
       return NextResponse.json({
         success: true,
         message: `✓ Dépense de ${numAmount} DT enregistrée : "${title}".`,
@@ -552,6 +558,7 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      invalidateTenantTags(schoolId, "incomes", "finance", "dashboard");
       return NextResponse.json({
         success: true,
         message: `✓ Recette de ${numAmount} DT enregistrée : "${title}".`,

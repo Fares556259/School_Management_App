@@ -128,3 +128,9 @@ Append one entry per logical change. Update the root `AGENTS.md` Latest handoff 
 - Added explicit routing for Ahla bik, exact first-name payment statements and pronoun-based payment statements with one preceding verified student. Ambiguity requires clarification and payment still requires confirmation.
 - Operations: Local changes only. No live data writes, deployment or device walkthrough. Bulk import and app-sharing parity still need work.
 - Verification: Both TypeScript checks, Hnia data accuracy, Hnia payment drafts and 18 mobile card tests passed. The payment test covers the three phone phrases and confirms that draft generation performs no payment write.
+
+## 2026-12-09 — Align mobile quick collection with the web ledger
+
+- Quick-pay search, outstanding balances and collection use per-month tuition overrides. Pending amounts do not count as cash received.
+- The mobile cash endpoint invalidates the affected school’s student, income, expense and finance caches after writes. The web daily register reads income and expense rows for the Tunis business date.
+- TypeScript, cash register and student billing tests passed. The cash test verifies the status and linked ledger writes with mocked Prisma. Live cache and phone verification remain pending.

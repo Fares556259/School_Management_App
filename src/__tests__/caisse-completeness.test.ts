@@ -30,6 +30,29 @@ async function main(){
   const d=await r.json();assert.equal(d.unpaidStudents.length,130);assert.equal(d.summary.unpaidStudentsTotal,25800);
   assert.equal(d.summary.todayIncome,1234);assert.equal(d.summary.todayExpense,456);assert.equal(d.summary.todayNet,778);
   assert.equal(d.unpaidStudents[0].dueAmount,0);assert.equal(d.unpaidTeachers[0].dueAmount,0);assert.equal(d.unpaidStaff[0].dueAmount,0);
+  const pupil = { id:'student-test', name:'Test', surname:'Student', customTuition:150, tuitionOverrides:{'2026-10':80}, level:null, payments:[{status:'PENDING',amount:150}] };
+  replace(prisma.institution,'findUnique',async()=>({halfBoundaryMonths:false}));
+  replace(prisma.student,'findMany',async()=>[pupil]);
+  replace(prisma.student,'findUnique',async()=>pupil);
+  const search = await GET(req('?search=test&month=10&year=2026'));
+  const [match] = (await search.json()).students;
+  assert.equal(match.fullFee,80);
+  assert.equal(match.dueAmount,80);
+  const writeOrder:string[]=[];
+  replace(prisma,'$transaction',async (run:any)=>run({
+    $queryRaw:async()=>[{id:pupil.id}],
+    payment:{
+      findUnique:async()=>pupil.payments[0],
+      upsert:async({update}:any)=>{assert.equal(update.amount,80);assert.equal(update.status,'PAID');writeOrder.push('payment');return {id:41};},
+    },
+    income:{create:async({data}:any)=>{assert.equal(data.schoolId,'school-a');assert.equal(data.amount,80);assert.equal(data.referenceId,'41');writeOrder.push('income');}},
+  }));
+  const collected = await POST(req('',{action:'collect_student',studentId:pupil.id,amount:80,month:10,year:2026}));
+  assert.equal((await collected.json()).finalStatus,'PAID');
+  assert.deepEqual(writeOrder,['payment','income']);
+  replace(prisma.expense,'create',async({data}:any)=>{assert.equal(data.schoolId,'school-a');assert.equal(data.amount,20);return {id:61};});
+  const expense = await POST(req('',{action:'record_expense',title:'Test',amount:20}));
+  assert.equal((await expense.json()).expenseId,61);
   console.log('Cash: 130 students, full ledger totals beyond 50-row preview, zero fees/salaries, period validation, tenant scope and no-store.');
  }finally{undo.reverse().forEach(fn=>fn());if(original===undefined)delete process.env.JWT_SECRET;else process.env.JWT_SECRET=original;}
 }
