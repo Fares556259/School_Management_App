@@ -22,7 +22,7 @@ export { cleanTelegramFormattingForMobile } from "./mobileFormatting";
 export { confirmMobileAction } from "./mobileConfirmation";
 import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/generative-ai";
 import prisma from "@/lib/prisma";
-import { continuationReply, loadContinuation, studentContext, transitionContinuation } from './continuation';
+import { continuationReply, isExplicitReviewRequest, loadContinuation, studentContext, transitionContinuation } from './continuation';
 import { normalizeEntityName } from './entityResolution';
 import { selectStudent } from './studentSelection';
 import { handlePaymentContinuation, prepareContinuationPayment } from './paymentContinuation';
@@ -401,9 +401,11 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
   let uploadedImageUrl: string | undefined;
 
+  const explicitReview = isExplicitReviewRequest(effectiveUserMessage);
+
   // 3. Handle Image input if provided
   let analyzedDoc: any = null;
-  if (input.imageBase64) {
+  if (input.imageBase64 && !explicitReview) {
     try {
       const buffer = Buffer.from(input.imageBase64, "base64");
       const mime = input.imageMimeType || "image/jpeg";
@@ -534,8 +536,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
-  const reference = await traceStage('intent', async () => plainTurn ? continuationReply(intentMessage) : null);
-  const enrollment = plainTurn && activeState?.phase === 'awaiting_enrollment' &&
+  const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
+  const enrollment = (plainTurn || explicitReview) && activeState?.phase === 'awaiting_enrollment' &&
     activeState.operation?.name === 'create_student' ? activeState.operation.args : null;
   const newEnrollment = plainTurn ? startEnrollment(intentMessage) : null;
   if (enrollment || newEnrollment) {
@@ -605,9 +607,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       return { success: true, conversationId, message, ...buildReadPresentation(read.toolName, read.arguments as Record<string, unknown>, read.result, context, read.id) };
     }
   }
-  if (plainTurn && !guardianRead && !studentRead) {
+  if ((plainTurn || explicitReview) && !guardianRead && !studentRead) {
     const continuation = await handlePaymentContinuation(intentMessage, conversationId, context, state);
     if (continuation) return continuation;
+  }
+  if (explicitReview) {
+    const message = 'Aucune proposition active. Ouvrez une nouvelle proposition avant de confirmer.';
+    await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+    return { success: true, conversationId, message };
   }
   const billingFollowup = plainTurn ? billingStatusFollowup(intentMessage) : null;
   let billingRead: ReturnType<typeof getExactSchoolRead> = null;

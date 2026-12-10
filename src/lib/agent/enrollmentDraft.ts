@@ -6,10 +6,12 @@ const classAnswer = /^(?:classe\s+)?(\d+\s*[a-z])$/iu;
 export function startEnrollment(message: string): EnrollmentDraft | null {
   if (/[?؟]\s*$/u.test(message)) return null;
   const text = message.trim().replace(/[.!]$/, '');
-  const match = text.match(/^(?:(?:inscris|inscrire|ajoute|ajouter)\s+un\s+(?:nouvel\s+)?[ée]l[èe]ve\s+|(?:famma\s+)?(?:eleve|élève)\s+jdid\s+nheb\s+n[9q]aydou\s+esmou\s+)(.+)$/iu);
-  if (!match) return null;
-  const requestedClass = match[1].match(/\s+(?:en\s+)?classe\s+(\d+\s*[a-z])$/iu);
-  const identity = (requestedClass ? match[1].slice(0, requestedClass.index) : match[1]).trim();
+  const french = text.match(/^(?:inscris|inscrire|ajoute|ajouter)\s+(?:un|une)\s+(?:nouvelle?\s+|nouvel\s+)?[ée]l[èe]ve\s+(.+)$/iu);
+  const derja = text.match(/^(?:(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed\s+(?:un\s+|une\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?|(?:famma\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+nheb\s+n[9q]aydou)\s+esm(?:ou|ha)\s+(.+)$/iu);
+  const details = french?.[1] ?? derja?.[1];
+  if (!details) return null;
+  const requestedClass = details.match(/\s+(?:(?:en\s+)?classe|(?:ta|ya)[9q]ra(?:\s+fi)?)\s+(\d+\s*[a-z])$/iu);
+  const identity = (requestedClass ? details.slice(0, requestedClass.index) : details).trim();
   if (!personName.test(identity) || identity.length > 100) return null;
   const [name, ...surname] = identity.split(/ +/);
   return { name, ...(surname.length && { surname: surname.join(' ') }),

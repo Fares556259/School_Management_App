@@ -57,3 +57,5 @@ The Phase 5 semantic argument resolver is in `src/lib/agent/semanticIntent.ts`. 
 Phase 6 structured classification and deterministic tool resolution are in `src/lib/agent/structuredIntent.ts`. The mobile runtime uses the experimental server flag `HNIA_EXPERIMENT_STRUCTURED_INTENT`.
 
 Enrollment draft parsing is in `src/lib/agent/enrollmentDraft.ts`. The shared turn handler persists the draft through `continuation.ts` and sends complete details through `actionContinuation.ts`. Derja status reads route through `schoolRead.ts`.
+
+Explicit typed review phrases are recognized by `isExplicitReviewRequest` in `src/lib/agent/continuation.ts` and handled before image analysis in the shared agent.

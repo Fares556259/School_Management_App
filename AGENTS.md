@@ -80,3 +80,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-09 — [Benchmarked the opt-in Phase 6 structured intent runtime](docs/agents/hnia-phase-6.md). Valid paired coverage, live completion, Android and migration rehearsal remain release gates.
 
 2026-12-10 — Fixed the Hnia enrollment continuation and Derja status routing locally. See [the change log](docs/agents/change-log.md) for database verification and device status.
+
+2026-12-10 — Extended Arabizi enrollment and typed review locally. See [the change log](docs/agents/change-log.md) for verification and device status.

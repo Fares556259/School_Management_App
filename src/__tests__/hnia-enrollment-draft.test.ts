@@ -29,3 +29,15 @@ test('status questions use reads rather than opening payment or enrollment draft
   });
   assert.equal(startEnrollment('Sami Benali sajeltou?'), null);
 });
+
+test('Arabizi enrollment keeps the full name and class from the opening turn', () => {
+  for (const message of [
+    'Bch n9ayed tlmidha jdida esmha Meriem Benali ta9ra 1a',
+    'Bech nqayyed talmid jdid esmou Sami Benali ya9ra fi 1 a',
+  ]) {
+    const draft = startEnrollment(message)!;
+    assert.equal(draft.className, '1A');
+    assert.equal(draft.surname, 'Benali');
+    assert.match(enrollmentQuestion(draft)!, /sexe/);
+  }
+});

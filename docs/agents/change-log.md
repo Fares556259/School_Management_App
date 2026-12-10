@@ -210,3 +210,7 @@ Added a default-off contextual read path with native fallback before execution a
 ## 2026-12-10 — Preserve enrollment replies and resolve payment-status names
 
 Hnia retains an enrollment draft while collecting class, surname and the required sex field. It verifies the class within the current school and opens the existing confirmation card when the details are complete. An early affirmative reply repeats the missing field. Cancellation discards the draft or proposal. Derja payment-status questions ignore an initial acknowledgment and use the directory read. Supported Derja enrollment-status questions also use a directory read. TypeScript and 96 web tests passed, including PostgreSQL verification that canceling a prepared enrollment creates no student. Local verification only. No deployment or production data changes.
+
+## 2026-12-10 — Route Arabizi enrollment to the confirmation card
+
+Verb-first Arabizi enrollment now captures the supplied class and name in a saved draft. Explicit typed confirmation, including a common typo and an accompanying image, reopens the current card without processing the image or creating a student. Unsupported model prose that claims to prepare enrollment uses the existing recovery path. TypeScript and 97 web tests passed. Disposable PostgreSQL verified that typed review reopens the same proposal and cancellation leaves no student. The live interruption's cause and Samsung behavior remain unverified. No deployment or production data changes.

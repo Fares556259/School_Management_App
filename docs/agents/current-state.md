@@ -113,3 +113,5 @@ Phase 5 verified mixed-script payment corrections and compared native tool calli
 Phase 6 added a default-off structured intent experiment for contextual reads. The [Phase 6 report](hnia-phase-6.md) records the provider results and release gates.
 
 Explicit enrollment requests in supported French and Derja forms can open a persisted draft. Replies supply class, surname and the required sex field before the reviewed creation card. Derja payment-status and enrollment-status questions use school directory reads. Samsung verification of these changes is pending.
+
+Verb-first Arabizi enrollment can carry a class and full name into the saved draft. An explicit typed confirmation can reopen the card even if the message includes an image. Creation requires the card decision.

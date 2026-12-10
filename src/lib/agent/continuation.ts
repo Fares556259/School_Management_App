@@ -126,10 +126,14 @@ export function paymentContinuation(
   };
 }
 
+export function isExplicitReviewRequest(message: string) {
+  return /^(?:je\s+)?confirm[ez](?:\s+l[’']inscription)?[.!]*$/iu.test(message.trim());
+}
+
 export function continuationReply(message: string) {
   const text = message.trim().toLowerCase().replace(/[.!؟?]+$/u, '').trim();
   if (/^(non|annule(?:r)?|cancel|le|لا|الغ[يِ])$/u.test(text)) return { kind: 'cancel' } as const;
-  if (/^(oui|yes|ey|ay|اي|إي|نعم)$/u.test(text)) return { kind: 'review' } as const;
+  if (isExplicitReviewRequest(text) || /^(oui|yes|ey|ay|اي|إي|نعم)$/u.test(text)) return { kind: 'review' } as const;
   if (/^(reprends?|reprendre|continue|kammel|كمل)$/u.test(text)) return { kind: 'resume' } as const;
   const amount = normalizeSpokenText(text).match(/^(?:(?:finalement|actually|bel?7a9)\s+)?(\d+(?:[.,]\d{1,3})?)\s*(?:tnd|dt|دينار)?$/u);
   if (amount) return { kind: 'amount', amount: Number(amount[1].replace(',', '.')) } as const;

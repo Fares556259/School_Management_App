@@ -37,7 +37,7 @@ test('roster selection resumes typed payment across turns and prevents stale wri
     } });
   }));
 
-  const enrollment = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Inscris un nouvel élève Sami' });
+  const enrollment = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Bch n9ayed tlmid jdid esmou Sami ya9ra 1a' });
   const enroll = (userMessage: string) => runMobileAgent({ ...context, conversationId: enrollment.conversationId, userMessage });
   assert.match((await enroll('1a')).message, /nom de famille/);
   assert.match((await enroll('Benali')).message, /sexe/);
@@ -47,6 +47,11 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   const enrollmentState = await loadContinuation(enrollment.conversationId, context);
   assert.equal(enrollmentState?.phase, 'awaiting_confirmation');
   assert.deepEqual(enrollmentState?.operation?.args, { name: 'Sami', surname: 'Benali', className: '1A', sex: 'MALE' });
+  const review = await runMobileAgent({ ...context, conversationId: enrollment.conversationId,
+    userMessage: 'Je confirmz', imageBase64: 'unused-review-attachment' });
+  assert.equal(review.widget?.type, 'action_card');
+  assert.equal((await loadContinuation(enrollment.conversationId, context))?.proposalId, enrollmentState?.proposalId);
+  assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
   assert.match((await enroll('annule')).message, /annulée/);
   assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
 

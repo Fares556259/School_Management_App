@@ -21,5 +21,5 @@ export function proposalMessage(language?: string, missingAmount = false) {
 }
 
 export function claimsUnbackedAction(text: string) {
-  return /(?:proposition.{0,70}(?:paiement|enregistrement|dépense)|(?:vérifi\w*|confirm\w*)[^\n]{0,100}(?:ci-dessous|below)|(?:prepared|created|recorded|saved).{0,60}(?:proposal|payment|expense)|(?:تم|حضرتلك).{0,40}(?:تسجيل|اقتراح|الدفع)|(?:اضغط|اضغطوا).{0,20}تأكيد)/i.test(text);
+  return /(?:(?:je\s+pr[ée]pare|j[’']ai\s+pr[ée]par[ée]).{0,55}inscription|confirm\w*\s+la\s+cr[ée]ation|proposition.{0,70}(?:paiement|enregistrement|dépense)|(?:vérifi\w*|confirm\w*)[^\n]{0,100}(?:ci-dessous|below)|(?:prepared|created|recorded|saved).{0,60}(?:proposal|payment|expense)|(?:تم|حضرتلك).{0,40}(?:تسجيل|اقتراح|الدفع)|(?:اضغط|اضغطوا).{0,20}تأكيد)/i.test(text);
 }
