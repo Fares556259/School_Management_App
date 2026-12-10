@@ -84,3 +84,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-10 — Extended Arabizi enrollment and typed review locally. See [the change log](docs/agents/change-log.md) for verification and device status.
 
 2026-12-10 — Added the editable mobile enrollment card. See [the change log](docs/agents/change-log.md) for review and verification details.
+
+2026-12-10 — Grouped the mobile enrollment form and added monthly tuition overrides and parent/photo follow-ups. See [the change log](docs/agents/change-log.md) for local verification.

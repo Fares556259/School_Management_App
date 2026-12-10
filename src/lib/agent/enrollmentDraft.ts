@@ -51,3 +51,13 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
 export function enrollmentNeedsDetails(args: EnrollmentDraft) {
   return !args.name?.trim() || !args.surname?.trim() || !args.sex;
 }
+
+export function enrollmentContactReply(message: string) {
+  if (/[?؟]\s*$/u.test(message)) return null;
+  const text = message.trim().replace(/[.!]+$/u, '');
+  const photo = /(?:^|\s+(?:et|w)\s+)(?:(?:sa|ça|ca|voici sa|hedhi)\s+photo|photo de profil)$/iu.exec(text);
+  const parentText = photo ? text.slice(0, photo.index) : text;
+  const parent = /^(?:son p[èe]re|sa m[èe]re|son parent|bouha|bouh|omha)\s+(?:(?:est|esmou|esmha|s[’']appelle)\s+)?(.+)$/iu.exec(parentText.trim())?.[1];
+  if (parent && (!personName.test(parent) || parent.length > 100)) return null;
+  return parent || photo ? { parent, photo: Boolean(photo) } : null;
+}

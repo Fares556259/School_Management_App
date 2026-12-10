@@ -26,12 +26,13 @@ async function prepareOperation(context: ToolContext, name: string, source: Reco
 
 export async function prepareReviewedAction(
   conversationId: string, context: ToolContext, state: Continuation | null,
-  name: string, source: Record<string, any>,
+  name: string, source: Record<string, any>, enrollmentNote?: string,
 ) {
   const incompleteEnrollment = name === 'create_student' && enrollmentNeedsDetails(source);
-  const { args, message, display } = incompleteEnrollment
+  const { args, message: defaultMessage, display } = incompleteEnrollment
     ? { args: source, message: enrollmentQuestion(source) ?? 'Complétez la fiche d’inscription ci-dessous.', display: undefined }
     : await prepareOperation(context, name, source);
+  const message = enrollmentNote ? `${enrollmentNote} ${defaultMessage}` : defaultMessage;
   const card = await transitionContinuation(conversationId, context, state, async tx => {
     const record = await tx.aIToolCall.create({ data: {
       conversationId, toolName: name, arguments: JSON.parse(JSON.stringify(args)),

@@ -42,11 +42,39 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   assert.match((await enroll('1a')).message, /nom de famille/);
   assert.match((await enroll('Benali')).message, /sexe/);
   assert.match((await enroll('oui')).message, /sexe/);
+  const originalFetch = globalThis.fetch;
+  const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const previousKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const beforeContact = await loadContinuation(enrollment.conversationId, context);
+  try {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://storage-fixture.invalid';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'synthetic-test-token';
+    globalThis.fetch = async request => {
+      assert.match(String(request), /^https:\/\/storage-fixture\.invalid\/storage\/v1\/object\/uploads\//);
+      return new Response(JSON.stringify({ Key: 'uploads/synthetic.png' }), { status: 200 });
+    };
+    const contact = await runMobileAgent({ ...context, conversationId: enrollment.conversationId,
+      userMessage: 'Son père est Habib Synthetic et ça photo', imageBase64: 'iVBORw0KGgo=', imageMimeType: 'image/png' });
+    assert.equal(contact.widget?.type, 'action_card');
+    const enriched = await loadContinuation(enrollment.conversationId, context);
+    assert.notEqual(enriched?.proposalId, beforeContact?.proposalId);
+    assert.equal(enriched?.operation?.args.parentNameOrPhone, parentId);
+    assert.match(String(enriched?.operation?.args.img), /enrollment_photo\.png$/);
+    assert.equal((await prisma.aIToolCall.findUnique({ where: { id: beforeContact!.proposalId! } }))?.status, 'REJECTED');
+    assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = previousKey;
+  }
   const enrollmentProposal = await enroll('garçon');
   assert.equal(enrollmentProposal.widget?.type, 'action_card');
   const enrollmentState = await loadContinuation(enrollment.conversationId, context);
   assert.equal(enrollmentState?.phase, 'awaiting_confirmation');
-  assert.deepEqual(enrollmentState?.operation?.args, { name: 'Sami', surname: 'Benali', className: '1A', sex: 'MALE' });
+  assert.deepEqual(enrollmentState?.operation?.args, { name: 'Sami', surname: 'Benali', className: '1A', sex: 'MALE',
+    parentNameOrPhone: parentId, img: enrollmentState?.operation?.args.img });
   const review = await runMobileAgent({ ...context, conversationId: enrollment.conversationId,
     userMessage: 'Je confirmz', imageBase64: 'unused-review-attachment' });
   assert.equal(review.widget?.type, 'action_card');
@@ -67,7 +95,7 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   assert.equal((await confirmMobileAction({ ...decision, schoolId: 'foreign',
     updatedArgs: { sex: 'FEMALE' } })).success, false);
   const savedForm = await confirmMobileAction({ ...decision, updatedArgs: {
-    sex: 'FEMALE', birthday: '2018-10-12', parentNameOrPhone: parentId, customTuition: 0,
+    sex: 'FEMALE', birthday: '2018-10-12', parentNameOrPhone: parentId, customTuition: 0, tuitionOverrides: [{ period: `${startYear}-09`, amount: 0 }],
   } });
   assert('proposal' in savedForm && savedForm.proposal);
   assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Meriem' } }), 0);
@@ -78,6 +106,7 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   assert.equal((await confirmMobileAction({ ...decision, reviewFingerprint: savedForm.proposal.reviewFingerprint })).actionStatus, 'EXECUTED');
   const students = await prisma.student.findMany({ where: { schoolId: context.schoolId, name: 'Meriem' } });
   assert.equal(students.length, 1);
+  assert.deepEqual(students[0].tuitionOverrides, { [`${startYear}-09`]: 0 });
   assert.deepEqual([students[0].classId, students[0].sex, students[0].parentId], [group.id, 'FEMALE', parentId]);
 
   const opening = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem khales lyoma' });

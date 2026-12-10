@@ -1,4 +1,4 @@
-import { enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
+import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { extractStructuredIntent, resolveStructuredPlan, structuredIntentEnabled } from './structuredIntent';
 import { explicitReceivedAmount, resolveSemanticIntent } from './semanticIntent';
@@ -401,11 +401,12 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
   let uploadedImageUrl: string | undefined;
 
+  const enrollmentContact = conversationLookup ? enrollmentContactReply(effectiveUserMessage) : null;
   const explicitReview = isExplicitReviewRequest(effectiveUserMessage);
 
   // 3. Handle Image input if provided
   let analyzedDoc: any = null;
-  if (input.imageBase64 && !explicitReview) {
+  if (input.imageBase64 && !explicitReview && !enrollmentContact) {
     try {
       const buffer = Buffer.from(input.imageBase64, "base64");
       const mime = input.imageMimeType || "image/jpeg";
@@ -537,6 +538,56 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
+  if (enrollmentContact && !input.refreshReadId) {
+    const operation = activeState?.operation;
+    const pendingEnrollment = operation?.name === 'create_student' && activeState?.proposalFingerprint &&
+      (activeState.phase === 'awaiting_enrollment' || activeState.phase === 'awaiting_confirmation');
+    const respond = async (message: string) => {
+      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+      const review = pendingEnrollment ? await reviewPendingAction(conversationId, activeState) : null;
+      return review ? { ...review, message } : { success: false, conversationId, message };
+    };
+    if (!pendingEnrollment || !operation) return respond('Ouvrez une fiche d’inscription avant d’ajouter un parent ou une photo.');
+
+    const args = { ...operation.args };
+    const notices: string[] = [];
+    if (enrollmentContact.parent) {
+      const parts = enrollmentContact.parent.trim().split(/\s+/);
+      const conditions = parts.slice(1).flatMap((_, i) => {
+        const first = parts.slice(0, i + 1).join(' ');
+        const last = parts.slice(i + 1).join(' ');
+        return [[first, last], [last, first]].map(([name, surname]) => ({
+          name: { equals: name, mode: 'insensitive' as const },
+          surname: { equals: surname, mode: 'insensitive' as const },
+        }));
+      });
+      const parents = await prisma.parent.findMany({
+        where: { schoolId: context.schoolId, OR: conditions }, select: { id: true, name: true, surname: true }, take: 2,
+      });
+      delete args.parentNameOrPhone;
+      delete args.parentPhone;
+      delete args.parentName;
+      if (parents.length === 1) {
+        args.parentNameOrPhone = parents[0].id;
+        notices.push(`Parent sélectionné : ${parents[0].name} ${parents[0].surname}.`);
+      } else notices.push('Choisissez le parent dans la fiche pour vérifier son identité.');
+    }
+    if (enrollmentContact.photo) {
+      const mime = input.imageMimeType ?? 'image/jpeg';
+      const image = input.imageBase64 && /^image\/(?:jpeg|png|webp|heic|heif)$/i.test(mime)
+        ? Buffer.from(input.imageBase64, 'base64') : null;
+      const url = image?.length ? await uploadTelegramPhotoToStorage(image, context.schoolId, 'enrollment_photo', mime) : null;
+      if (url) {
+        args.img = url;
+        notices.push('Photo ajoutée à la fiche.');
+      } else notices.push('Ajoutez la photo depuis la fiche ou renvoyez une image.');
+    }
+    try {
+      return await prepareReviewedAction(conversationId, context, state, 'create_student', args, notices.join(' '));
+    } catch {
+      return respond('Impossible de mettre à jour la fiche. Vérifiez les renseignements.');
+    }
+  }
   const enrollment = (plainTurn || explicitReview) && activeState?.phase === 'awaiting_enrollment' &&
     activeState.operation?.name === 'create_student' ? activeState.operation.args : null;
   const newEnrollment = plainTurn ? startEnrollment(intentMessage) : null;

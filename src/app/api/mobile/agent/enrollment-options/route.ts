@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSchoolYearMonths } from '@/lib/dateUtils';
 import prisma from '@/lib/prisma';
 import { authenticateMobileRequest } from '@/lib/mobileAuth';
 
@@ -26,5 +27,5 @@ export async function GET(request: NextRequest) {
   const classes = await prisma.class.findMany({
     where: { schoolId }, select: { id: true, name: true }, orderBy: { name: 'asc' },
   });
-  return NextResponse.json({ classes }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ classes, tuitionPeriods: getSchoolYearMonths() }, { headers: { 'Cache-Control': 'no-store' } });
 }

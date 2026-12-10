@@ -218,3 +218,7 @@ Verb-first Arabizi enrollment now captures the supplied class and name in a save
 ## 2026-12-10 — Open an editable enrollment form from Hnia mobile
 
 Supported enrollment requests now return a persisted card with any recognized name and class prefilled. The mobile editor captures identity, optional school and parent details, contact fields, tuition and a profile photo. Class and parent options use the authenticated school scope. Submitting edits uses the existing review decision and cannot create a student. The local PostgreSQL regression verified missing-field rejection, foreign-school rejection, stale card handling and exactly one student after explicit confirmation. Web TypeScript and 97 Web tests passed. No deployment or production data changes.
+
+## 2026-12-10 — Structure the enrollment form for phones
+
+The mobile form follows the web sections for identity, class and parent, contacts and tuition. The enrollment options endpoint supplies school-year periods for per-month overrides, including 0 DT. A supported parent-and-photo chat reply updates the active enrollment and replaces the prior review card. Parent matching requires a unique full name in the same school. The photo upload does not invoke the vision model. Web and mobile TypeScript checks passed, with 97 web and 106 mobile tests. PostgreSQL verified proposal replacement and persistence of a 0 DT override after confirmation. Photo storage was mocked. No push, deployment or Samsung verification for this change.

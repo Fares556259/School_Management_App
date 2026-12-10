@@ -61,3 +61,5 @@ Enrollment draft parsing is in `src/lib/agent/enrollmentDraft.ts`. The shared tu
 Explicit typed review phrases are recognized by `isExplicitReviewRequest` in `src/lib/agent/continuation.ts` and handled before image analysis in the shared agent.
 
 Mobile enrollment forms edit the existing `create_student` action card via `mobileConfirmation.ts`. The class and parent picker data comes from `src/app/api/mobile/agent/enrollment-options/route.ts`.
+
+The enrollment options endpoint also returns tuition periods. Parent-and-photo chat follow-ups are parsed in `enrollmentDraft.ts` and update the active card in `mobileAgent.ts`.

@@ -117,3 +117,5 @@ Explicit enrollment requests in supported French and Derja forms can open a pers
 Verb-first Arabizi enrollment can carry a class and full name into the saved draft. An explicit typed confirmation can reopen the card even if the message includes an image. Creation requires the card decision.
 
 Hnia mobile enrollment opens an editable card even when details are missing. Saving the form prepares an updated confirmation card. The editor is part of the mobile app build.
+
+The native enrollment form groups identity, school and parent, contacts and fees. Month-specific tuition uses school-year options. Supported parent-and-photo messages update the pending enrollment and replace its confirmation card.
