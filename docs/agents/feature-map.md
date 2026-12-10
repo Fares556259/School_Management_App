@@ -55,3 +55,5 @@ The evaluation commands, migration audit and Chromium workflow are documented in
 The Phase 5 semantic argument resolver is in `src/lib/agent/semanticIntent.ts`. The holdout and provider comparison are under `src/lib/agent/evals/`.
 
 Phase 6 structured classification and deterministic tool resolution are in `src/lib/agent/structuredIntent.ts`. The mobile runtime uses the experimental server flag `HNIA_EXPERIMENT_STRUCTURED_INTENT`.
+
+Enrollment draft parsing is in `src/lib/agent/enrollmentDraft.ts`. The shared turn handler persists the draft through `continuation.ts` and sends complete details through `actionContinuation.ts`. Derja status reads route through `schoolRead.ts`.

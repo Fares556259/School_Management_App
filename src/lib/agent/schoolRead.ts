@@ -1,3 +1,4 @@
+import { namedBillingStatus } from './paymentDraft';
 import prisma from '@/lib/prisma';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
 import { registeredTool, runRegisteredTool, ToolFailure } from './toolRegistry';
@@ -7,6 +8,10 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
+  const billingName = namedBillingStatus(text);
+  if (billingName) return { name: 'get_students', args: { query: billingName, limit: 50, offset: 0 } };
+  const enrollmentLookup = text.match(/^([\p{L}\p{M}’'-]+(?: +[\p{L}\p{M}’'-]+){1,4})\s+(?:sajeltou|sajaltou|sajjeltou)$/iu);
+  if (enrollmentLookup) return { name: 'get_students', args: { query: enrollmentLookup[1], limit: 50, offset: 0 } };
   const timetable = text.match(/^(?:(?:montre|affiche)\s+(?:l[’'])?)?(?:emploi du temps|timetable)\s+(?:(?:de (?:la )?classe|for class)\s+)?(\d+\s*[a-z])$/iu);
   if (timetable) return { name: 'get_class_timetable', args: { className: timetable[1].replace(/\s/g, '').toUpperCase() } };
   if (/^(?:(?:liste des|affiche les)\s+)?classes$|^list classes$/iu.test(text)) return { name: 'get_classes', args: {} };

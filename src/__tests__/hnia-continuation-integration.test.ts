@@ -37,6 +37,19 @@ test('roster selection resumes typed payment across turns and prevents stale wri
     } });
   }));
 
+  const enrollment = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Inscris un nouvel élève Sami' });
+  const enroll = (userMessage: string) => runMobileAgent({ ...context, conversationId: enrollment.conversationId, userMessage });
+  assert.match((await enroll('1a')).message, /nom de famille/);
+  assert.match((await enroll('Benali')).message, /sexe/);
+  assert.match((await enroll('oui')).message, /sexe/);
+  const enrollmentProposal = await enroll('garçon');
+  assert.equal(enrollmentProposal.widget?.type, 'action_card');
+  const enrollmentState = await loadContinuation(enrollment.conversationId, context);
+  assert.equal(enrollmentState?.phase, 'awaiting_confirmation');
+  assert.deepEqual(enrollmentState?.operation?.args, { name: 'Sami', surname: 'Benali', className: '1A', sex: 'MALE' });
+  assert.match((await enroll('annule')).message, /annulée/);
+  assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
+
   const opening = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem khales lyoma' });
   const { conversationId } = opening;
   const send = (userMessage: string) => runMobileAgent({ ...context, conversationId, userMessage });

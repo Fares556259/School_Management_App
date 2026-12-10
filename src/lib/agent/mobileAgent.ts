@@ -1,3 +1,5 @@
+import { enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
+import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { extractStructuredIntent, resolveStructuredPlan, structuredIntentEnabled } from './structuredIntent';
 import { explicitReceivedAmount, resolveSemanticIntent } from './semanticIntent';
 import { prepareReviewedAction, prepareReviewedBatch, reviewPendingAction } from './actionContinuation';
@@ -533,6 +535,34 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => plainTurn ? continuationReply(intentMessage) : null);
+  const enrollment = plainTurn && activeState?.phase === 'awaiting_enrollment' &&
+    activeState.operation?.name === 'create_student' ? activeState.operation.args : null;
+  const newEnrollment = plainTurn ? startEnrollment(intentMessage) : null;
+  if (enrollment || newEnrollment) {
+    const cancelled = Boolean(enrollment && reference?.kind === 'cancel');
+    const draft = newEnrollment ?? (enrollment && reference?.kind === 'other'
+      ? updateEnrollment(enrollment, intentMessage) : null);
+    if (cancelled || draft || reference?.kind === 'review' || reference?.kind === 'resume' || /^\S+$/u.test(intentMessage.trim())) {
+      const details = draft ?? enrollment ?? {};
+      const group = typeof details.className === 'string' ? await resolveClassByName(context.schoolId, details.className) : null;
+      const verified = { ...details, className: group?.name };
+      const question = enrollmentQuestion(verified);
+      if (!cancelled && draft && !question) {
+        return prepareReviewedAction(conversationId, context, state, 'create_student', verified)
+          .catch(() => ({ success: false, conversationId, message: 'Impossible de préparer l’inscription. Vérifiez les renseignements.' }));
+      }
+      const message = cancelled ? 'Brouillon d’inscription annulé.'
+        : details.className && !group ? 'Classe introuvable dans cet établissement. Indiquez une classe existante.'
+        : question ?? 'Vérifiez les renseignements avant de préparer l’inscription.';
+      const saved = await transitionContinuation(conversationId, context, state, async tx => {
+        await tx.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
+        return { state: cancelled ? { intent: 'action', phase: 'cancelled' } :
+          { intent: 'action', phase: 'awaiting_enrollment', operation: { name: 'create_student', args: verified } },
+          value: true };
+      });
+      return { success: Boolean(saved), conversationId, message: saved ? message : 'La discussion a changé. Réessayez.' };
+    }
+  }
   const guardianRead = activeState?.intent === 'read' && activeState.parentId && reference?.kind === 'guardian'
     ? { name: 'get_parents', args: { exactId: activeState.parentId } } : null;
   const studentRead = activeState?.intent === 'read' && activeState.studentId && reference?.kind === 'student'

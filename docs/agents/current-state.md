@@ -111,3 +111,5 @@ Hnia mobile payment conversations and authenticated student selection now share 
 Phase 5 verified mixed-script payment corrections and compared native tool calling with structured intent on a fresh holdout. Sample coverage is insufficient for release. See [the Phase 5 report](hnia-phase-5.md).
 
 Phase 6 added a default-off structured intent experiment for contextual reads. The [Phase 6 report](hnia-phase-6.md) records the provider results and release gates.
+
+Explicit enrollment requests in supported French and Derja forms can open a persisted draft. Replies supply class, surname and the required sex field before the reviewed creation card. Derja payment-status and enrollment-status questions use school directory reads. Samsung verification of these changes is pending.

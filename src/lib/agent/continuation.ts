@@ -8,7 +8,7 @@ const stateSchema = z.object({
   version: z.number().int().positive(),
   expiresAt: z.number(),
   intent: z.enum(['read', 'payment', 'action']),
-  phase: z.enum(['ready', 'awaiting_entity', 'awaiting_amount', 'awaiting_confirmation', 'paused', 'cancelled', 'completed', 'failed']),
+  phase: z.enum(['ready', 'awaiting_entity', 'awaiting_amount', 'awaiting_enrollment', 'awaiting_confirmation', 'paused', 'cancelled', 'completed', 'failed']),
   studentId: z.string().optional(),
   parentId: z.string().optional(),
   classId: z.number().int().optional(),

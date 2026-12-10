@@ -206,3 +206,7 @@ Moved unambiguous money and read qualifiers into deterministic parsing, extended
 ## 2026-12-09 — Add the structured intent experiment
 
 Added a default-off contextual read path with native fallback before execution and ran a 224-case paired comparison. See [Phase 6 verification](hnia-phase-6.md).
+
+## 2026-12-10 — Preserve enrollment replies and resolve payment-status names
+
+Hnia retains an enrollment draft while collecting class, surname and the required sex field. It verifies the class within the current school and opens the existing confirmation card when the details are complete. An early affirmative reply repeats the missing field. Cancellation discards the draft or proposal. Derja payment-status questions ignore an initial acknowledgment and use the directory read. Supported Derja enrollment-status questions also use a directory read. TypeScript and 96 web tests passed, including PostgreSQL verification that canceling a prepared enrollment creates no student. Local verification only. No deployment or production data changes.

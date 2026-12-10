@@ -50,13 +50,19 @@ export function billingStatusFollowup(message: string): { kind?: string; current
   return null;
 }
 
+export function namedBillingStatus(message: string): string | null {
+  const text = message.trim().replace(/^(?:behi|bahi|beh[iy]|باهي|d[’']accord)[,،\s]+/iu, '');
+  const match = text.match(new RegExp(`^(.+?)\\s+${DERJA_PAYMENT_VERB}\\s+(?:wall[ae]|wala|walla|ou\\s+pas|ولا)(?:\\s+(?:le|la|non|لا))?[?؟.!]*$`, 'iu'));
+  return match?.[1].trim() ?? null;
+}
+
 /** A named payment statement becomes a real proposal, never a narrative claim or an inferred price. */
 export async function getNamedPaymentDraft(message: string, context: ToolContext): Promise<{
   toolName?: 'record_payment' | 'record_parent_payment'; args?: Record<string, any>; beneficiary?: string; clarification?: string;
   suggestions?: string[];
   pending?: { query: string; className?: string; role?: 'student' | 'parent'; month: number; year: number; amount?: number; paymentMethod?: string };
 } | null> {
-  if (billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
+  if (namedBillingStatus(message) || billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
   const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
   let commandTarget = command?.[2] ?? '';
   const method = commandTarget.match(COMMAND_METHOD);

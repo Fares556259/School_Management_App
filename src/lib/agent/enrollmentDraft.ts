@@ -1,0 +1,41 @@
+type EnrollmentDraft = { name?: string; surname?: string; className?: string; sex?: 'MALE' | 'FEMALE' };
+
+const personName = /^[\p{L}\p{M}][\p{L}\p{M}’'-]*(?: +[\p{L}\p{M}][\p{L}\p{M}’'-]*){0,4}$/u;
+const classAnswer = /^(?:classe\s+)?(\d+\s*[a-z])$/iu;
+
+export function startEnrollment(message: string): EnrollmentDraft | null {
+  if (/[?؟]\s*$/u.test(message)) return null;
+  const text = message.trim().replace(/[.!]$/, '');
+  const match = text.match(/^(?:(?:inscris|inscrire|ajoute|ajouter)\s+un\s+(?:nouvel\s+)?[ée]l[èe]ve\s+|(?:famma\s+)?(?:eleve|élève)\s+jdid\s+nheb\s+n[9q]aydou\s+esmou\s+)(.+)$/iu);
+  if (!match) return null;
+  const requestedClass = match[1].match(/\s+(?:en\s+)?classe\s+(\d+\s*[a-z])$/iu);
+  const identity = (requestedClass ? match[1].slice(0, requestedClass.index) : match[1]).trim();
+  if (!personName.test(identity) || identity.length > 100) return null;
+  const [name, ...surname] = identity.split(/ +/);
+  return { name, ...(surname.length && { surname: surname.join(' ') }),
+    ...(requestedClass && { className: requestedClass[1].replace(/\s/g, '').toUpperCase() }) };
+}
+
+export function enrollmentQuestion(draft: EnrollmentDraft) {
+  if (!draft.className) return 'Dans quelle classe souhaitez-vous inscrire cet élève ?';
+  if (!draft.surname) return 'Quel est son nom de famille ?';
+  if (!draft.sex) return 'Quel sexe faut-il renseigner dans sa fiche ? Répondez « garçon » ou « fille ».';
+  return null;
+}
+
+export function updateEnrollment(draft: EnrollmentDraft, message: string): EnrollmentDraft | null {
+  const text = message.trim().replace(/[.!]$/, '');
+  const surname = text.match(/^(?:nom(?: de famille)?\s*[:=]\s*)(.+)$/iu)?.[1];
+  const group = text.match(classAnswer);
+  if (group) return { ...draft, className: group[1].replace(/\s/g, '').toUpperCase() };
+  if (!draft.className) return null;
+  if (!draft.surname) {
+    const value = surname ?? text;
+    if (!personName.test(value) || value.length > 80 || /^(?:oui|non|continue|merci|bonjour|ok|annule|ey|yes)$/iu.test(text)) return null;
+    // A bare surname is accepted. A multi-word response needs an explicit field label.
+    return surname || !text.includes(' ') ? { ...draft, surname: value } : null;
+  }
+  if (/^(?:gar[çc]on|masculin|male|ولد|ذكر)$/iu.test(text)) return { ...draft, sex: 'MALE' };
+  if (/^(?:fille|f[ée]minin|female|بنت|أنثى)$/iu.test(text)) return { ...draft, sex: 'FEMALE' };
+  return null;
+}
