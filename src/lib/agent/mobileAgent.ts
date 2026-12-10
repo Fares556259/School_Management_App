@@ -549,19 +549,20 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       const group = typeof details.className === 'string' ? await resolveClassByName(context.schoolId, details.className) : null;
       const verified = { ...details, className: group?.name };
       const question = enrollmentQuestion(verified);
-      if (!cancelled && draft && !question) {
+      if (!cancelled && draft) {
         return prepareReviewedAction(conversationId, context, state, 'create_student', verified)
           .catch(() => ({ success: false, conversationId, message: 'Impossible de préparer l’inscription. Vérifiez les renseignements.' }));
       }
-      const message = cancelled ? 'Brouillon d’inscription annulé.'
-        : details.className && !group ? 'Classe introuvable dans cet établissement. Indiquez une classe existante.'
-        : question ?? 'Vérifiez les renseignements avant de préparer l’inscription.';
+      if (!cancelled && activeState?.proposalId) {
+        const review = await reviewPendingAction(conversationId, activeState);
+        if (review) return { ...review, message: question ?? review.message };
+      }
+      const message = cancelled ? 'Brouillon d’inscription annulé.' : question ?? 'Complétez la fiche d’inscription.';
+      if (!cancelled) return { success: true, conversationId, message };
       const saved = await transitionContinuation(conversationId, context, state, async tx => {
         await tx.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
-        return { state: cancelled ? { intent: 'action', phase: 'cancelled' } :
-          { intent: 'action', phase: 'awaiting_enrollment', operation: { name: 'create_student', args: verified } },
-          value: true };
-      });
+        return { state: { intent: 'action', phase: 'cancelled' }, value: true };
+      }, Boolean(activeState?.proposalFingerprint));
       return { success: Boolean(saved), conversationId, message: saved ? message : 'La discussion a changé. Réessayez.' };
     }
   }

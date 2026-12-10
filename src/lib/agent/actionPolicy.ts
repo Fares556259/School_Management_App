@@ -45,7 +45,10 @@ export function prepareConfirmedArguments(tool: ToolDefinition, original: unknow
     // The old editor sends title + description together; keep only the tool's supported alias.
     if ((key === "title" || key === "description") && !(key in properties) && ("title" in properties || "description" in properties)) continue;
     if (!Object.prototype.hasOwnProperty.call(properties, key)) throw new Error(`Le champ « ${key} » ne peut pas être modifié pour cette action.`);
-    args[key] = value;
+    if (tool.name === 'create_student' && value === null &&
+        ['birthday', 'nationalId', 'className', 'parentNameOrPhone', 'phone', 'address', 'customTuition', 'img'].includes(key)) {
+      delete args[key];
+    } else args[key] = value;
   }
   for (const field of ["schoolId", "adminId", "__proto__", "constructor", "prototype"]) {
     if (Object.prototype.hasOwnProperty.call(args, field)) throw new Error("Paramètre réservé interdit.");

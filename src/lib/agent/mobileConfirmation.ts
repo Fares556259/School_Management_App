@@ -1,3 +1,4 @@
+import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { runRegisteredTool, ToolFailure } from "./toolRegistry";
 import { traceStage, traceTurn } from "./tracing";
 import { PAYMENT_ACTIONS, preparePaymentAction } from "./paymentActions";
@@ -80,6 +81,22 @@ async function confirmAction(params: {
   let args: Record<string, any>;
   try { args = prepareConfirmedArguments(tool, toolCall.arguments, updatedArgs); }
   catch (error: any) { return { success: false, message: error.message, actionStatus: "PENDING" as ActionStatus }; }
+
+  if (toolCall.toolName === 'create_student') {
+    const invalid = (message: string) => ({ success: false, message, actionStatus: 'PENDING' as const, proposal: undefined, reviewRequired: false });
+    if (!args.name.trim() || !args.surname.trim()) return invalid('Indiquez le prénom et le nom de famille.');
+    if (args.className && !await resolveClassByName(schoolId, args.className))
+      return invalid('Choisissez une classe de votre établissement.');
+    if (updatedArgs?.parentNameOrPhone && !await prisma.parent.findFirst({
+      where: { id: args.parentNameOrPhone, schoolId }, select: { id: true },
+    })) return invalid('Choisissez un parent de votre établissement.');
+    if (updatedArgs?.img) {
+      const origin = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
+      const prefix = `${origin}/storage/v1/object/public/uploads/mobile/${schoolId}/admin/${adminId}/enrollment-photo/`;
+      const objectName = origin && args.img.startsWith(prefix) ? args.img.slice(prefix.length) : '';
+      if (!/^[a-z0-9._-]+$/i.test(objectName)) return invalid('Ajoutez la photo depuis la fiche.');
+    }
+  }
 
   if (toolCall.toolName === 'record_parent_payment' && (!Number.isFinite(args.amount) || args.amount <= 0)) {
     return { success: false, actionStatus: 'PENDING' as ActionStatus, message: outputText(language, 'Indiquez le montant reçu avec Modifier avant de confirmer.', 'Enter the amount received using Edit before confirming.', 'أدخل المبلغ المستلم باستخدام «تعديل» قبل التأكيد.') };

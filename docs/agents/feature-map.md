@@ -59,3 +59,5 @@ Phase 6 structured classification and deterministic tool resolution are in `src/
 Enrollment draft parsing is in `src/lib/agent/enrollmentDraft.ts`. The shared turn handler persists the draft through `continuation.ts` and sends complete details through `actionContinuation.ts`. Derja status reads route through `schoolRead.ts`.
 
 Explicit typed review phrases are recognized by `isExplicitReviewRequest` in `src/lib/agent/continuation.ts` and handled before image analysis in the shared agent.
+
+Mobile enrollment forms edit the existing `create_student` action card via `mobileConfirmation.ts`. The class and parent picker data comes from `src/app/api/mobile/agent/enrollment-options/route.ts`.

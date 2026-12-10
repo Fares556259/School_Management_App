@@ -13,7 +13,7 @@ const ALLOWED_MIME_TYPES = new Set([
 const ALLOWED_TYPES: Record<string, Set<string>> = {
   parent: new Set(["profile", "student"]),
   teacher: new Set(["profile", "resource", "grade"]),
-  admin: new Set(["profile", "caisse", "receipt", "expense"]),
+  admin: new Set(["profile", "caisse", "receipt", "expense", "enrollment-photo"]),
 };
 
 export async function POST(request: NextRequest) {
@@ -43,7 +43,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `A maximum of ${MAX_FILES} files is allowed` }, { status: 413 });
     }
     for (const file of allFiles) {
-      if (!ALLOWED_MIME_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_FILE_BYTES) {
+      if (!ALLOWED_MIME_TYPES.has(file.type) || (type === 'enrollment-photo' && !file.type.startsWith('image/')) || file.size <= 0 || file.size > MAX_FILE_BYTES) {
         return NextResponse.json({ error: "Only PDF, JPEG, PNG, WEBP, HEIC or HEIF files up to 15 MB are allowed" }, { status: 415 });
       }
     }

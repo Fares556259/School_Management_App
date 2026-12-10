@@ -214,3 +214,7 @@ Hnia retains an enrollment draft while collecting class, surname and the require
 ## 2026-12-10 — Route Arabizi enrollment to the confirmation card
 
 Verb-first Arabizi enrollment now captures the supplied class and name in a saved draft. Explicit typed confirmation, including a common typo and an accompanying image, reopens the current card without processing the image or creating a student. Unsupported model prose that claims to prepare enrollment uses the existing recovery path. TypeScript and 97 web tests passed. Disposable PostgreSQL verified that typed review reopens the same proposal and cancellation leaves no student. The live interruption's cause and Samsung behavior remain unverified. No deployment or production data changes.
+
+## 2026-12-10 — Open an editable enrollment form from Hnia mobile
+
+Supported enrollment requests now return a persisted card with any recognized name and class prefilled. The mobile editor captures identity, optional school and parent details, contact fields, tuition and a profile photo. Class and parent options use the authenticated school scope. Submitting edits uses the existing review decision and cannot create a student. The local PostgreSQL regression verified missing-field rejection, foreign-school rejection, stale card handling and exactly one student after explicit confirmation. Web TypeScript and 97 Web tests passed. No deployment or production data changes.

@@ -1,3 +1,4 @@
+import { enrollmentNeedsDetails } from './enrollmentDraft';
 import { normalizeSpokenText } from './semanticIntent';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
@@ -55,7 +56,7 @@ export async function loadContinuation(conversationId: string, scope: Scope, db:
   if (proposal.status === 'EXPIRED' || proposal.status === 'FAILED') return { ...state, phase: 'failed' as const, required: [] };
   const args = proposal.arguments as Record<string, unknown>;
   if (state.operation) {
-    return { ...state, operation: { ...state.operation, args }, proposalArguments: args as Prisma.InputJsonValue,
+    return { ...state, phase: state.phase === 'awaiting_enrollment' && !enrollmentNeedsDetails(args) ? 'awaiting_confirmation' : state.phase, operation: { ...state.operation, args }, proposalArguments: args as Prisma.InputJsonValue,
       proposalFingerprint: actionReviewFingerprint(state.proposalId, state.operation.name, args) };
   }
   const values = paymentContinuation(state.action!, args, state.proposalId, state, state.readId);

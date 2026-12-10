@@ -1,3 +1,4 @@
+import { enrollmentNeedsDetails, enrollmentQuestion } from './enrollmentDraft';
 import prisma from '@/lib/prisma';
 import { buildActionCardMetadata } from './actionCards';
 import { freezeMobileActionArguments } from './actionPolicy';
@@ -27,7 +28,10 @@ export async function prepareReviewedAction(
   conversationId: string, context: ToolContext, state: Continuation | null,
   name: string, source: Record<string, any>,
 ) {
-  const { args, message, display } = await prepareOperation(context, name, source);
+  const incompleteEnrollment = name === 'create_student' && enrollmentNeedsDetails(source);
+  const { args, message, display } = incompleteEnrollment
+    ? { args: source, message: enrollmentQuestion(source) ?? 'Complétez la fiche d’inscription ci-dessous.', display: undefined }
+    : await prepareOperation(context, name, source);
   const card = await transitionContinuation(conversationId, context, state, async tx => {
     const record = await tx.aIToolCall.create({ data: {
       conversationId, toolName: name, arguments: JSON.parse(JSON.stringify(args)),
@@ -36,7 +40,7 @@ export async function prepareReviewedAction(
     } });
     await tx.aIMessage.create({ data: { conversationId, role: 'assistant', content: message, toolCallId: record.id } });
     return {
-      state: { intent: 'action', phase: 'awaiting_confirmation', operation: { name, args }, proposalId: record.id,
+      state: { intent: 'action', phase: incompleteEnrollment ? 'awaiting_enrollment' : 'awaiting_confirmation', operation: { name, args }, proposalId: record.id,
         readId: state?.readId, studentId: state?.studentId, parentId: state?.parentId, classId: state?.classId,
         period: state?.period, required: ['confirmation'] },
       value: buildActionCardMetadata(record.id, name, args, message, display),
@@ -52,9 +56,11 @@ export async function reviewPendingAction(conversationId: string, state: Continu
     where: { id: state.proposalId, conversationId, status: 'PENDING', requiresConfirm: true },
   });
   if (!row || !state.proposalId) return null;
-  const message = 'Vérifiez les détails et confirmez sur la carte.';
+  const args = row.arguments as Record<string, unknown>;
+  const message = row.toolName === 'create_student' && enrollmentNeedsDetails(args)
+    ? 'Complétez la fiche avant de confirmer.' : 'Vérifiez les détails et confirmez sur la carte.';
   const display = (row.result as { proposalDisplay?: Parameters<typeof buildActionCardMetadata>[4] } | null)?.proposalDisplay;
-  const card = buildActionCardMetadata(row.id, row.toolName, row.arguments as Record<string, unknown>, message, display);
+  const card = buildActionCardMetadata(row.id, row.toolName, args, message, display);
   return { success: true, conversationId, message, pendingConfirmation: card, widget: { type: 'action_card' as const, data: card } };
 }
 

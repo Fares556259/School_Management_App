@@ -55,6 +55,31 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   assert.match((await enroll('annule')).message, /annulée/);
   assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
 
+  const form = await runMobileAgent({ ...context, newConversation: true,
+    userMessage: 'Aslema bech n9ayed Meriem Benali 1a' });
+  assert.equal(form.widget?.type, 'action_card');
+  const formState = await loadContinuation(form.conversationId, context);
+  assert.equal(formState?.phase, 'awaiting_enrollment');
+  assert.deepEqual(formState?.operation?.args, { name: 'Meriem', surname: 'Benali', className: '1A' });
+  const decision = { ...context, toolCallId: formState!.proposalId!, action: 'confirm' as const,
+    reviewFingerprint: formState!.proposalFingerprint! };
+  assert.equal((await confirmMobileAction(decision)).success, false);
+  assert.equal((await confirmMobileAction({ ...decision, schoolId: 'foreign',
+    updatedArgs: { sex: 'FEMALE' } })).success, false);
+  const savedForm = await confirmMobileAction({ ...decision, updatedArgs: {
+    sex: 'FEMALE', birthday: '2018-10-12', parentNameOrPhone: parentId, customTuition: 0,
+  } });
+  assert('proposal' in savedForm && savedForm.proposal);
+  assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Meriem' } }), 0);
+  const staleForm = await confirmMobileAction(decision);
+  assert('reviewRequired' in staleForm && staleForm.reviewRequired);
+  const created = await confirmMobileAction({ ...decision, reviewFingerprint: savedForm.proposal.reviewFingerprint });
+  assert.equal(created.actionStatus, 'EXECUTED');
+  assert.equal((await confirmMobileAction({ ...decision, reviewFingerprint: savedForm.proposal.reviewFingerprint })).actionStatus, 'EXECUTED');
+  const students = await prisma.student.findMany({ where: { schoolId: context.schoolId, name: 'Meriem' } });
+  assert.equal(students.length, 1);
+  assert.deepEqual([students[0].classId, students[0].sex, students[0].parentId], [group.id, 'FEMALE', parentId]);
+
   const opening = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem khales lyoma' });
   const { conversationId } = opening;
   const send = (userMessage: string) => runMobileAgent({ ...context, conversationId, userMessage });

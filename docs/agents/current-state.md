@@ -115,3 +115,5 @@ Phase 6 added a default-off structured intent experiment for contextual reads. T
 Explicit enrollment requests in supported French and Derja forms can open a persisted draft. Replies supply class, surname and the required sex field before the reviewed creation card. Derja payment-status and enrollment-status questions use school directory reads. Samsung verification of these changes is pending.
 
 Verb-first Arabizi enrollment can carry a class and full name into the saved draft. An explicit typed confirmation can reopen the card even if the message includes an image. Creation requires the card decision.
+
+Hnia mobile enrollment opens an editable card even when details are missing. Saving the form prepares an updated confirmation card. The editor is part of the mobile app build.

@@ -82,3 +82,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-10 — Fixed the Hnia enrollment continuation and Derja status routing locally. See [the change log](docs/agents/change-log.md) for database verification and device status.
 
 2026-12-10 — Extended Arabizi enrollment and typed review locally. See [the change log](docs/agents/change-log.md) for verification and device status.
+
+2026-12-10 — Added the editable mobile enrollment card. See [the change log](docs/agents/change-log.md) for review and verification details.

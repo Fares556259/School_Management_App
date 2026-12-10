@@ -5,20 +5,25 @@ const classAnswer = /^(?:classe\s+)?(\d+\s*[a-z])$/iu;
 
 export function startEnrollment(message: string): EnrollmentDraft | null {
   if (/[?؟]\s*$/u.test(message)) return null;
-  const text = message.trim().replace(/[.!]$/, '');
-  const french = text.match(/^(?:inscris|inscrire|ajoute|ajouter)\s+(?:un|une)\s+(?:nouvelle?\s+|nouvel\s+)?[ée]l[èe]ve\s+(.+)$/iu);
+  const text = message.trim().replace(/[.!]$/, '').replace(/^(?:aslema|ahla|salut|bonjour)[,\s]+/iu, '');
+  const french = text.match(/^(?:inscris|inscrire|ajoute|ajouter)\s+(?:un|une)\s+(?:nouvelle?\s+|nouvel\s+)?[ée]l[èe]ve(?:\s+(.*))?$/iu);
   const derja = text.match(/^(?:(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed\s+(?:un\s+|une\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?|(?:famma\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+nheb\s+n[9q]aydou)\s+esm(?:ou|ha)\s+(.+)$/iu);
-  const details = french?.[1] ?? derja?.[1];
-  if (!details) return null;
-  const requestedClass = details.match(/\s+(?:(?:en\s+)?classe|(?:ta|ya)[9q]ra(?:\s+fi)?)\s+(\d+\s*[a-z])$/iu);
+  const short = text.match(/^(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed(?:\s+(.*))?$/iu);
+  const match = french ?? derja ?? short;
+  if (!match) return null;
+  const details = match[1] ?? '';
+  if (!french && !derja && /^(?:paiement|payement|d[ée]pense|recette|absence|retard|note|versement|inscription|kh[aâ]l[aâ]s)\b/iu.test(details)) return null;
+  if (!details) return {};
+  const requestedClass = details.match(/\s+(?:(?:(?:en\s+)?classe|(?:ta|ya)[9q]ra(?:\s+fi)?)\s+)?(\d+\s*[a-z])$/iu);
   const identity = (requestedClass ? details.slice(0, requestedClass.index) : details).trim();
-  if (!personName.test(identity) || identity.length > 100) return null;
+  if (!personName.test(identity) || identity.length > 100) return {};
   const [name, ...surname] = identity.split(/ +/);
   return { name, ...(surname.length && { surname: surname.join(' ') }),
     ...(requestedClass && { className: requestedClass[1].replace(/\s/g, '').toUpperCase() }) };
 }
 
 export function enrollmentQuestion(draft: EnrollmentDraft) {
+  if (!draft.name) return 'Quel est le prénom de l’élève ?';
   if (!draft.className) return 'Dans quelle classe souhaitez-vous inscrire cet élève ?';
   if (!draft.surname) return 'Quel est son nom de famille ?';
   if (!draft.sex) return 'Quel sexe faut-il renseigner dans sa fiche ? Répondez « garçon » ou « fille ».';
@@ -30,6 +35,7 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
   const surname = text.match(/^(?:nom(?: de famille)?\s*[:=]\s*)(.+)$/iu)?.[1];
   const group = text.match(classAnswer);
   if (group) return { ...draft, className: group[1].replace(/\s/g, '').toUpperCase() };
+  if (!draft.name && personName.test(text) && !text.includes(' ')) return { ...draft, name: text };
   if (!draft.className) return null;
   if (!draft.surname) {
     const value = surname ?? text;
@@ -40,4 +46,8 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
   if (/^(?:gar[çc]on|masculin|male|ولد|ذكر)$/iu.test(text)) return { ...draft, sex: 'MALE' };
   if (/^(?:fille|f[ée]minin|female|بنت|أنثى)$/iu.test(text)) return { ...draft, sex: 'FEMALE' };
   return null;
+}
+
+export function enrollmentNeedsDetails(args: EnrollmentDraft) {
+  return !args.name?.trim() || !args.surname?.trim() || !args.sex;
 }
