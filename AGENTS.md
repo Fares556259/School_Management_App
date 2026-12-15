@@ -88,3 +88,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-10 — Grouped the mobile enrollment form and added monthly tuition overrides and parent/photo follow-ups. See [the change log](docs/agents/change-log.md) for local verification.
 
 2026-12-15 — Fixed optional addresses and save feedback for parent creation. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Enabled partial class roster assignment for exact matches. See [the change log](docs/agents/change-log.md).

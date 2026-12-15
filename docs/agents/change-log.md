@@ -227,3 +227,8 @@ The mobile form follows the web sections for identity, class and parent, contact
 
 - Family enrollment stores an empty address when omitted and invalidates the school’s parent and student caches after saving. The parent form now waits for the server and preserves entries on failure.
 - Changed `src/lib/crudActions.ts` and `src/components/CrudFormModal.tsx`. TypeScript and diff checks passed. No schema change is required. Verify parent creation and linking on the deployed build.
+
+## 2026-12-15 — Partial class roster assignments
+
+- Exact matches can be assigned when some roster rows have anomalies. The expected count still checks the source roster. Confirmation rechecks the previewed student IDs, capacity, school, grade and existing class assignment. The UI shows how many rows will be skipped.
+- Changed `src/components/ClassRosterImport.tsx` and `src/app/(dashboard)/list/classes/rosterActions.ts`. TypeScript, import checks and diff checks passed. No migration is required.

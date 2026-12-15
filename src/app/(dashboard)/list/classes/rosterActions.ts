@@ -5,7 +5,7 @@ import { getStudentAdminSchool } from "@/lib/studentProfile";
 import { matchClassRoster } from "@/lib/classRoster";
 import { revalidatePath } from "next/cache";
 import { invalidateTenantTags } from "@/lib/cache";
-export async function processClassRoster(classId:number,text:string,expectedCount:number|null,commit=false){
+export async function processClassRoster(classId:number,text:string,expectedCount:number|null,commit=false,previewStudentIds?:string[]){
  try{
   const schoolId=await getStudentAdminSchool();
   if(!Number.isInteger(classId)||typeof text!=="string"||text.length>100000)throw new Error("Liste invalide.");
@@ -16,10 +16,16 @@ export async function processClassRoster(classId:number,text:string,expectedCoun
    const students=await tx.student.findMany({where:{schoolId},select:{id:true,name:true,surname:true,nationalId:true,classId:true,level:{select:{level:true}}}});
    const rows=matchClassRoster(text,students,classId,target.level.level);
    if(!commit)return {success:true as const,rows};
-   if(expectedCount!==rows.length||rows.some(r=>r.error))throw new Error("Corrigez les anomalies et confirmez le nombre exact d’élèves.");
-   const selected=rows.map(r=>r.student!.id);
+   if(expectedCount!==rows.length)throw new Error("Confirmez le nombre exact de lignes dans la liste source.");
+   const matches=rows.flatMap(row=>row.student&&!row.error?[row.student]:[]);
+   const selected=matches.map(student=>student.id);
+   if(!selected.length)throw new Error("Aucun élève correspondant à affecter.");
+   if(!Array.isArray(previewStudentIds)||previewStudentIds.length!==selected.length||
+      selected.some((id,index)=>id!==previewStudentIds[index])){
+    throw new Error("Les correspondances ont changé. Identifiez à nouveau les élèves avant de confirmer.");
+   }
    const current=await tx.student.count({where:{schoolId,classId}});
-   const adding=rows.filter(r=>r.student?.classId!==classId).length;
+   const adding=matches.filter(student=>student.classId!==classId).length;
    if(target.capacity>0&&current+adding>target.capacity)throw new Error("La capacité de cette classe serait dépassée.");
    const updated=await tx.student.updateMany({where:{id:{in:selected},schoolId,levelId:target.levelId,OR:[{classId:null},{classId}]},data:{classId}});
    if(updated.count!==selected.length)throw new Error("Une affectation a changé. Rechargez la liste avant de confirmer.");
