@@ -12,7 +12,7 @@ npm run build
 
 The reliability benchmark exercises the actual mobile routing, proposal, read, and confirmation code with a mocked provider and synthetic in-memory records. It must not load production records or execute real business writes. It is a regression gate, not an estimate of real-model accuracy or network latency.
 
-The 83 cases cover French, English, Arabic and Tunisian purchase captions; decimal commas; conflicting photo prices; missing/negative/ambiguous amounts; current school reads; sourced school policies; conversational approval attempts; undeclared model tools; unavailable evidence; and proposal editing, cancellation, ownership, concurrent confirmation and replay.
+The 87 cases cover French, English, Arabic and Tunisian purchase captions; decimal commas; conflicting photo prices; missing/negative/ambiguous amounts; current school reads; sourced school policies; conversational approval attempts; undeclared model tools; unavailable evidence; and proposal editing, cancellation, ownership, concurrent confirmation and replay.
 
 ## Action contract
 

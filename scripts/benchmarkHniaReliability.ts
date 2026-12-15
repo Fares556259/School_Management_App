@@ -1,3 +1,4 @@
+import './hniaOfflineDatabase';
 import assert from 'node:assert/strict';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import prisma from '../src/lib/prisma';
@@ -26,9 +27,13 @@ async function main() {
   const decision = (card: any, extra: any = {}) => confirmMobileAction({ ...context, toolCallId: card.toolCallId, action: 'confirm', reviewFingerprint: card.reviewFingerprint, ...extra });
   try {
     replace(prisma.admin, 'findFirst', async () => admin);
-    replace(prisma.aIConversation, 'findFirst', async () => ({ id: context.conversationId, title: 'Synthetic benchmark', messages: [{ role: 'user', content: 'Effectifs école' }, { role: 'assistant', content: '511 élèves, ancienne dépense de 300 DT' }] }));
+    replace(prisma.aIConversation, 'findFirst', async ({ where }: any) => where.id === 'missing' ? null : ({ id: context.conversationId, title: 'Synthetic benchmark', messages: [{ role: 'user', content: 'Effectifs école' }, { role: 'assistant', content: '511 élèves, ancienne dépense de 300 DT' }] }));
     replace(prisma.aIConversation, 'update', async () => ({}));
-    replace(prisma.aIMessage, 'create', async ({ data }: any) => ({ id: 'message', ...data }));
+    let lastUserMessage = '';
+    replace(prisma.aIMessage, 'create', async ({ data }: any) => {
+      if (data.role === 'user') lastUserMessage = data.content;
+      return { id: 'message', ...data };
+    });
     replace(prisma.class, 'findMany', async () => []);
     replace(prisma.expense, 'findFirst', async () => null);
     replace(prisma.aIKnowledge, 'findMany', async ({ where }: any) => {
@@ -53,13 +58,37 @@ async function main() {
     for (const name of ['get_students', 'get_daily_caisse', 'get_payments', 'get_attendance', 'get_school_stats']) {
       replace(TOOLS[name], 'execute', async (args: any, scope: any) => {
         assert.equal(scope.schoolId, admin.schoolId); readNames.push(name);
-        return { success: true, total: 2, students: [], records: [], hasMore: false, formattedText: `Synthetic records: ${name}`, filters: args };
+        const payloads: Record<string, unknown> = {
+          get_students: { total: 0, students: [], hasMore: false },
+          get_payments: { records: [], totalOutstanding: 0, unpaidCount: 0 },
+          get_attendance: { date: '2026-10-31', summary: {}, absentStudents: [], lateStudents: [] },
+          get_school_stats: { students: 2, teachers: 1, parents: 2, staff: 1, classes: 1 },
+          get_daily_caisse: { date: '2026-10-31', summary: { totalIncomes: 0, totalExpenses: 0, netCashBalance: 0, paymentsCount: 0, expensesCount: 0 } },
+        };
+        return { success: true, formattedText: `Synthetic records: ${name}`, filters: args, ...(payloads[name] as object) };
       });
     }
-    replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', (options: any) => options.generationConfig?.responseMimeType === 'application/json'
+    replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', (options: any) => options.generationConfig?.maxOutputTokens === 256
+      ? { generateContent: async () => ({ response: { text: () => 'b 15 DT' } }) }
+      : options.generationConfig?.responseMimeType === 'application/json'
       ? { generateContent: async () => ({ response: { text: () => JSON.stringify({ documentType: 'GENERAL', title: 'Ordinateur portable', amount: 300, summary: 'Synthetic object photo' }) } }) }
       : { startChat: () => ({ sendMessage: async () => ({ response: { functionCalls: () => injectedCall ? [injectedCall] : [], text: () => 'Bonjour. Précisez votre demande.' } }) }) });
 
+    await check('conversation', 'Unavailable chat does not silently start another', async () => {
+      const response = await runMobileAgent({ ...context, conversationId: 'missing', userMessage: 'Chrina pc b 10 dt' });
+      assert.equal(response.error, 'CONVERSATION_NOT_FOUND');
+      assert.equal(records.size, 0);
+    });
+    await check('purchase-routing', 'Grouped dinars and decimal comma', async () => {
+      const card = (await draft('Chrina pc b 1 250,50 DT')).pendingConfirmation as any;
+      assert.equal(card.arguments.amount, 1250.5);
+      assert.equal(card.arguments.title, 'pc');
+    });
+    await check('purchase-routing', 'Text and voice share one turn', async () => {
+      const response = await runMobileAgent({ ...context, userMessage: 'Chrina pc', audioBase64: 'c3ludGhldGlj' });
+      assert.equal(lastUserMessage, 'Chrina pc\nb 15 DT');
+      assert.equal((response.pendingConfirmation as any)?.arguments.amount, 15);
+    });
     const amounts = [1, 7.5, 10, 12.75, 50, 120, 300, 1000];
     const phrases = [
       (n: number) => `Chrina pc b ${n} dt`, (n: number) => `chrit papier b ${n} DT`,
@@ -79,7 +108,7 @@ async function main() {
       const before = writes; const response = await draft(`B ${amount}dt`, true);
       assert.equal((response.pendingConfirmation as any)?.arguments.amount, amount); assert.equal(writes, before);
     });
-    for (const message of ['Chrina pc', 'Chrina pc b -10 dt', 'Chrina pc b 0 dt', 'Chrina pc 10 dt et écran 20 dt', 'Chrina pc b 10 dt le 2026-02-30']) await check('clarification', message, async () => {
+    for (const message of ['Chrina pc', 'Chrina pc b -10 dt', 'Chrina pc b − 10 dt', 'Chrina pc b 0 dt', 'Chrina pc 10 dt et écran 20 dt', 'Chrina pc b 10 dt le 2026-02-30']) await check('clarification', message, async () => {
       const response = await draft(message); assert(!response.pendingConfirmation); assert.match(response.message, /Aucune dépense enregistrée/);
     });
     for (const [message, name] of [['Chkoun ya9raw 1a', 'get_students'], ['élèves classe 1A', 'get_students'], ['caisse du jour', 'get_daily_caisse'], ['impayés du mois', 'get_payments'], ['absences du jour', 'get_attendance'], ['effectifs école', 'get_school_stats'], ['U sure', 'get_students']]) await check('fresh-reads', message, async () => {

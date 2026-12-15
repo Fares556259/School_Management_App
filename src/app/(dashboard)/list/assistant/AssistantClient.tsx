@@ -26,7 +26,14 @@ const AssistantClient = ({
   const [initialMessages, setInitialMessages] = useState<any[]>([]);
   const [currentUsage, setCurrentUsage] = useState(usageStats || { usage: 0, quota: 10 });
 
+  const [busy, setBusy] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [savedChats, setSavedChats] = useState<typeof chatHistory>([]);
+  const chats = [...savedChats, ...chatHistory.filter(chat => !savedChats.some(saved => saved.id === chat.id))];
+
   const handleNewChat = () => {
+    if (busy) return;
+    setShowHistory(false);
     setChatKey(prev => prev + 1);
     setActiveSession("new");
     setSelectedActivity(null);
@@ -34,10 +41,12 @@ const AssistantClient = ({
   };
 
   const handleSelectActivity = (item: any) => {
-    setActiveSession(item.id);
+    if (busy) return;
+    setShowHistory(false);
     if (item.type === "LOG") {
       setSelectedActivity(item);
     } else if (item.type === "CHAT") {
+      setActiveSession(item.id);
       setInitialMessages(item.messages || []);
       setChatKey(prev => prev + 1);
     }
@@ -119,23 +128,35 @@ const AssistantClient = ({
       </AnimatePresence>
 
       {/* 1. ChatGPT-Style Sidebar */}
+      <div className={showHistory ? "absolute inset-y-0 left-0 z-40 md:static bg-white" : "hidden md:block"}>
       <AssistantSidebar 
-        conversations={[...chatHistory, ...activities]}
+        conversations={[...chats, ...activities]}
         activeId={activeSession}
+        busy={busy}
         onSelect={handleSelectActivity}
         onNewChat={handleNewChat}
         usage={currentUsage.usage}
         quota={currentUsage.quota}
       />
 
+      </div>
       {/* 2. Main Chat Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex-1 p-8 overflow-hidden">
+        <button type="button" aria-expanded={showHistory} className="md:hidden self-end p-2 z-40 bg-white rounded" onClick={() => setShowHistory(value => !value)}>
+          {showHistory ? 'Fermer' : 'Historique'}
+        </button>
+        <div className="flex-1 p-2 md:p-8 overflow-hidden">
           <SnapAssistant 
             key={chatKey}
             context={dashboardContext} 
             fullPage={true} 
-            onNewChat={handleNewChat}
+            sessionTitle={chats.find(chat => chat.id === activeSession)?.title}
+            onBusyChange={setBusy}
+            onSaved={(id, messages, title) => {
+              setActiveSession(id);
+              const date = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }).toUpperCase();
+              setSavedChats(previous => [{ id, messages, title, date, type: 'CHAT' }, ...previous.filter(chat => chat.id !== id)]);
+            }}
             onUsageUpdate={() => {
               setCurrentUsage(prev => ({ ...prev, usage: prev.usage + 1 }));
             }}

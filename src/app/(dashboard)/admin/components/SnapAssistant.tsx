@@ -26,7 +26,9 @@ interface SnapAssistantProps {
   context: any;
   fullPage?: boolean;
   initialOpen?: boolean;
-  onNewChat?: () => void;
+  onSaved?: (id: string, messages: Message[], title: string) => void;
+  onBusyChange?: (busy: boolean) => void;
+  sessionTitle?: string;
   onUsageUpdate?: () => void;
   initialMessages?: Message[];
   activeSessionId?: string;
@@ -38,7 +40,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
   context, 
   fullPage = false,
   initialOpen = false,
-  onNewChat,
+  onSaved, onBusyChange, sessionTitle,
   onUsageUpdate,
   initialMessages = [],
   activeSessionId = "new",
@@ -58,13 +60,14 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
 
   const handleReviewedDecision = async (index: number, action: 'confirm' | 'cancel') => {
     const card = messages[index]?.reviewedAction;
-    if (!card || isExecuting) return;
+    if (!card || isExecuting || isLoading) return;
     setIsExecuting(true);
+    onBusyChange?.(true);
     try {
       const result = await decideHniaWebAction({ toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action });
-      setMessages(previous => [
-        ...previous.map((message, at) => at === index
-          ? { ...message, reviewedAction: 'proposal' in result && result.proposal ? result.proposal : result.success ? undefined : message.reviewedAction }
+      await saveTurn([
+        ...messages.map((message, at) => at === index
+          ? { ...message, reviewedAction: 'proposal' in result && result.proposal ? result.proposal : 'actionStatus' in result && result.actionStatus === 'PENDING' ? message.reviewedAction : undefined }
           : message),
         { role: 'assistant', content: result.message, runtimeConversationId: messages[index]?.runtimeConversationId },
       ]);
@@ -73,22 +76,25 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
       setMessages(previous => [...previous, { role: 'assistant', content: 'Impossible de vérifier cette décision.' }]);
     } finally {
       setIsExecuting(false);
+      onBusyChange?.(false);
     }
   };
 
   const handleStudentChoice = async (readId: string, studentId: string) => {
-    if (isExecuting) return;
+    if (isExecuting || isLoading) return;
     setIsExecuting(true);
+    onBusyChange?.(true);
     try {
       const response = await selectHniaWebStudent({ readId, studentId, task: 'profile' });
       const entry: Message = { role: 'assistant', content: response.message,
         runtimeConversationId: 'conversationId' in response ? response.conversationId : undefined,
         reviewedAction: 'pendingConfirmation' in response ? response.pendingConfirmation : undefined };
-      setMessages(previous => [...previous, entry]);
+      await saveTurn([...messages, entry]);
     } catch {
       setMessages(previous => [...previous, { role: 'assistant', content: 'Impossible de vérifier cette sélection.' }]);
     } finally {
       setIsExecuting(false);
+      onBusyChange?.(false);
     }
   };
 
@@ -96,7 +102,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
     <ul className="mt-2">
       {choices.rows.map(row => (
         <li key={row.studentId}>
-          <button type="button" disabled={isExecuting} onClick={() => void handleStudentChoice(choices.readId, row.studentId)}>
+          <button type="button" disabled={isExecuting || isLoading} onClick={() => void handleStudentChoice(choices.readId, row.studentId)}>
             {row.title}{row.subtitle ? ` · ${row.subtitle}` : ''}
           </button>
         </li>
@@ -109,8 +115,8 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
       <p className="font-semibold">{card.actionTitle}</p>
       {card.fields?.map(field => <p key={field.label}>{field.label} · {field.value}</p>)}
       <div className="mt-3 flex gap-3">
-        <button type="button" disabled={isExecuting} onClick={() => void handleReviewedDecision(index, 'confirm')}>Confirmer</button>
-        <button type="button" disabled={isExecuting} onClick={() => void handleReviewedDecision(index, 'cancel')}>Annuler</button>
+        <button type="button" disabled={isExecuting || isLoading} onClick={() => void handleReviewedDecision(index, 'confirm')}>Confirmer</button>
+        <button type="button" disabled={isExecuting || isLoading} onClick={() => void handleReviewedDecision(index, 'cancel')}>Annuler</button>
       </div>
     </div>
   );
@@ -168,6 +174,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (file) {
       const reader = new FileReader();
       reader.onloadend = async () => {
@@ -178,8 +185,28 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
     }
   };
 
+  const saveTurn = async (next: Message[]) => {
+    setMessages(next);
+    const first = next.find(message => message.role === 'user')?.content || 'Hnia';
+    const title = sessionTitle || (first.length > 30 ? first.slice(0, 30) + '…' : first);
+    // Never persist inline uploads, including a previous turn whose upload failed.
+    const history = next.map(message => message.image?.startsWith('data:')
+      ? { ...message, image: undefined } : message);
+    try {
+      const saved = await upsertConversation({
+        id: currentSessionId === 'new' ? undefined : currentSessionId,
+        title, messages: history, month, year,
+      });
+      if (!saved.success || !saved.conversation) throw new Error('History unavailable');
+      setCurrentSessionId(saved.conversation.id);
+      onSaved?.(saved.conversation.id, history, title);
+    } catch {
+      setMessages(previous => [...previous, { role: 'assistant', content: 'Historique non enregistré. La réponse reste visible ici.' }]);
+    }
+  };
+
   const handleSend = async () => {
-    if (isLocked || (!input.trim() && !selectedImage) || isLoading) return;
+    if (isExecuting || isLocked || (!input.trim() && !selectedImage) || isLoading) return;
 
     const userMessage = input.trim();
     const currentImage = selectedImage; // Store locally for this async operation
@@ -193,6 +220,8 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
 
     setInput('');
     setIsLoading(true);
+    onBusyChange?.(true);
+    setSelectedImage(null);
 
     let uploadedUrl: string | undefined = undefined;
     if (currentImage) {
@@ -223,24 +252,10 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
             
           uploadedUrl = publicUrl;
           
-          // Update the message we just added with the Supabase URL
-          setMessages(prev => {
-            const newMsgs = [...prev];
-            if (newMsgs.length > 0) {
-              const last = newMsgs[newMsgs.length - 1];
-              if (last.role === 'user' && last.image?.startsWith('data:')) {
-                last.image = uploadedUrl;
-              }
-            }
-            return newMsgs;
-          });
         }
-      } catch (error: any) {
-        console.error("Supabase upload error:", error);
-        setMessages(prev => [...prev, { 
-          role: 'assistant', 
-          content: `❌ **Error**: ${error.message || "Upload failed. Please try again."}` 
-        }]);
+      } catch {
+        // The runtime accepts the inline image even when storage is unavailable.
+        uploadedUrl = undefined;
       }
     }
 
@@ -261,35 +276,21 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
           reviewedAction: result.pendingConfirmation && !Array.isArray(result.pendingConfirmation) ? result.pendingConfirmation : undefined,
         };
 
-        setMessages(prev => [...prev, assistantMsgObj]);
-
-        // PERSIST TO DATABASE
-        const saveRes = await upsertConversation({
-          id: currentSessionId === "new" ? undefined : currentSessionId,
-          title: currentSessionId === "new" ? (userMessage.substring(0, 30) + "...") : "Continued Conversation",
-          messages: [...messages, { role: 'user', content: userMessage || "Sent an image for analysis.", image: uploadedUrl || undefined }, assistantMsgObj],
-          month,
-          year
-        });
-
-        if (saveRes.success && saveRes.conversation) {
-          if (currentSessionId === "new") {
-            setCurrentSessionId(saveRes.conversation.id);
-            if (!fullPage) router.refresh(); // Refresh sidebar in mini-mode
-          }
-        }
-        
+        await saveTurn([
+          ...messages,
+          { role: 'user', content: userMessage || "Sent an image for analysis.", image: uploadedUrl || currentImage || undefined },
+          assistantMsgObj,
+        ]);
       }
     } catch (err) {
       setMessages(prev => [...prev, { role: 'assistant', content: "❌ **Error**: Connection failed." }]);
     }
 
     setIsLoading(false);
-    setSelectedImage(null); // Clear only AFTER everything is done
+    onBusyChange?.(false);
   };
 
-  // 🐘 V4 Stabilization: Safely disable full-page mode during diagnostics to ensure it doesn't hijack layout
-  if (false && fullPage) {
+  if (fullPage) {
     return (
       <div className="w-full h-full bg-white rounded-[32px] shadow-sm border border-slate-100 overflow-hidden flex flex-col relative">
         {isLocked && (
@@ -309,7 +310,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
           </div>
         )}
         {/* Header - Clean & Minimal */}
-        <div className="bg-white p-6 border-b border-slate-50 flex items-center justify-between">
+        <div className="bg-white p-3 md:p-6 border-b border-slate-50 flex items-center justify-between">
           <div className="flex items-center gap-4">
             <div className="w-14 h-14 bg-slate-50 rounded-2xl flex items-center justify-center overflow-hidden border border-slate-100 relative">
               <Image 
@@ -320,12 +321,12 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
               />
             </div>
             <div>
-              <h3 className="text-slate-900 font-black tracking-tight text-2xl leading-none">zbiba</h3>
+              <h3 className="text-slate-900 font-black tracking-tight text-2xl leading-none">Hnia</h3>
               <p className="text-slate-400 text-xs font-bold uppercase tracking-widest mt-1">Intelligence Opérationnelle</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100/50">
+              <div className="hidden md:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-full border border-emerald-100/50">
                   <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   <span className="text-[10px] font-black uppercase tracking-widest">En Ligne</span>
               </div>
@@ -333,7 +334,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
         </div>
 
         {/* Chat Area - Immersive Slate BG */}
-        <div className="flex-1 overflow-y-auto p-8 flex flex-col gap-6 scroll-smooth bg-slate-50/20 relative">
+        <div className="flex-1 overflow-y-auto p-3 md:p-8 flex flex-col gap-6 scroll-smooth bg-slate-50/20 relative">
           <div className={isLocked ? 'blur-md select-none pointer-events-none grayscale-[0.5]' : ''}>
             {messages.map((m, i) => (
               <motion.div
@@ -379,7 +380,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
         </div>
 
         {/* Input Area - Centered & Premium */}
-        <div className="p-8 bg-white border-t border-slate-50">
+        <div className="p-3 md:p-8 bg-white border-t border-slate-50">
           <div className="max-w-4xl mx-auto">
             {selectedImage && (
               <div className="mb-4 relative inline-block group">
@@ -405,11 +406,11 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
               />
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="p-5 bg-slate-50 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-2xl transition-all border border-slate-100 flex items-center justify-center shrink-0 group active:scale-90"
+                className="p-2 md:p-5 bg-slate-50 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-2xl transition-all border border-slate-100 flex items-center justify-center shrink-0 group active:scale-90"
               >
                 <Camera size={28} className="group-hover:scale-110 transition-transform" />
               </button>
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <input
                   type="text"
                   aria-label="Message à Hnia"
@@ -423,7 +424,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                 <button
                   onClick={handleSend}
                   aria-label="Envoyer le message"
-                  disabled={isLoading || (!input.trim() && !selectedImage)}
+                  disabled={isExecuting || isLoading || (!input.trim() && !selectedImage)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-4 bg-indigo-600 text-white rounded-[22px] shadow-lg shadow-indigo-100 hover:bg-indigo-700 hover:shadow-indigo-200 disabled:opacity-50 disabled:scale-100 active:scale-95 transition-all"
                 >
                   <Send size={24} />
@@ -480,7 +481,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                   </div>
                 </div>
                 <div>
-                  <h3 className="text-white font-black tracking-tight text-lg leading-none">zbiba</h3>
+                  <h3 className="text-white font-black tracking-tight text-lg leading-none">Hnia</h3>
                   <p className="text-indigo-100/70 text-[10px] font-black uppercase tracking-widest mt-1">AI Intelligence Layer</p>
                 </div>
               </div>
@@ -580,7 +581,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
               >
                 <Camera size={22} className="group-hover:scale-110 transition-transform" />
               </button>
-              <div className="relative flex-1">
+              <div className="relative min-w-0 flex-1">
                 <input
                   type="text"
                   aria-label="Message à Hnia"
@@ -593,7 +594,7 @@ const SnapAssistant: React.FC<SnapAssistantProps> = ({
                 <button
                   onClick={handleSend}
                   aria-label="Envoyer le message"
-                  disabled={isLoading || (!input.trim() && !selectedImage)}
+                  disabled={isExecuting || isLoading || (!input.trim() && !selectedImage)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 p-2 bg-indigo-600 text-white rounded-xl shadow-lg shadow-indigo-100 hover:bg-indigo-700 disabled:opacity-50 disabled:scale-100 active:scale-95 transition-all"
                 >
                   <Send size={18} />

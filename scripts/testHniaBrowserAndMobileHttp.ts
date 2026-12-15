@@ -117,6 +117,7 @@ async function main() {
       const input = page.getByRole('textbox', { name: 'Message à Hnia', exact: true });
       const send = page.getByRole('button', { name: 'Envoyer le message', exact: true });
       await page.waitForLoadState('networkidle');
+      assert.equal(await input.evaluate(element => !!element.closest('.fixed')), false, 'Hnia should open in the full page');
       await input.fill('Chrina pc b 12 DT', { timeout: 15_000 });
       await send.click({ timeout: 15_000 });
       const confirm = page.getByRole('button', { name: 'Confirmer', exact: true });
@@ -125,8 +126,14 @@ async function main() {
       const confirmStarted = performance.now();
       await confirm.click();
       await confirm.waitFor({ state: 'hidden', timeout: 25_000 });
+      const confirmationMs = Math.round(performance.now() - confirmStarted);
+      await page.getByRole('button', { name: 'Nouveau Chat' }).click();
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: /Chrina pc b 12 DT/ }).click();
+      await page.locator('.custom-markdown').getByText('Chrina pc b 12 DT', { exact: true }).waitFor();
+      assert.equal(await confirm.count(), 0, 'Reopened history must not offer a completed confirmation');
       assert.equal(await prisma.expense.count({ where: { schoolId, amount: 12 } }), 1);
-      console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs: Math.round(performance.now() - confirmStarted) }));
+      console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }
   } finally {
     server.kill('SIGTERM');
