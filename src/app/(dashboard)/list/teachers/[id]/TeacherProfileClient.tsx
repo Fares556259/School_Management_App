@@ -391,7 +391,7 @@ export default function TeacherProfileClient({
                 {t.teacherProfile.identity.monthlySalary}
               </span>
               <span className="text-xl font-black text-emerald-800 block mt-0.5">
-                {fmt(teacher.salary)}
+                {teacher.salary == null ? "—" : fmt(teacher.salary)}
               </span>
             </div>
           </div>
@@ -422,7 +422,7 @@ export default function TeacherProfileClient({
             <div className="truncate">
               <span className="text-[10px] text-slate-400 block font-semibold uppercase">{t.teacherProfile.identity.birthday}</span>
               <span className="font-semibold text-slate-700 block">
-                {new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : locale === "en" ? "en-US" : "fr-FR").format(new Date(teacher.birthday))}
+                {teacher.birthday ? new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : locale === "en" ? "en-US" : "fr-FR").format(new Date(teacher.birthday)) : "—"}
               </span>
             </div>
           </div>
@@ -555,12 +555,12 @@ export default function TeacherProfileClient({
             key={teacher.id}
             teacherId={teacher.id}
             teacherName={teacherFullName}
-            salary={teacher.salary}
+            salary={teacher.salary ?? 0}
             hourlyRate={teacher.hourlyRate}
             hoursPerMonth={teacher.hoursPerMonth}
             payments={teacher.payments}
             expenses={expenses}
-            isAdmin={isAdmin}
+            isAdmin={isAdmin && (teacher.salary != null || Boolean(teacher.hourlyRate && teacher.hoursPerMonth))}
           />
         </div>
 

@@ -105,7 +105,7 @@ export const updateMissedHours = async (
     invalidateTenantTags(schoolId, "dashboard", "teachers");
     revalidatePath("/list/teachers");
 
-    return { success: true, payment: (await attachOvertimeLines(schoolId, [payment], undefined, teacher?.hourlyRate && teacher.hourlyRate > 0 ? teacher.hourlyRate : teacher?.hoursPerMonth && teacher.hoursPerMonth > 0 ? teacher.salary / teacher.hoursPerMonth : 0).catch(() => [payment]))[0] };
+    return { success: true, payment: (await attachOvertimeLines(schoolId, [payment], undefined, teacher?.hourlyRate && teacher.hourlyRate > 0 ? teacher.hourlyRate : teacher?.hoursPerMonth && teacher.hoursPerMonth > 0 ? (teacher.salary ?? 0) / teacher.hoursPerMonth : 0).catch(() => [payment]))[0] };
   } catch (err) {
     console.error("Failed to update missed hours:", err);
     return { success: false, error: "Failed to update missed hours." };
@@ -254,6 +254,7 @@ export const payTeacherSalary = async (
       })
     ]);
     if (!teacher) throw new Error('Enseignant introuvable dans cette école.');
+    if (teacher.salary == null && !(teacher.hourlyRate && teacher.hoursPerMonth)) throw new Error('Renseignez le salaire de cet enseignant avant de payer.');
 
     if (existing?.status === "PAID") {
       throw new Error("Ce mois est déjà entièrement payé et clôturé.");
@@ -363,7 +364,7 @@ export const payTeacherSalary = async (
     revalidatePath("/list/expenses");
     revalidatePath("/admin");
     revalidatePath("/admin/finance");
-    return { success: true, payment: (await attachOvertimeLines(schoolId, [payment], undefined, teacher?.hourlyRate && teacher.hourlyRate > 0 ? teacher.hourlyRate : teacher?.hoursPerMonth && teacher.hoursPerMonth > 0 ? teacher.salary / teacher.hoursPerMonth : 0).catch(() => [payment]))[0] };
+    return { success: true, payment: (await attachOvertimeLines(schoolId, [payment], undefined, teacher?.hourlyRate && teacher.hourlyRate > 0 ? teacher.hourlyRate : teacher?.hoursPerMonth && teacher.hoursPerMonth > 0 ? (teacher.salary ?? 0) / teacher.hoursPerMonth : 0).catch(() => [payment]))[0] };
   } catch (err) {
     console.error("Failed to process salary payment:", err);
     return { success: false, error: err instanceof PayrollConflictError ? err.message : "Failed to process payment." };

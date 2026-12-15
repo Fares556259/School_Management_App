@@ -90,3 +90,15 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-15 — Fixed optional addresses and save feedback for parent creation. See [the change log](docs/agents/change-log.md).
 
 2026-12-15 — Enabled partial class roster assignment for exact matches. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Reconciled 97 reviewed Leaders class assignments. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Reconciled the last 2A/2C roster difference by exact educational ID. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Reconciled the 14 remaining Leaders student exceptions. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Assigned the reviewed section 6 5 student to Leaders 6E. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Completed the final reviewed Leaders student exception using the approved surname placeholder. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Allowed teacher profiles without a birth date, sex, or salary. See [the change log](docs/agents/change-log.md).

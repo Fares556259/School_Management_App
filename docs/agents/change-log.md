@@ -232,3 +232,30 @@ The mobile form follows the web sections for identity, class and parent, contact
 
 - Exact matches can be assigned when some roster rows have anomalies. The expected count still checks the source roster. Confirmation rechecks the previewed student IDs, capacity, school, grade and existing class assignment. The UI shows how many rows will be skipped.
 - Changed `src/components/ClassRosterImport.tsx` and `src/app/(dashboard)/list/classes/rosterActions.ts`. TypeScript, import checks and diff checks passed. No migration is required.
+
+## 2026-12-15 — Leaders sections 1 and 2 reconciliation
+
+- Updated 97 existing student class assignments using the confirmed source section mapping of 1 to A, 2 to B and 3 to C. A serializable production transaction verified the Leaders tenant, unique educational IDs, grades, prior classes, capacities, assignments and final class counts.
+- The operation changed only student class assignments. La Vie Scolaire was used read-only. Other roster differences remain for review.
+
+## 2026-12-15 — Leaders 2A and 2C exact roster reconciliation
+
+- Moved one existing student from 2C to 2A in a serializable production transaction. Both resulting rosters matched their source educational ID lists exactly, with 17 students in 2A and 13 in 2C. No source system edits.
+
+## 2026-12-15 — Leaders student exception follow-up
+
+- Verified 14 educational IDs against the source student-file register and the Leaders tenant. Five existing records already matched, two existing students were assigned, and six missing records were created and verified. One new record remains unassigned pending section mapping, and one source record has a masked surname.
+- The transaction used the application’s national-ID and class-roster lock keys. No source system edits, guardian changes or billing actions were performed.
+
+## 2026-12-15 — Leaders 6E follow-up
+
+- Applied and verified the approved 6E assignment for the existing Grade 6 student. Only the student’s class changed. The source record with a masked surname is the remaining student exception.
+
+## 2026-12-15 — Final Leaders student exception
+
+- Created and verified the remaining reviewed student in 4C with the source surname placeholder explicitly approved by the user. This completes the 14 known student exceptions. The source system was read-only.
+
+## 2026-12-15 — Teacher data with missing personal and salary fields
+
+- Made teacher birth date, sex, and salary optional in Prisma and the teacher creation paths. The import asks for source values and stores null for missing fields. Teacher payment actions require configured compensation.
+- Updated teacher and payroll views to accommodate incomplete profiles. Added a targeted Teacher migration with no data rewrite. TypeScript and 30 payroll checks passed.

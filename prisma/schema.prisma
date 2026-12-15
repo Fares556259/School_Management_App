@@ -105,10 +105,10 @@ model Teacher {
   address     String
   img         String?
   bloodType   String
-  sex         UserSex
+  sex         UserSex?
   createdAt   DateTime        @default(now())
-  birthday    DateTime
-  salary        Float           @default(3000)
+  birthday    DateTime?
+  salary        Float?
   hourlyRate    Float?
   hoursPerMonth Float?
   schoolId      String          @default("default_school")

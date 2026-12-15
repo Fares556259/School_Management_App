@@ -230,7 +230,9 @@ export default function TeacherListClient({
         </td>
         <td className="hidden lg:table-cell py-4 px-6 text-[14px] text-[#41454d]">{item.phone || <span className="text-[#a1a1aa] italic text-[13px]">{t.teachers.notProvided}</span>}</td>
         <td className="py-4 px-6">
-          {isPaidThisMonth ? (
+          {item.salary == null && !(item.hourlyRate && item.hoursPerMonth) ? (
+            <span className="text-slate-400">—</span>
+          ) : isPaidThisMonth ? (
             <span className="px-2.5 py-1 rounded-[4px] bg-emerald-50 border border-emerald-200 text-emerald-700 text-[12px] font-medium whitespace-nowrap">
               {t.teachers.paid}
             </span>
@@ -267,11 +269,11 @@ export default function TeacherListClient({
             <PaySalaryModal 
               teacherId={item.id} 
               teacherName={item.name + " " + item.surname}
-              salary={item.salary}
+              salary={item.salary ?? 0}
               hourlyRate={item.hourlyRate || undefined}
               hoursPerMonth={item.hoursPerMonth || undefined}
               isPaid={isPaidThisMonth} 
-              isAdmin={role === "admin"} 
+              isAdmin={role === "admin" && (item.salary != null || Boolean(item.hourlyRate && item.hoursPerMonth))}
               monthName={clientMonthKey}
               payments={item.payments}
               paidMonths={item.payments

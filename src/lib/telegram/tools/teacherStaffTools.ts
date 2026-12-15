@@ -436,6 +436,7 @@ export async function getSalaryDetailsTool(
     const t = fullTeacher;
     const teacherFullName = `${t.name} ${t.surname}`;
     const baseSalary = t.hourlyRate && t.hoursPerMonth ? t.hourlyRate*t.hoursPerMonth : t.salary;
+    if (baseSalary == null) return { success: false, message: "Le salaire de cet enseignant n’est pas renseigné.", summary: "Salaire non renseigné." };
     const effectiveHourlyRate = t.hourlyRate && t.hourlyRate > 0 ? t.hourlyRate : 15;
 
     // Target month payment
@@ -683,6 +684,7 @@ export async function trackTeacherAbsentHoursTool(
   };
 
   const baseSalary = teacher.hourlyRate && teacher.hoursPerMonth ? teacher.hourlyRate*teacher.hoursPerMonth : teacher.salary;
+  if (baseSalary == null) return { success: false, message: "Le salaire de cet enseignant n’est pas renseigné.", summary: "Salaire non renseigné." };
 
   // Check if there are advances already recorded for this month
   const existingPayment = await prisma.payment.findUnique({
@@ -774,6 +776,7 @@ export async function payTeacherSalaryTool(
   // Deduction calculation matching web TeacherFinanceHub
   const effectiveHourlyRate = teacher.hourlyRate && teacher.hourlyRate > 0 ? teacher.hourlyRate : 15;
   const baseSalary = teacher.hourlyRate && teacher.hoursPerMonth ? teacher.hourlyRate*teacher.hoursPerMonth : teacher.salary;
+  if (baseSalary == null) return { success: false, message: "Le salaire de cet enseignant n’est pas renseigné.", summary: "Salaire non renseigné." };
 
   const result = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Teacher" WHERE id=${teacher.id} AND "schoolId"=${context.schoolId} FOR UPDATE`;

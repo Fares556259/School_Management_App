@@ -58,7 +58,7 @@ const entityFields: Record<EntityType, FieldDef[]> = {
     { name: "phone", label: "Phone", type: "text", required: false },
     { name: "birthday", label: "Birthday", type: "date", required: false },
     { name: "address", label: "Address", type: "text", required: false },
-    { name: "sex", label: "Sex", type: "select", required: true, options: [{ value: "MALE", label: "Male (Homme)" }, { value: "FEMALE", label: "Female (Femme)" }] },
+    { name: "sex", label: "Sex", type: "select", options: [{ value: "", label: "—" }, { value: "MALE", label: "Male (Homme)" }, { value: "FEMALE", label: "Female (Femme)" }] },
     { name: "hourlyRate", label: "Hourly Rate (DT/h)", type: "number" },
     { name: "hoursPerMonth", label: "Hours Per Month", type: "number" },
     { name: "subjects", label: "Subjects", type: "multi-select", parseAsNumber: true },

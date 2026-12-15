@@ -70,7 +70,7 @@ export async function saveTeacherOvertime(params: {
         teacher.hourlyRate && teacher.hourlyRate > 0
           ? teacher.hourlyRate
           : teacher.hoursPerMonth && teacher.hoursPerMonth > 0
-            ? roundMoney(teacher.salary / teacher.hoursPerMonth)
+            ? roundMoney((teacher.salary ?? 0) / teacher.hoursPerMonth)
             : 0;
       if (params.entry && (!params.expectedOvertime || !params.expectedSalary))
         throw new Error(

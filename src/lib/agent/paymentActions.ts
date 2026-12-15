@@ -252,6 +252,8 @@ export async function teacherPaymentState(
     where: { id: teacherId, schoolId },
   });
   if (!teacher) throw new Error("Enseignant introuvable dans cette école.");
+  if (teacher.salary == null && !(teacher.hourlyRate && teacher.hoursPerMonth))
+    throw new Error("Renseignez le salaire de cet enseignant avant de payer.");
   const payment = await db.payment.findUnique({
     where: { teacherId_month_year: { teacherId, month, year } },
   });

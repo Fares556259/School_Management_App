@@ -153,7 +153,7 @@ const FinancePage = async (
     allStudents,
   ] = Array.isArray(cached) && cached.length === 6 ? cached : await executeFinanceQueries();
 
-  const unpaidTeachers = allTeachers.filter((t: any) => !t.payments.some((p: any) => p.status === "PAID"));
+  const unpaidTeachers = allTeachers.filter((t) => t.salary != null && !t.payments.some((p) => p.status === "PAID"));
   const unpaidStudents = allStudents.filter((s: any) => !s.payments.some((p: any) => p.status === "PAID"));
 
   const totalIncome = periodIncomes.reduce((s, i) => s + i.amount, 0);
@@ -493,7 +493,7 @@ const FinancePage = async (
                     {t.name} {t.surname}
                   </span>
                   <span className="text-xs text-rose-500 font-bold bg-rose-50 px-2 py-1 rounded-full">
-                    {t.salary.toLocaleString("en-US").replace(/,/g, " ")} DT dû
+                    {t.salary?.toLocaleString("en-US").replace(/,/g, " ")} DT dû
                   </span>
                 </Link>
               ))}

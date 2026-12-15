@@ -151,6 +151,7 @@ export async function deliverSalaryPayslip(params: {
       });
 
       const baseSalary = teacher.hourlyRate && teacher.hoursPerMonth ? teacher.hourlyRate*teacher.hoursPerMonth : teacher.salary;
+      if (baseSalary == null) return false;
       const netPaid = params.amountOverride !== undefined
         ? params.amountOverride
         : (payment?.amount || baseSalary);
@@ -206,6 +207,7 @@ export async function deliverSalaryPayslip(params: {
       });
 
       const baseSalary = staff.salary || 1500;
+      if (baseSalary == null) return false;
       const netPaid = params.amountOverride !== undefined
         ? params.amountOverride
         : (payment?.amount || baseSalary);

@@ -21,14 +21,13 @@ export async function parseTeachersFromText(text: string) {
       "phone": "string (optional)",
       "address": "string (default to 'Unknown' if missing)",
       "bloodType": "string (default to 'O+' if missing)",
-      "birthday": "string (YYYY-MM-DD, estimate if year is missing)",
-      "sex": "MALE | FEMALE",
-      "salary": number (default to 3000)
+      "birthday": "string (YYYY-MM-DD) or null if the full date is unspecified",
+      "sex": "MALE | FEMALE or null if unspecified",
+      "salary": number or null if unspecified
     }
 
     Notes:
-    - If a field is totally missing and has no default specified, use a reasonable educated guess or "N/A".
-    - Sex: If not specified, guess based on the name.
+    - Use null for unspecified birthday, sex, and salary. Copy those values only when present in the source.
     - Username: Must be unique in your output.
     
     TEXT TO PARSE:
@@ -71,14 +70,14 @@ export async function parseTeachersFromImage(imageUrl: string) {
       "phone": "string (optional)",
       "address": "string (default to 'Unknown' if missing)",
       "bloodType": "string (default to 'O+' if missing)",
-      "birthday": "string (YYYY-MM-DD, estimate if year is missing)",
-      "sex": "MALE | FEMALE",
-      "salary": number (default to 3000)
+      "birthday": "string (YYYY-MM-DD) or null if the full date is unspecified",
+      "sex": "MALE | FEMALE or null if unspecified",
+      "salary": number or null if unspecified
     }
 
     IMPORTANT: 
     - Return ONLY the JSON array. No markdown, no explanation.
-    - If names overlap or are ambiguous, use your best judgment to separate them.
+    - Use null for unspecified birthday, sex, and salary. Copy those values only when present in the source.
     - Username should be first initial + surname (e.g., John Doe -> jdoe).
   `;
 

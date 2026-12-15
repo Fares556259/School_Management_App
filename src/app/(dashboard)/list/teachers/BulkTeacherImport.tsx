@@ -258,7 +258,7 @@ export default function BulkTeacherImport({ onClose }: { onClose: () => void }) 
                           <td className="px-5 py-4 text-[13.5px] font-semibold text-[#181d26]">{tItem.name} {tItem.surname || ""}</td>
                           <td className="px-5 py-4 text-[13px] font-medium text-slate-600">{tItem.email || tItem.phone || t.bulkImport.notAvailable}</td>
                           <td className="px-5 py-4 text-[13px] font-mono text-indigo-600">{tItem.username}</td>
-                          <td className="px-5 py-4 text-[13.5px] font-semibold text-[#181d26] text-right">{tItem.salary.toLocaleString("en-US").replace(/,/g, " ")} DT</td>
+                          <td className="px-5 py-4 text-[13.5px] font-semibold text-[#181d26] text-right">{tItem.salary == null ? "—" : `${tItem.salary.toLocaleString("en-US").replace(/,/g, " ")} DT`}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -46,7 +46,7 @@ export const createTeacher = async (data: {
   address?: string;
   bloodType?: string;
   birthday?: string;
-  sex: "MALE" | "FEMALE";
+  sex?: "MALE" | "FEMALE" | null;
   salary?: number;
   hourlyRate?: number;
   hoursPerMonth?: number;
@@ -96,9 +96,9 @@ export const createTeacher = async (data: {
         phone: data.phone ? data.phone.replace(/[\s\-\.\+]/g, "").trim() : null,
         address: data.address || "",
         bloodType: data.bloodType || "Inconnu",
-        birthday: data.birthday ? new Date(data.birthday) : new Date("1990-01-01"),
-        sex: data.sex,
-        salary: (data.hourlyRate && data.hoursPerMonth) ? data.hourlyRate * data.hoursPerMonth : (data.salary ?? 3000),
+        birthday: data.birthday ? new Date(data.birthday) : null,
+        sex: data.sex ?? null,
+        salary: (data.hourlyRate && data.hoursPerMonth) ? data.hourlyRate * data.hoursPerMonth : (data.salary ?? null),
         hourlyRate: data.hourlyRate || null,
         hoursPerMonth: data.hoursPerMonth || null,
         img: data.img || (data.sex === "FEMALE" ? "/avatars/teacher_female.jpg" : "/avatars/teacher_male.jpg"),
@@ -138,9 +138,9 @@ export const bulkCreateTeachers = async (teachers: any[]) => {
       phone: t.phone || null,
       address: t.address || "Unknown",
       bloodType: t.bloodType || "O+",
-      birthday: new Date(t.birthday || "1980-01-01"),
-      sex: (t.sex as UserSex) || UserSex.MALE,
-      salary: t.salary ?? 3000,
+      birthday: t.birthday ? new Date(t.birthday) : null,
+      sex: t.sex === "MALE" || t.sex === "FEMALE" ? t.sex as UserSex : null,
+      salary: t.salary ?? null,
       img: t.img || null,
     }));
 
