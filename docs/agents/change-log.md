@@ -259,3 +259,21 @@ The mobile form follows the web sections for identity, class and parent, contact
 
 - Made teacher birth date, sex, and salary optional in Prisma and the teacher creation paths. The import asks for source values and stores null for missing fields. Teacher payment actions require configured compensation.
 - Updated teacher and payroll views to accommodate incomplete profiles. Added a targeted Teacher migration with no data rewrite. TypeScript and 30 payroll checks passed.
+
+## 2026-12-15 — Leaders teacher register import
+
+- Applied the approved Teacher column change directly to production and verified that the fields accept null. Verified that commit `101f618b` was live before importing.
+- A Leaders-scoped transaction inserted and verified 32 teacher profiles by normalized source name. Salary, date of birth, sex, and contact fields were left blank. Imported accounts are inactive. No source records or timetables were changed.
+
+## 2026-12-15 — Leaders teacher phones
+
+- Matched all 32 imported teacher profiles to the source register, checked phone conflicts, and saved and verified the numbers in a Leaders-scoped transaction. No existing phone values were replaced and no sign-in access was activated.
+
+## 2026-12-15 — Leaders teacher subjects
+
+- Applied and verified 44 subject links for all 32 teachers. Added two missing curriculum subjects for Mathematics and Scientific Awakening. Reused the existing Social Studies subject for the combined source label. No timetable or source edits.
+
+## 2026-12-15 — Leaders timetable draft preparation
+
+- The timetable editor and server validation now support 30-minute lessons. The source contains 22 such sessions.
+- TypeScript and all 23 timetable editor tests passed. The read-only production preflight resolved 338 source sessions across 20 numbered classes, including 31 teachers and all subjects. It found no teacher, room, or class time conflicts. The preschool source schedule was empty.

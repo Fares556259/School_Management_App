@@ -102,3 +102,11 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-15 — Completed the final reviewed Leaders student exception using the approved surname placeholder. See [the change log](docs/agents/change-log.md).
 
 2026-12-15 — Allowed teacher profiles without a birth date, sex, or salary. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Applied the optional teacher-profile schema update and imported 32 Leaders teachers. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Added and verified the source phone numbers for 32 Leaders teachers. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Assigned the source subjects for all 32 Leaders teachers. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Added half-hour timetable sessions for the Leaders schedule. See [the change log](docs/agents/change-log.md).

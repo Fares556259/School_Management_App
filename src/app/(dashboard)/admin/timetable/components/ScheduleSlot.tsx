@@ -52,7 +52,8 @@ export default function ScheduleSlot({ slot, classId, day, period, startTime, en
   const slotsArray = useMemo(() => Array.isArray(slot) ? slot : slot ? [slot] : [], [slot]);
   const firstSlot = slotsArray[0];
   const [sessions, setSessions] = useState<any[]>([]);
-  const [duration, setDuration] = useState(firstSlot?.duration || (availableMinutes < 120 ? 60 : 120));
+  const defaultDuration = availableMinutes < 60 && type === "timetable" ? 30 : availableMinutes < 120 ? 60 : 120;
+  const [duration, setDuration] = useState(firstSlot?.duration || defaultDuration);
   const [slotStartTime, setSlotStartTime] = useState(startTime || "08:00");
   const [serverFailure, setServerFailure] = useState<{ message: string; conflicts?: TimetableConflict[] } | null>(null);
 
@@ -66,15 +67,15 @@ export default function ScheduleSlot({ slot, classId, day, period, startTime, en
   const errorMessage = (res: EditResult) => labels.validation[(res.code || res.error) as keyof typeof labels.validation] || res.error || labels.validation.saveFailed;
   const resetForm = () => {
     setSessions(slotsArray.length ? slotsArray.map(s => ({ id: s.id, groupId: s.groupId, subjectId: type === "timetable" ? s.subjectId == null ? "FREE" : String(s.subjectId) : String(s.lesson?.subjectId || ""), teacherId: type === "timetable" ? s.teacherId || "" : s.lesson?.teacherId || "", roomId: s.roomId ? String(s.roomId) : "" })) : [{ id: -1, subjectId: "", teacherId: "", roomId: "" }]);
-    setDuration(firstSlot?.duration || (availableMinutes < 120 ? 60 : 120));
+    setDuration(firstSlot?.duration || defaultDuration);
     setSlotStartTime(firstSlot?.startTime || startTime || "08:00");
     setServerFailure(null);
   };
   useEffect(() => {
     setSessions(slotsArray.length ? slotsArray.map(s => ({ id: s.id, groupId: s.groupId, subjectId: type === "timetable" ? s.subjectId == null ? "FREE" : String(s.subjectId) : String(s.lesson?.subjectId || ""), teacherId: type === "timetable" ? s.teacherId || "" : s.lesson?.teacherId || "", roomId: s.roomId ? String(s.roomId) : "" })) : [{ id: -1, subjectId: "", teacherId: "", roomId: "" }]);
-    setDuration(slotsArray[0]?.duration || (availableMinutes < 120 ? 60 : 120));
+    setDuration(slotsArray[0]?.duration || defaultDuration);
     setSlotStartTime(slotsArray[0]?.startTime || startTime || "08:00");
-  }, [slotsArray, startTime, type, availableMinutes]);
+  }, [slotsArray, startTime, type, defaultDuration]);
 
   const setOpen = (open: boolean) => { if (loading) return; if (open) resetForm(); setIsEditing(open); };
   const updateSession = (index: number, field: string, value: string) => {
@@ -182,7 +183,7 @@ export default function ScheduleSlot({ slot, classId, day, period, startTime, en
             <section className="rounded-xl border border-blue-100 bg-blue-50/70 p-4">
               <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
                 <div><label htmlFor={`${fieldPrefix}-time`} className="block text-sm font-medium text-slate-700 mb-1.5">{labels.startTime}</label><select id={`${fieldPrefix}-time`} aria-label={labels.startTime} dir="ltr" className={`${selectStyle} tabular-nums`} value={slotStartTime} onChange={e => { setSlotStartTime(e.target.value); setServerFailure(null); }}>{timeOptions.map(time => <option key={time} value={time}>{time}</option>)}</select></div>
-                <div><label htmlFor={`${fieldPrefix}-duration`} className="block text-sm font-medium text-slate-700 mb-1.5">{labels.duration}</label><select id={`${fieldPrefix}-duration`} className={selectStyle} value={duration} onChange={e => { setDuration(Number(e.target.value)); setServerFailure(null); }}><option value={60}>{labels.oneHour}</option><option value={90}>{labels.oneHourThirty}</option><option value={120}>{labels.twoHours}</option></select></div>
+                <div><label htmlFor={`${fieldPrefix}-duration`} className="block text-sm font-medium text-slate-700 mb-1.5">{labels.duration}</label><select id={`${fieldPrefix}-duration`} className={selectStyle} value={duration} onChange={e => { setDuration(Number(e.target.value)); setServerFailure(null); }}>{type === "timetable" && <option value={30}>{labels.halfHour}</option>}<option value={60}>{labels.oneHour}</option><option value={90}>{labels.oneHourThirty}</option><option value={120}>{labels.twoHours}</option></select></div>
                 <div className="col-span-2 sm:col-span-1 flex sm:flex-col justify-between sm:justify-center gap-1 px-1 pb-1"><span className="text-xs font-medium text-slate-500">{labels.endTime}</span><strong dir="ltr" className="text-lg tabular-nums text-blue-900">{finishTime}</strong></div>
               </div>
               <p className="text-xs text-blue-700 mt-2.5 flex items-center gap-1.5"><Clock size={12} />{labels.hours24} · <span dir="ltr">{dayStartTime}–{dayEndTime}</span></p>

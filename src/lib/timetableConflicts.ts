@@ -78,7 +78,7 @@ export function findTimetableConflicts(
 
 export function validateTimetableTime(startTime: string, duration: number, dayStart: string, dayEnd: string): string | null {
   const start = timeToMinutes(startTime);
-  if (!Number.isFinite(start) || ![60, 90, 120].includes(duration)) return "invalidTime";
+  if (!Number.isFinite(start) || ![30, 60, 90, 120].includes(duration)) return "invalidTime";
   if (start < timeToMinutes(dayStart) || start + duration > timeToMinutes(dayEnd)) return "outsideSchoolHours";
   return null;
 }

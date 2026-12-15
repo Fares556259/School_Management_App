@@ -62,6 +62,7 @@ test("24-hour parsing rejects invalid and AM/PM inputs; boundaries allow adjacen
   assert.equal(timesOverlap("08:00", "09:00", "09:00", "10:00"), false);
   assert.equal(timesOverlap("08:30", "09:30", "09:00", "10:00"), true);
   assert.equal(validateTimetableTime("15:00", 60, "08:00", "16:00"), null);
+  assert.equal(validateTimetableTime("15:30", 30, "08:00", "16:00"), null);
   assert.equal(validateTimetableTime("15:30", 60, "08:00", "16:00"), "outsideSchoolHours");
   assert.equal(validateTimetableTime("07:30", 60, "08:00", "16:00"), "outsideSchoolHours");
 });

@@ -402,6 +402,7 @@ export const fr = {
     "grade": "Niveau",
     "duration": "Durée",
     "oneHour": "1 Heure",
+    "halfHour": "30 minutes",
     "oneHourThirty": "1 Heure 30",
     "twoHours": "2 Heures",
     "day": "Jour",

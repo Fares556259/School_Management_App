@@ -402,6 +402,7 @@ export const ar = {
     "grade": "المستوى",
     "duration": "المدة",
     "oneHour": "ساعة واحدة",
+    "halfHour": "30 دقيقة",
     "oneHourThirty": "ساعة و30 دقيقة",
     "twoHours": "ساعتان",
     "day": "اليوم",
