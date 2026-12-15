@@ -210,7 +210,7 @@ export default function CrudFormModal({
   const [saving, setSaving] = useState(false);
   const formId = useId();
   const triggerRef = useRef<HTMLDivElement>(null);
-  const saveBeforeClose = entity === "student" || waitForSave;
+  const saveBeforeClose = entity === "student" || entity === "parent" || waitForSave;
   const isStudentForm = entity === "student" && mode !== "delete";
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");

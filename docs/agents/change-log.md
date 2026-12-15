@@ -222,3 +222,8 @@ Supported enrollment requests now return a persisted card with any recognized na
 ## 2026-12-10 — Structure the enrollment form for phones
 
 The mobile form follows the web sections for identity, class and parent, contacts and tuition. The enrollment options endpoint supplies school-year periods for per-month overrides, including 0 DT. A supported parent-and-photo chat reply updates the active enrollment and replaces the prior review card. Parent matching requires a unique full name in the same school. The photo upload does not invoke the vision model. Web and mobile TypeScript checks passed, with 97 web and 106 mobile tests. PostgreSQL verified proposal replacement and persistence of a 0 DT override after confirmation. Photo storage was mocked. No push, deployment or Samsung verification for this change.
+
+## 2026-12-15 — Parent creation with no address
+
+- Family enrollment stores an empty address when omitted and invalidates the school’s parent and student caches after saving. The parent form now waits for the server and preserves entries on failure.
+- Changed `src/lib/crudActions.ts` and `src/components/CrudFormModal.tsx`. TypeScript and diff checks passed. No schema change is required. Verify parent creation and linking on the deployed build.

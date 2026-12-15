@@ -1763,7 +1763,7 @@ export const enrollFamily = async (parentData: any, children: any[]) => {
             name: parentData.name,
             surname: parentData.surname,
             phone: cleanPhone,
-            address: parentData.address,
+            address: parentData.address?.trim() || "",
             img: parentData.img || parentDefaultImg,
           }
         });
@@ -1840,6 +1840,7 @@ export const enrollFamily = async (parentData: any, children: any[]) => {
     });
     await syncStudentCharges(schoolId).catch(error=>console.warn('[Enrollment] Registration billing will retry during daily sync',error));
     
+    invalidateTenantTags(schoolId, "parents", "students", "dashboard");
     revalidatePath("/list/parents");
     revalidatePath("/list/students");
     return { success: true, parentId: result.id };
