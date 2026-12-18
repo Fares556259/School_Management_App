@@ -277,3 +277,16 @@ The mobile form follows the web sections for identity, class and parent, contact
 
 - The timetable editor and server validation now support 30-minute lessons. The source contains 22 such sessions.
 - TypeScript and all 23 timetable editor tests passed. The read-only production preflight resolved 338 source sessions across 20 numbered classes, including 31 teachers and all subjects. It found no teacher, room, or class time conflicts. The preschool source schedule was empty.
+
+## 2026-12-15 — Hnia chat reliability
+
+- SnapAssistant, AssistantClient and AssistantSidebar restore full-page chat, searchable history on narrow screens, saved titles and action outcomes, and block overlapping sends and decisions. Extended scripts/testHniaBrowserAndMobileHttp.ts for reopening a completed review.
+- src/lib/agent/mobileAgent.ts rejects unavailable explicit chats and uses the combined transcript and caption for history and intent. purchaseDraft.ts now reads grouped dinar amounts and recognizes spaced minus signs. The sibling mobile HniaChatScreen preserves staged drafts during card requests and updates existing streaming replies.
+- The first reliability run hit an unreachable configured database because the mock missed transactions. scripts/hniaOfflineDatabase.ts now replaces Prisma before agent imports. Updated benchmarkHniaReliability.ts read fixtures and added regression cases.
+- Passed TypeScript, 87/87 offline scenarios, semantic intent, photo purchase, payment draft, mocked Chromium send/confirm/reopen and 32 mobile tests. Follow-up on the isolated Hnia branch passed all 28 web test entries, 30 mobile Hnia tests, both type checks and PostgreSQL-backed mobile HTTP and Chromium checks. Verified conversation context, tool validation, stale review rejection, single payment execution and reopened history. Only a disposable local database was used for integration. No deployment. Live model and device checks remain open.
+
+## 2026-12-18 — Hnia web and backend release candidate
+
+Reapplied Hnia reliability changes on the production base to retain existing timetable, teacher and class work. Guarded studentPaymentChoices in src/lib/agent/paymentActions.ts against invalid years. Added payment choice and PostgreSQL continuation regressions, including invalidation after review. No school configuration change, production data write, migration or mobile release.
+
+Passed typecheck, 28 Hnia test entries, 87 offline scenarios and the optimized build. The first standalone check lacked a database URL and was rerun with the disposable local database. Next development mode showed an intermittent chunk syntax error in Chromium. Four production-mode browser and mobile API runs passed using local PostgreSQL and synthetic authentication. Confirm the release alias after promotion and verify live AI-provider behavior separately.

@@ -138,7 +138,14 @@ const kindLabel = (kind: string) =>
 export function studentPaymentChoices(
   billing: Awaited<ReturnType<typeof getStudentBilling>>,
 ): PaymentChoice[] {
-  const startYear = Number(billing.academicYear.split("-")[0]);
+  // A blank setting would coerce to 0 and create payable months in years 0 and 1.
+  const year = /^([1-9]\d{3})-(\d{4})$/.exec(billing.academicYear);
+  if (!year || Number(year[2]) !== Number(year[1]) + 1) {
+    throw new Error(
+      "Configurez une année scolaire valide (AAAA-AAAA) dans les paramètres avant de consulter ou d’enregistrer les frais.",
+    );
+  }
+  const startYear = Number(year[1]);
   const choices: PaymentChoice[] = [];
   for (const month of [9, 10, 11, 12, 1, 2, 3, 4, 5, 6]) {
     const year = month >= 9 ? startYear : startYear + 1,

@@ -160,6 +160,14 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   assert.equal(card.toolCallId, resumed.proposalId);
   assert.equal(await prisma.payment.count({ where: { studentId: student.id } }), 0);
   const confirmation = { ...context, toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action: 'confirm' as const };
+  // Revalidate the year even if it was cleared after the administrator received the card.
+  const school = { schoolId: context.schoolId };
+  await prisma.institution.update({ where: school, data: { academicYear: '' } });
+  const blocked = await confirmMobileAction(confirmation);
+  assert.equal(blocked.success, false);
+  assert.match(blocked.message, /année scolaire valide/);
+  assert.equal(await prisma.payment.count({ where: school }), 0);
+  await prisma.institution.update({ where: school, data: { academicYear: `${startYear}-${startYear + 1}` } });
   const competing = await Promise.all([confirmMobileAction(confirmation), confirmMobileAction(confirmation)]);
   assert(competing.some(result => result.actionStatus === 'EXECUTED'), JSON.stringify(competing));
   const payments = await prisma.payment.findMany({ where: { studentId: student.id } });

@@ -12,7 +12,7 @@ npm run build
 
 The reliability benchmark exercises the actual mobile routing, proposal, read, and confirmation code with a mocked provider and synthetic in-memory records. It must not load production records or execute real business writes. It is a regression gate, not an estimate of real-model accuracy or network latency.
 
-The 83 cases cover French, English, Arabic and Tunisian purchase captions; decimal commas; conflicting photo prices; missing/negative/ambiguous amounts; current school reads; sourced school policies; conversational approval attempts; undeclared model tools; unavailable evidence; and proposal editing, cancellation, ownership, concurrent confirmation and replay.
+The 87 cases cover French, English, Arabic and Tunisian purchase captions; decimal commas; conflicting photo prices; missing/negative/ambiguous amounts; current school reads; sourced school policies; conversational approval attempts; undeclared model tools; unavailable evidence; and proposal editing, cancellation, ownership, concurrent confirmation and replay.
 
 ## Action contract
 
@@ -36,3 +36,14 @@ This version does not ingest PDFs, OCR school archives, or create a vector index
 ## Remaining validation
 
 Before a broad pilot, run physical Android checks for reviewing an edited proposal, stale cards on two devices, reconnecting after confirmation, and source refresh after a school note is changed. Use a dedicated test school. Offline passes do not certify every live model answer.
+
+## Production-mode browser regression
+
+Use an isolated checkout without production credentials and an initialized disposable local PostgreSQL database ending in `_test`. Point DATABASE_URL and DIRECT_URL at that database. Run these commands in one shell. The test uses a fake authentication service on localhost and must never share build output with deployment.
+
+```sh
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:34981
+export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=synthetic-key NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-key
+npm run build
+HNIA_BUILT_TEST=1 node --import tsx scripts/testHniaBrowserAndMobileHttp.ts
+```

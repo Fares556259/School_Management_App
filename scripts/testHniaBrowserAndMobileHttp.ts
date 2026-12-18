@@ -47,10 +47,10 @@ async function main() {
     if (req.url === '/auth/v1/user' && req.headers.authorization === `Bearer ${accessToken}`) res.end(JSON.stringify(user));
     else { res.statusCode = 401; res.end(JSON.stringify({ message: 'Invalid synthetic session' })); }
   });
-  await new Promise<void>(resolve => auth.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>(resolve => auth.listen(process.env.HNIA_BUILT_TEST === '1' ? 34981 : 0, '127.0.0.1', resolve));
   const address = auth.address();
   assert(address && typeof address !== 'string');
-  const server = spawn(process.execPath, ['./node_modules/next/dist/bin/next', 'dev', '-H', '127.0.0.1', '-p', String(port)], {
+  const server = spawn(process.execPath, ['./node_modules/next/dist/bin/next', process.env.HNIA_BUILT_TEST === '1' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', String(port)], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-key', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-key',
       SUPABASE_SERVICE_ROLE_KEY: '', GEMINI_API_KEY: '', GOOGLE_API_KEY: '', OPENAI_API_KEY: '',
@@ -110,13 +110,19 @@ async function main() {
       const page = await browser.newPage();
       await page.context().addCookies([{ url: baseURL, name: 'sb-127-auth-token', value: session }]);
       const start = performance.now();
-      page.on('pageerror', error => console.error('Browser exception:', error.name, error.message));
+      const browserErrors: string[] = [];
+      page.on('pageerror', error => browserErrors.push(error.name + ' ' + error.message));
+      page.on('console', event => {
+        if (event.type() === 'error') console.error('Browser error at', event.location().url?.split('?')[0], event.location().lineNumber);
+      });
       await page.goto(`${baseURL}/list/assistant`, { waitUntil: 'domcontentloaded' });
       assert(new URL(page.url()).pathname === '/list/assistant', `Unexpected route: ${page.url()}`);
       assert(!(await page.locator('body').innerText()).includes('FOREIGN-CONVERSATION-SENTINEL'));
       const input = page.getByRole('textbox', { name: 'Message à Hnia', exact: true });
       const send = page.getByRole('button', { name: 'Envoyer le message', exact: true });
       await page.waitForLoadState('networkidle');
+      assert.deepEqual(browserErrors, [], 'Unexpected browser errors on initial load: ' + browserErrors.join(', '));
+      assert.equal(await input.evaluate(element => !!element.closest('.fixed')), false, 'Hnia should open in the full page');
       await input.fill('Chrina pc b 12 DT', { timeout: 15_000 });
       await send.click({ timeout: 15_000 });
       const confirm = page.getByRole('button', { name: 'Confirmer', exact: true });
@@ -125,8 +131,15 @@ async function main() {
       const confirmStarted = performance.now();
       await confirm.click();
       await confirm.waitFor({ state: 'hidden', timeout: 25_000 });
+      const confirmationMs = Math.round(performance.now() - confirmStarted);
+      await page.getByRole('button', { name: 'Nouveau Chat' }).click();
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: /Chrina pc b 12 DT/ }).click();
+      await page.locator('.custom-markdown').getByText('Chrina pc b 12 DT', { exact: true }).waitFor();
+      assert.equal(await confirm.count(), 0, 'Reopened history must not offer a completed confirmation');
       assert.equal(await prisma.expense.count({ where: { schoolId, amount: 12 } }), 1);
-      console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs: Math.round(performance.now() - confirmStarted) }));
+      assert.deepEqual(browserErrors, []);
+      console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }
   } finally {
     server.kill('SIGTERM');

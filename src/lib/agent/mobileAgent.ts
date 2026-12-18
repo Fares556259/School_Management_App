@@ -381,6 +381,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     };
   }
 
+  if (input.conversationId && !input.newConversation && !conversationLookup) {
+    return {
+      success: false, conversationId: input.conversationId, error: 'CONVERSATION_NOT_FOUND',
+      message: outputText(input.language, 'Discussion indisponible. Ouvrez une nouvelle discussion.',
+        'Conversation unavailable. Start a new chat.', 'المحادثة غير متاحة. ابدأ محادثة جديدة.'),
+    };
+  }
+
   const adminName = [admin.name, admin.surname].filter(Boolean).join(" ") || admin.username;
   const schoolName = admin.School?.name || "SnapSchool";
 
@@ -454,7 +462,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   let historyMessages: { role: string; content: string; toolCallId?: string | null }[] = [];
 
   // Format clean user message for DB storage
-  let userMessageForDB = originalUserText;
+  let userMessageForDB = intentMessage;
   if (input.imageBase64) {
     if (!userMessageForDB) {
       if (analyzedDoc?.merchant || analyzedDoc?.title) {
@@ -810,7 +818,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
 
   // Resolve explicit purchases before general chat/history can select an unrelated read.
   // This path only creates a proposal; the expense tool runs exclusively in confirmMobileAction.
-  const purchaseDraft = getPurchaseDraft(originalUserText || transcription || '', analyzedDoc, uploadedImageUrl, Boolean(input.imageBase64));
+  const purchaseDraft = getPurchaseDraft(intentMessage, analyzedDoc, uploadedImageUrl, Boolean(input.imageBase64));
   if (purchaseDraft) {
     if (purchaseDraft.clarification) {
       await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: purchaseDraft.clarification } });
@@ -957,8 +965,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
   const declarations = getMobileDeclarations(intentMessage, previousUserMessage);
   const permittedToolNames = new Set(declarations.map(tool => tool.name));
-  const typedAmounts = explicitCurrencyAmounts(originalUserText || transcription || '');
-  const receivedAmount = explicitReceivedAmount(originalUserText || transcription || '');
+  const typedAmounts = explicitCurrencyAmounts(intentMessage);
+  const receivedAmount = explicitReceivedAmount(intentMessage);
   const proposalArgs = (name: string, args: Record<string, any>) => {
     const value = { ...args };
     if (['record_payment', 'record_parent_payment'].includes(name) && !Array.isArray(value.items)) {
@@ -966,7 +974,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       else delete value.amount;
     } else if (name === 'add_expense' && typedAmounts.length === 1) value.amount = typedAmounts[0];
     if (['create_student', 'update_student'].includes(name)) {
-      if (uploadedImageUrl && /(?:photo|portrait|profil)/iu.test(originalUserText || transcription || '')) value.img = uploadedImageUrl;
+      if (uploadedImageUrl && /(?:photo|portrait|profil)/iu.test(intentMessage)) value.img = uploadedImageUrl;
       else delete value.img;
     }
     return freezeMobileActionArguments(name, value);

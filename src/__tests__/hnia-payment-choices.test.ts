@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { studentPaymentChoices } from '../lib/agent/paymentActions';
 import { buildActionCardMetadata } from '../lib/agent/actionCards';
 const billing:any={success:true,academicYear:'2026-2027',halfBoundaryMonths:true,student:{customTuition:200,tuitionOverrides:{'2026-11':180}},payments:[{month:9,year:2026,status:'PAID',amount:100},{month:11,year:2026,status:'PARTIAL',amount:50}],charges:[{id:'registration',kind:'REGISTRATION',period:'2026-2027',academicYear:'2026-2027',amount:150,paidAmount:150},{id:'bus-nov',kind:'TRANSPORT',period:'2026-11',academicYear:'2026-2027',amount:80,paidAmount:30},{id:'garde',kind:'GARDE',period:'2026-11',academicYear:'2026-2027',amount:70,paidAmount:0},{id:'custom',kind:'CUSTOM_abcdefghijklmnopqrst',categoryName:'Cantine',period:'2026-11',academicYear:'2026-2027',amount:90,paidAmount:0}],bus:{startPeriod:'2026-11',monthlyAmount:90}};
+for (const academicYear of ['', ' ', '0000-0001', '2026', '2026-2026', '2026-2028']) {
+  assert.throws(() => studentPaymentChoices({ ...billing, academicYear }), /année scolaire valide/);
+}
 const choices=studentPaymentChoices(billing);
 assert(!choices.some(c=>c.period==='2026-09'&&c.kind==='TUITION'));
 assert(!choices.some(c=>c.kind==='REGISTRATION'));

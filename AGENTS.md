@@ -110,3 +110,7 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-15 — Assigned the source subjects for all 32 Leaders teachers. See [the change log](docs/agents/change-log.md).
 
 2026-12-15 — Added half-hour timetable sessions for the Leaders schedule. See [the change log](docs/agents/change-log.md).
+
+2026-12-15 — Repaired Hnia chat history, draft handling and purchase parsing locally. See the [change log](docs/agents/change-log.md).
+
+2026-12-18 — Prepared Hnia on the current production base with an academic-year guard. See the [change log](docs/agents/change-log.md).

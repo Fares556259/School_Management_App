@@ -119,3 +119,7 @@ Verb-first Arabizi enrollment can carry a class and full name into the saved dra
 Hnia mobile enrollment opens an editable card even when details are missing. Saving the form prepares an updated confirmation card. The editor is part of the mobile app build.
 
 The native enrollment form groups identity, school and parent, contacts and fees. Month-specific tuition uses school-year options. Supported parent-and-photo messages update the pending enrollment and replace its confirmation card.
+
+Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects unavailable explicit conversation IDs and combines captions with voice transcripts. The sibling mobile client separates composer attachments from card requests. Run npm run benchmark:hnia:reliability for 87 synthetic scenarios. Local PostgreSQL, mobile HTTP and Chromium checks passed. Live model and device checks remain open.
+
+2026-12-18 — Hnia student billing requires a consecutive YYYY-YYYY year for choices, revalidation and execution. The release leaves school settings and stored payments unchanged. The mobile client is a separate release. Use the production-build test in docs/HNIA_RELIABILITY.md for browser acceptance.

@@ -1,9 +1,12 @@
 import { schoolDate, schoolDayRange } from './dataAccuracy';
 
+const currencyPattern = /((?:[-−]\s*)?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d+)(?:[.,]\d+)?)\s*(?:dt|tnd|dinars?|د\.?ت|دينار)(?![a-z])/gi;
+const priceOnly = new RegExp(String.raw`^\s*(?:b|ب|pour|à)?\s*${currencyPattern.source}\s*[.!]?\s*$`, 'i');
+
 /** Only explicit currency amounts from this turn may override document extraction. */
 export function explicitCurrencyAmounts(message: string): number[] {
-  return [...message.matchAll(/(-?\d+(?:[.,]\d+)?)\s*(?:dt|tnd|dinars?|د\.?ت|دينار)(?![a-z])/gi)]
-    .map(match => Number(match[1].replace(',', '.')));
+  return [...message.matchAll(currencyPattern)]
+    .map(match => Number(match[1].replace(/\s/g, '').replace('−', '-').replace(',', '.')));
 }
 
 export function getPurchaseDraft(message: string, document?: any, imageUrl?: string, hasImage = false):
@@ -11,7 +14,7 @@ export function getPurchaseDraft(message: string, document?: any, imageUrl?: str
   const amounts = explicitCurrencyAmounts(message);
   if (/^\s*(?:combien|montre|affiche|liste|consulte|show|list|how much|quel est|quelle est)/i.test(message)) return null;
   const purchase = /(?:(?:^|\s)(?:chrina|chrit|chraw|achet[ée]|acheté|bought|purchased)(?=\s|$)|شرينا|شريت)/i.test(message);
-  const priceCaption = hasImage && /^\s*(?:b|ب|pour|à)?\s*-?\d+(?:[.,]\d+)?\s*(?:dt|tnd|dinars?|دينار|د\.?ت)\s*[.!]?\s*$/i.test(message);
+  const priceCaption = hasImage && priceOnly.test(message);
   const receiptOnly = hasImage && !message.trim() && document?.documentType === 'EXPENSE_RECEIPT';
   if (!purchase && !priceCaption && !receiptOnly) return null;
   // More detailed accounting instructions stay with the full, confirmation-gated parser.
@@ -32,7 +35,7 @@ export function getPurchaseDraft(message: string, document?: any, imageUrl?: str
   const yesterday = /\b(?:hier|yesterday|elbere7|lbere7)\b|البارح/i.test(message);
   const captionTitle = message
     .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '').replace(/\b(?:hier|yesterday|elbere7|lbere7|aujourd'hui|today)\b|البارح/gi, '')
-    .replace(/(-?\d+(?:[.,]\d+)?)\s*(?:dt|tnd|dinars?|د\.?ت|دينار)(?![a-z])/gi, '')
+    .replace(currencyPattern, '')
     .replace(/^(?:chrina|chrit|chraw|achet[ée]|bought|purchased|sajjelli|qayedli|شرينا|شريت)\s*/i, '')
     .replace(/^(?:ajoute|enregistre|add|record)\s+(?:une?\s+|an?\s+)?(?:d[ée]pense|achat|expense)\s*(?:pour|de|for)?\s*/i, '')
     .replace(/\s+(?:b|ب|pour|à|for|de)\s*$/i, '').replace(/^(?:b|ب|pour|à)\s*$/i, '').trim();
