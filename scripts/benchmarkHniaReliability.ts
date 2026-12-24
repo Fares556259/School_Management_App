@@ -69,7 +69,7 @@ async function main() {
       });
     }
     replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', (options: any) => options.generationConfig?.maxOutputTokens === 256
-      ? { generateContent: async () => ({ response: { text: () => 'b 15 DT' } }) }
+      ? { generateContent: async (parts: any[]) => { assert.equal(parts[0].inlineData.mimeType, 'audio/mpeg'); return { response: { text: () => 'b 15 DT' } }; } }
       : options.generationConfig?.responseMimeType === 'application/json'
       ? { generateContent: async () => ({ response: { text: () => JSON.stringify({ documentType: 'GENERAL', title: 'Ordinateur portable', amount: 300, summary: 'Synthetic object photo' }) } }) }
       : { startChat: () => ({ sendMessage: async () => ({ response: { functionCalls: () => injectedCall ? [injectedCall] : [], text: () => 'Bonjour. Précisez votre demande.' } }) }) });
@@ -85,7 +85,7 @@ async function main() {
       assert.equal(card.arguments.title, 'pc');
     });
     await check('purchase-routing', 'Text and voice share one turn', async () => {
-      const response = await runMobileAgent({ ...context, userMessage: 'Chrina pc', audioBase64: 'c3ludGhldGlj' });
+      const response = await runMobileAgent({ ...context, userMessage: 'Chrina pc', audioMimeType: 'audio/mpeg', audioBase64: 'c3ludGhldGlj' });
       assert.equal(lastUserMessage, 'Chrina pc\nb 15 DT');
       assert.equal((response.pendingConfirmation as any)?.arguments.amount, 15);
     });

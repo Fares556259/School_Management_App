@@ -290,3 +290,7 @@ The mobile form follows the web sections for identity, class and parent, contact
 Reapplied Hnia reliability changes on the production base to retain existing timetable, teacher and class work. Guarded studentPaymentChoices in src/lib/agent/paymentActions.ts against invalid years. Added payment choice and PostgreSQL continuation regressions, including invalidation after review. No school configuration change, production data write, migration or mobile release.
 
 Passed typecheck, 28 Hnia test entries, 87 offline scenarios and the optimized build. The first standalone check lacked a database URL and was rerun with the disposable local database. Next development mode showed an intermittent chunk syntax error in Chromium. Four production-mode browser and mobile API runs passed using local PostgreSQL and synthetic authentication. Confirm the release alias after promotion and verify live AI-provider behavior separately.
+
+## 2026-12-24 — Mobile voice release
+
+The backend forwards MPEG, WebM and FLAC audio formats to transcription. The mocked reliability benchmark checks MPEG input. The installed A56 app showed the spoken greeting and Hnia's reply before release. Both platform bundles exported and 113 mobile tests and 87 backend scenarios passed.

@@ -186,6 +186,12 @@ RULES:
   const cleanMime = (mimeType || "").toLowerCase();
   const normalizedMime = cleanMime.includes("m4a") || cleanMime.includes("mp4")
     ? "audio/mp4"
+    : /mpeg|mp3/.test(cleanMime)
+    ? "audio/mpeg"
+    : cleanMime.includes("webm")
+    ? "audio/webm"
+    : cleanMime.includes("flac")
+    ? "audio/flac"
     : cleanMime.includes("aac")
     ? "audio/aac"
     : cleanMime.includes("wav")
