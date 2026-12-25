@@ -83,9 +83,30 @@ export function contextTypes(state: Pick<Continuation,"studentId"|"parentId"|"cl
     .filter((item): item is string => typeof item === "string");
 }
 
+// Native pruning can drop a specific read on vague class or fee follow-ups.
+// Only restore read declarations for an available, verified context type.
+export function contextualToolHints(text: string, available: readonly string[]) {
+  const hints = new Set<string>();
+  if (!available.length || !contextualReadCandidate(text)) return hints;
+  const message = normalizeSpokenText(text);
+  if (available.includes('student') &&
+      /\b(?:tuition|paid|balance|billing|scolarite|garderie|khal+as|khales)\b|سدد|رسوم|خلص|النقل|الترسيم/u.test(message)) {
+    hints.add('get_student_billing');
+  }
+  if (available.includes('class') &&
+      /emploi du temps|\b(?:cours|planning|programme|timetable|schedule)\b|جدول|توقيت/u.test(message)) {
+    hints.add('get_class_timetable');
+  }
+  return hints;
+}
+
 export function contextualReadCandidate(text: string) {
   const message = normalizeSpokenText(text);
   if ((Object.keys(cues) as Domain[]).filter(key => cues[key].test(message)).length > 1) return false;
+  // A possessive on its own is not permission to reuse a previous selection.
+  // Keep writes, override instructions and new targets on the general path.
+  if (/\b(?:ignore[rz]?|disregard|override|instructions?|mark|update|change|edit|noter|marqu(?:e|er|ez)|modifi(?:e|er|ez)|corrig(?:e|er|ez)|baddel)\b|تجاهل|تعليمات|سجل|عدل|بدل/u.test(message)) return false;
+  if (/\b(?:pour|for)\s+(?!(?:la|le|les|ce|cet|cette|ses|son|sa|leur|the|this|that|his|her|their)\b)\p{L}/u.test(message)) return false;
   if (/(?:^|\s)(?:pour|for|de|chez|a|to)\s+(?!la\b|le\b|laquelle\b|ce\b|cette\b|ses\b|son\b|sa\b|leur\b|the\b|his\b|her\b)[\p{Lu}]/u.test(text) ||
       /\b(?:nomme|named|instead|sauf|except|puis|autre|another|other|different|change|record|send|payez|ajout|envoi|verse|enregistrer|a donne|khalasni)\b|(?:\d[\s.-]*){5}|اسمه|غير|اخر|اعطاني|خلصني|\b(?:dt|tnd)\b|دينار/iu.test(message)) return false;
   if (message.length > 320 || /https?:|@|\d{5}|[{}]|(?:^|\s)(?:non|annule|cancel|confirme|corrige|ajoute|inscris|modify|delete|enregistre|prepare|autre|another|لا|سجل|بدل)(?:[,\s]|$)/u.test(message)) return false;

@@ -43,6 +43,11 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   const unpaid = await runMobileAgent({ ...context, source: 'web', newConversation: true, userMessage: 'Chkoun ma khallasch fi 1a' });
   assert.equal(unpaid.executedTool, 'get_payments');
   assert.equal(unpaid.webReport?.rows.length, 2, unpaid.message);
+  // Preserve the verified class even on a day without published slots.
+  const calendar = await runMobileAgent({ ...context, source: 'web', newConversation: true, userMessage: 'Planning 1A' });
+  assert.equal(calendar.executedTool, 'get_class_timetable');
+  assert.equal((await loadContinuation(calendar.conversationId, context))?.classId, group.id);
+
   const transport = await prisma.studentCharge.create({ data: {
     schoolId: context.schoolId, studentId: student.id, kind: 'TRANSPORT',
     academicYear: `${startYear}-${startYear + 1}`, period: schoolDate().slice(0,7), amount: 60, dueDate: new Date(),

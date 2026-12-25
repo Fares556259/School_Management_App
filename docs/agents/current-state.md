@@ -145,3 +145,5 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 2026-12-25 — Hnia web supports direct PDF printing and download for confirmed student payments, linked income rows and the full daily cash register. Older daily cards can refresh the original date in place. Printing reads the posted record without confirming a payment again. Browsers without a PDF viewer can download the document.
 
 2026-12-25 — Hnia engineering update. Exact follow-ups resolve verified school context. Focused prompts reduce declarations for single-domain turns. Named tuition and transport splits can be corrected on a replacement card before confirmation. The existing model chain remains active. No paid trials, schema changes, mobile binary, or school configuration updates. See [workflow controls and evaluation](hnia-workflows.md).
+
+2026-12-25 — [Hnia benchmark](hnia-benchmark.md) completed. Terra scored 301/305 with the revised prompt, Luna 267/305. Terra is configured for Horizon in local development only. No new production variables or rollout. The read selector retains all 200 expected lookups and timetable reads retain the verified class for follow-ups.

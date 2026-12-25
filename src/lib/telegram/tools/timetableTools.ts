@@ -142,6 +142,7 @@ export async function getClassTimetableTool(
   return {
     found: true,
     class: targetClass.name,
+    classId: targetClass.id,
     isDraft,
     ...(day && { selectedDay: day }),
     totalSessions: slots.length,

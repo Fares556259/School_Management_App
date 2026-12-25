@@ -6,7 +6,7 @@ import { webAttendanceTurn } from "./webAttendance";
 import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { planContextualRead } from './structuredIntent';
-import { boundedHistory, contextTypes, focusedPrompt, focusTools } from './decisionRouter';
+import { boundedHistory, contextualToolHints, contextTypes, focusedPrompt, focusTools } from './decisionRouter';
 import { transcriptionTrialEnabled, trialTranscript } from './voiceProvider';
 import { measuredCall, measureTurn, routeUsage } from './usage';
 import { explicitReceivedAmount, resolveSemanticIntent } from './semanticIntent';
@@ -100,7 +100,16 @@ const VOICE_CANDIDATE_MODELS = [
  * - Focused school queries → relevant tools.
  * - Ambiguous queries / follow-ups (e.g. "Go", "Oui", "Fais-le") → top 16 universal tools so actions are never blocked.
  */
-export function getMobileDeclarations(userMessage: string, previousUserMessage?: string): any[] {
+export function getMobileDeclarations(userMessage: string, previousUserMessage?: string, available: readonly string[] = []): any[] {
+  const tools = selectMobileDeclarations(userMessage, previousUserMessage);
+  const hints = contextualToolHints(userMessage, available);
+  for (const tool of tools) hints.delete(tool.name);
+  if (!hints.size) return tools;
+  return tools.concat(getGeminiFunctionDeclarations().filter(tool =>
+    hints.has(tool.name) && READ_ONLY_ACTIONS.has(tool.name) && !requiresActionConfirmation(tool.name, TOOLS[tool.name])));
+}
+
+function selectMobileDeclarations(userMessage: string, previousUserMessage?: string): any[] {
   const current = (userMessage || "").trim();
   // Explicit continuations can reuse the previous user's domain. Bare confirmations
   // still go through the action-card endpoint, and model text never selects tools.
@@ -968,7 +977,9 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const candidateModels = getAvailableModels(getMobileHniaModels());
   // Select tools from the actual request, never from vision output or assistant prose.
   const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
-  const allowed = exactRead ? [] : getMobileDeclarations(intentMessage, previousUserMessage);
+  const verifiedTypes = plainTurn && activeState?.intent === 'read' && activeState.phase === 'ready' &&
+    !activeState.proposalId && !activeState.proposalIds?.length ? contextTypes(activeState) : [];
+  const allowed = exactRead ? [] : getMobileDeclarations(intentMessage, previousUserMessage, verifiedTypes);
   const { tools: declarations, domain } = plainTurn && process.env.HNIA_DISABLE_FOCUSED_TOOLS !== "1"
     ? focusTools(intentMessage, allowed) : { tools: allowed, domain: "general" };
   const permittedToolNames = new Set<string>(declarations.map(tool => tool.name));

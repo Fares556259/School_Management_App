@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { boundedHistory, contextualReadCandidate, focusTools, quickSchoolRead } from '../lib/agent/decisionRouter';
-import { classifyFollowup, plannerForSchool } from '../lib/agent/plannerProvider';
+import { classifyFollowup, plannerForSchool, plannerKey } from '../lib/agent/plannerProvider';
 import { caseInput, gradeDecision, plannerCases, plannerCorpus } from '../lib/agent/evals/plannerCases';
 import { parseLineCorrection, parseTuitionTransport, supportedPaymentLines } from '../lib/agent/paymentSplit';
 import { measureTurn, measuredCall, tokenUsage } from '../lib/agent/usage';
@@ -73,13 +73,23 @@ test('split allocation checks totals in millimes, accepts either order and rejec
 
 test('new providers require explicit activation and school membership', () => {
   const env = { ...process.env, HNIA_EXPERIMENT_STRUCTURED_INTENT: '1', HNIA_PLANNER_MODEL: 'gpt-6-luna',
-    OPENAI_API_KEY: 'synthetic', HNIA_PLANNER_SCHOOLS: 'a, b' };
+    OPENAI_API_KEY: 'synthetic', HNIA_OPENAI_API_KEY: '', HNIA_PLANNER_SCHOOLS: 'a, b' };
   assert.equal(plannerForSchool('a','gemini-test',env),'gpt-6-luna');
   assert.equal(plannerForSchool('a','gemini-test',{ ...env, HNIA_EXPERIMENT_STRUCTURED_INTENT: '0' }),undefined);
   assert.equal(plannerForSchool('a','gemini-test',{ ...env, HNIA_PLANNER_SCHOOLS: '' }),undefined);
   assert.equal(plannerForSchool('b','gemini-test',{ ...env, OPENAI_API_KEY: '' }),undefined);
   assert.equal(plannerForSchool('other','gemini-test',env),undefined);
   assert.equal(plannerForSchool('b','gpt-6-luna',{ ...env, HNIA_PLANNER_MODEL: '' }),undefined);
+});
+
+test('Terra can run with a dedicated school-scoped key, without enabling other features', () => {
+  const env: NodeJS.ProcessEnv = { NODE_ENV: 'test', HNIA_EXPERIMENT_STRUCTURED_INTENT: '1', HNIA_PLANNER_MODEL: 'gpt-6.1-terra',
+    HNIA_PLANNER_SCHOOLS: 'demo', HNIA_OPENAI_API_KEY: 'dedicated' };
+  assert.equal(plannerForSchool('demo', 'gemini-test', env), 'gpt-6.1-terra');
+  assert.equal(plannerForSchool('another', 'gemini-test', env), undefined);
+  assert.equal(plannerKey('gpt-6.1-terra', { ...env, OPENAI_API_KEY: 'shared' }), 'dedicated');
+  assert.equal(plannerKey('gemini-test', env), undefined);
+  assert.equal(plannerForSchool('demo','gemini-test',{ ...env, HNIA_OPENAI_API_KEY: '' }),undefined);
 });
 
 test('planner adapters accept only complete structured responses with no identity or writes', async () => {
@@ -90,7 +100,8 @@ test('planner adapters accept only complete structured responses with no identit
     const plan = { intent: 'grades', target: 'verified_context' };
     const input = { message: 'Ses notes ?', available: ['student'] };
     for (const model of ['gpt-6-luna', 'gpt-6.1-terra', 'claude-haiku-5-5']) {
-      for (const value of [plan, { ...plan, studentId: 'foreign' }, { ...plan, intent: 'student_payment' }, null]) {
+      for (const value of [plan, { ...plan, studentId: 'foreign' }, { ...plan, intent: 'student_payment' },
+        { ...plan, intent: 'other' }, { ...plan, target: 'other' }, null]) {
         globalThis.fetch = async (_url, request) => {
           const body = JSON.parse(String(request?.body));
           assert(!body.tools && !body.history);
