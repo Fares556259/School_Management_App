@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft';
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
 import { attendanceLookup } from '../lib/agent/webAttendance';
-import { buildWebReport } from '../lib/agent/webReports';
+import { buildWebReport, cashReportDay } from '../lib/agent/webReports';
 import { calendarDay } from '../lib/agent/schoolCalendar';
 import { calendarClarification, schoolFollowup, tuitionPeriod } from '../lib/agent/webReadQueries';
 import { paymentQuestion, tuitionQuestion } from '../lib/agent/webBilling';
@@ -43,6 +43,29 @@ test('monthly balances keep outstanding amounts, paid counts and actionable stud
   assert.doesNotMatch(JSON.stringify(report), /private/);
   const empty = buildWebReport('get_daily_caisse', {}, { summary: { netCashBalance: 0 } }, 'test');
   assert.equal(empty?.highlight, '0 DT');
+});
+
+test('daily cash reports expose only original receipt references and a verified calendar day', () => {
+  const subtitle = 'vendredi 25 décembre 2026';
+  const report = buildWebReport('get_daily_caisse', {}, {
+    date: subtitle, cashDate: '2026-12-25', summary: { netCashBalance: 11 },
+    incomesDetail: [
+      { title: 'Tuition', category: 'Tuition', amount: 11, receiptId: 'r-1', referenceId: 'private' },
+      { title: 'Tuition', category: 'Tuition', amount: 11, receiptId: 'r-2' },
+      { title: 'Manual', amount: 11 }, { title: 'Invalid', amount: 11, receiptId: '../private' },
+    ],
+    expensesDetail: [{ title: 'Expense', amount: 33, receiptId: 'r-1' }],
+  }, 'test')!;
+  assert.deepEqual(report.rows.map(r => r.receiptId), ['r-1', 'r-2', undefined, undefined, undefined]);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+  assert.equal(cashReportDay(report), '2026-12-25');
+  const old = { ...report, cashDate: undefined };
+  assert.equal(cashReportDay(old), '2026-12-25');
+  assert.equal(cashReportDay({ ...old, subtitle: 'lundi 1 février 2027' }), '2027-02-01');
+  assert.equal(cashReportDay({ ...old, subtitle: 'mardi 1 février 2027' }), undefined);
+  assert.equal(cashReportDay({ ...old, subtitle: 'aujourd’hui' }), undefined);
+  assert.equal(cashReportDay({ ...report, cashDate: '2026-02-29' }), undefined);
+  assert.equal(cashReportDay({ ...report, title: 'Bilan financier' }), undefined);
 });
 
 test('old web replies no longer show raw metadata and Telegram formatting', () => {

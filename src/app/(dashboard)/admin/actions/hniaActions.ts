@@ -8,6 +8,8 @@ import { confirmMobileAction } from '@/lib/agent/mobileConfirmation';
 import { parseStudentSelection, selectStudent } from '@/lib/agent/studentSelection';
 import { selectWebReportRow } from "@/lib/agent/webAttendance";
 import { schoolDate } from '@/lib/agent/dataAccuracy';
+import { getDailyCaisseTool } from '@/lib/telegram/tools/financeTools';
+import { buildWebReport } from '@/lib/agent/webReports';
 import { birthdayIssue } from '@/lib/agent/enrollmentValidation';
 import { outputText } from '@/lib/agent/outputLanguage';
 import { loadContinuation } from '@/lib/agent/continuation';
@@ -117,6 +119,31 @@ export async function transcribeHniaWebNote(form: FormData) {
 
 export async function decideHniaWebAction(input: z.input<typeof decisionSchema>) {
   return confirmMobileAction({ ...decisionSchema.parse(input), ...await authorizedContext() });
+}
+
+// Old cards have a tool call ID but no receipt ID. Never replay the payment to retrieve it.
+export async function getHniaWebReceiptId(id: string) {
+  const { schoolId, adminId } = await authorizedContext();
+  const call = await prisma.aIToolCall.findFirst({
+    where: { id: z.string().min(1).max(128).parse(id), toolName: 'record_payment', requiresConfirm: true, status: 'EXECUTED',
+      conversation: { adminId, admin: { schoolId, status: 'active' } } },
+    select: { arguments: true },
+  });
+  const args = z.object({ studentNameOrId: z.string().min(1) }).safeParse(call?.arguments);
+  if (!args.success) return null;
+  const receipt = await prisma.studentBillingReceipt.findFirst({
+    where: { schoolId, idempotencyKey: 'hnia-' + id, studentId: args.data.studentNameOrId },
+    select: { id: true },
+  });
+  return receipt?.id ?? null;
+}
+
+export async function refreshHniaCashDay(day: string) {
+  const context = await authorizedContext();
+  const date = z.string().date().parse(day);
+  if (date > schoolDate()) return;
+  const data = await getDailyCaisseTool({ date }, { ...context, adminName: 'Admin', language: 'fr', web: true });
+  return buildWebReport('get_daily_caisse', { date }, data, '');
 }
 
 export async function selectHniaWebStudent(input: unknown, language: string = 'fr') {

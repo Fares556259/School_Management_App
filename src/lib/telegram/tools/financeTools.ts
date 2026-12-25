@@ -1049,12 +1049,13 @@ export async function getDailyCaisseTool(
         schoolId: context.schoolId,
         date: range,
       },
-      select: { id: true, title: true, amount: true, category: true },
+      select: { title: true, amount: true, category: true, referenceType: true, referenceId: true },
     }),
-    // 2. Total expenses today
+    // Match the cash register PDF. Deferred revenue adjustments are not cash outflows.
     prisma.expense.findMany({
       where: {
         schoolId: context.schoolId,
+        category: { not: "Deferred Revenue Gap" },
         date: range,
       },
       select: { id: true, title: true, amount: true, category: true },
@@ -1088,6 +1089,14 @@ export async function getDailyCaisseTool(
     }),
   ]);
 
+  // Only link posted student receipts. Manual income and expenses have no student receipt.
+  const receiptIds = context.web ? [...new Set(incomesToday.flatMap(row =>
+    row.referenceType === "StudentBillingReceipt" && row.referenceId ? [row.referenceId] : [],
+  ))] : [];
+  const receipts = new Set(receiptIds.length ? (await prisma.studentBillingReceipt.findMany({
+    where: { schoolId: context.schoolId, id: { in: receiptIds } }, select: { id: true },
+  })).map(r => r.id) : []);
+
   const totalIncomes = incomesToday.reduce((sum, inc) => sum + inc.amount, 0);
   const totalExpenses = expensesToday.reduce((sum, exp) => sum + exp.amount, 0);
   const netCaisse = totalIncomes - totalExpenses;
@@ -1097,6 +1106,7 @@ export async function getDailyCaisseTool(
   );
 
   return {
+    ...(context.web && { cashDate: date }),
     date: targetDate.toLocaleDateString("fr-FR", { timeZone: "Africa/Tunis", weekday: "long", day: "numeric", month: "long", year: "numeric" }),
     summary: {
       totalIncomes: `${totalIncomes} DT`,
@@ -1108,6 +1118,7 @@ export async function getDailyCaisseTool(
       unexcusedAbsencesCount: unexcusedAbsences.length,
     },
     incomesDetail: incomesToday.map((i) => ({
+      ...(i.referenceType === "StudentBillingReceipt" && i.referenceId && receipts.has(i.referenceId) && { receiptId: i.referenceId }),
       title: i.title,
       amount: `${i.amount} DT`,
       category: i.category,

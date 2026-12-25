@@ -138,3 +138,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Hnia student enrollment validation and safe draft correction. See [the change log](docs/agents/change-log.md) for verification and recovery limits.
 
 2026-12-25 — Hnia now uses the shared student profile dialog and monthly tuition grid. See [the change log](docs/agents/change-log.md) for confirmation behavior and verification.
+
+2026-12-25 — Hnia now prints original student receipts and daily cash registers on the web. See the [change log](docs/agents/change-log.md) for older chats and browser checks.

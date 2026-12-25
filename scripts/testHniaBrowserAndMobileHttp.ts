@@ -115,7 +115,7 @@ async function main() {
         warmLookupMs: Math.round(performance.now() - warmStarted) }));
     } finally { await mobile.dispose(); }
 
-    const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+    const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
       const page = await browser.newPage({ locale: 'fr-FR' });
       await page.context().addCookies([
@@ -645,6 +645,96 @@ async function main() {
       assert.equal((await prisma.aIToolCall.findUniqueOrThrow({ where: { id: failedCard.toolCallId } })).status, 'FAILED');
       assert.equal(await recover.count(), 0);
       console.log(JSON.stringify({ check: 'enrollment_validation_recovery_and_confirmation', result: 'passed' }));
+      // Persist a synthetic cheque, then reopen the original receipt from both Hnia views.
+      // Intercept only the native print prompt. Keep the real PDF generation, fetch and frame.
+      await page.addInitScript(() => {
+        const getWindow = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!.get!;
+        Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { get() {
+          if (!this.hasAttribute('data-hnia-print')) return getWindow.call(this);
+          const frame = this;
+          return { print() { frame.dataset.printed = String(Number(frame.dataset.printed ?? 0) + 1); } };
+        } });
+      });
+      await page.context().addCookies([{ url: baseURL, name: 'NEXT_LOCALE', value: 'fr' }]);
+      await page.reload({ waitUntil: 'networkidle' });
+      await fresh.click();
+      await ask('Impayés du mois');
+      await latest.getByRole('button', { name: /Préparer un paiement.*Famille Démo/ }).click();
+      const printCard = log.getByRole('button', { name: 'Imprimer le reçu', exact: true });
+      await confirm.waitFor();
+      assert.equal(await printCard.count(), 0);
+      await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+      await page.getByRole('spinbutton').first().fill('11');
+      await log.getByRole('combobox').selectOption('Chèque');
+      await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await confirm.click();
+      await printCard.waitFor();
+      assert.doesNotMatch(await log.innerText(), /Aucun paiement effectué/);
+      const receipt = await prisma.studentBillingReceipt.findFirstOrThrow({ where: { schoolId, studentId: pupil.id, amount: 11 } });
+      assert.equal(receipt.paymentMethod, 'Chèque');
+      const receiptPath = '/api/admin/student-billing/receipt/' + receipt.id;
+      const printPDF = async (button: typeof printCard, path: string) => {
+        const [response] = await Promise.all([page.waitForResponse(baseURL + path), button.click()]);
+        assert.equal(response.status(), 200);
+        assert.match(response.headers()['content-type'], /^application\/pdf/);
+        const preview = page.locator('dialog[open]').filter({ has: page.locator('iframe[data-hnia-print]') });
+        await preview.locator('iframe[data-printed="1"]').waitFor({ timeout: 10000 });
+        const download = preview.getByRole('link', { name: 'Télécharger' });
+        assert.equal(await download.evaluate(async element => {
+          const file = await (await fetch((element as HTMLAnchorElement).href)).blob();
+          return file.slice(0, 5).text();
+        }), '%PDF-');
+        await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+        await preview.locator('iframe[data-printed="2"]').waitFor();
+        await preview.getByRole('button', { name: 'Fermer' }).click();
+        await preview.waitFor({ state: 'hidden' });
+      };
+      await printPDF(printCard, receiptPath);
+      await ask('Caisse du jour');
+      const rowPrint = latest.getByRole('button', { name: /Imprimer le reçu.*Famille Démo/ });
+      await rowPrint.waitFor();
+      assert.equal(await latest.getByRole('button', { name: /^Imprimer le reçu/ }).count(), 2);
+      await printPDF(rowPrint, receiptPath);
+      await printPDF(latest.getByRole('button', { name: 'Imprimer la caisse' }), '/api/admin/cash-register/pdf?date=' + schoolDate());
+      await page.setViewportSize({ width: 320, height: 640 });
+      assert(await log.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Receipt controls overflow the chat');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const savedCash = await prisma.conversation.findFirstOrThrow({ where: { schoolId, userId: adminId }, orderBy: { updatedAt: 'desc' } });
+      const legacy = JSON.parse(JSON.stringify(savedCash.messages));
+      const cash = legacy.at(-1).report;
+      assert.equal(cash.cashDate, schoolDate());
+      delete cash.cashDate;
+      for (const row of cash.rows) delete row.receiptId;
+      await prisma.conversation.update({ where: { id: savedCash.id }, data: { title: 'Synthetic receipt history', messages: legacy } });
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: 'Historique', exact: true }).click();
+      await page.getByRole('button', { name: /Synthetic receipt history/ }).click();
+      await printPDF(printCard, receiptPath);
+      assert.equal(await rowPrint.count(), 0);
+      await latest.getByRole('button', { name: 'Actualiser pour voir les reçus' }).click();
+      await printPDF(rowPrint, receiptPath);
+      // Recover from an unavailable PDF without replaying confirmation. Browsers
+      // without built-in PDF support should still receive a downloadable file.
+      await page.evaluate(() => { Object.defineProperty(navigator, 'pdfViewerEnabled', { value: false }); });
+      await page.route(baseURL + receiptPath, route => route.fulfill({ status: 404 }), { times: 1 });
+      await rowPrint.click();
+      const unavailable = page.getByRole('dialog', { name: 'Reçu de paiement' });
+      await unavailable.getByRole('alert').waitFor();
+      assert.equal(await unavailable.getByRole('link').count(), 0);
+      await unavailable.getByRole('button', { name: 'Réessayer' }).click();
+      const fallbackDownload = unavailable.getByRole('link', { name: 'Télécharger' });
+      await fallbackDownload.waitFor();
+      assert.equal(await unavailable.locator('iframe').count(), 0);
+      assert.match(await fallbackDownload.getAttribute('href') ?? '', /^blob:/);
+      await unavailable.getByRole('button', { name: 'Fermer' }).click();
+      const foreignStudent = await prisma.student.findFirstOrThrow({ where: { schoolId: another } });
+      const foreignReceipt = await prisma.studentBillingReceipt.create({ data: { schoolId: another, studentId: foreignStudent.id,
+        paymentMethod: 'Chèque', idempotencyKey: randomUUID(), paidAt: new Date(), amount: 11, allocations: {} } });
+      assert.equal((await page.request.get(baseURL + '/api/admin/student-billing/receipt/' + foreignReceipt.id)).status(), 404);
+      assert.equal(await prisma.studentBillingReceipt.count({ where: { schoolId } }), 2);
+      assert.equal(await prisma.payment.count({ where: { schoolId, studentId: pupil.id } }), 1);
+      console.log(JSON.stringify({ check: 'hnia_receipt_cash_register_and_history', result: 'passed' }));
+      await page.context().addCookies([{ url: baseURL, name: 'NEXT_LOCALE', value: 'en' }]);
       await page.goto(baseURL + '/list/students', {waitUntil:'networkidle'});
       await page.getByRole('button', {name:/Add New Student/i}).first().click();
       const add = page.getByRole('dialog', {name:/Add New Student/i});

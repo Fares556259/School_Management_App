@@ -5,10 +5,11 @@ export type WebReport = {
   kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable" | "stats";
   title: string;
   subtitle?: string;
+  cashDate?: string;
   total?: number;
   highlight?: string;
   metrics?: { label: string; value: string }[];
-  rows: { day?: string; label: string; detail?: string; value?: string; studentId?: string; prompt?: string }[];
+  rows: { receiptId?: string; day?: string; label: string; detail?: string; value?: string; studentId?: string; prompt?: string }[];
   readId?: string;
   more?: boolean;
   forAttendance?: boolean;
@@ -31,6 +32,27 @@ const metrics = (...pairs: [string, unknown][]) => pairs.filter(([, value]) => v
 const label = (value: unknown) => typeof value === 'string' ? value : '';
 const status = (key: string) => ({ ABSENT: "Absent", LATE: "Retard", PRESENT: "Présent" } as Record<string,string>)[key] || "—";
 
+// Older web threads kept only this exact French date. Never substitute today or
+// match a historical transaction by student name, amount or row position.
+export function cashReportDay(report: WebReport) {
+  if (report.kind !== "cash" || report.title !== "Caisse du jour") return;
+  if (report.cashDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(report.cashDate)) return;
+    const date = new Date(report.cashDate + "T12:00:00Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== report.cashDate) return;
+    return report.cashDate;
+  }
+  const subtitle = report.subtitle ?? "";
+  const match = /^\p{L}+ (\d{1,2}) (\p{L}+) (\d{4})$/u.exec(subtitle);
+  if (!match) return;
+  const months = "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(" ");
+  const month = months.indexOf(match[2]) + 1;
+  if (!month) return;
+  const day = match[3] + "-" + String(month).padStart(2, "0") + "-" + match[1].padStart(2, "0");
+  const date = new Date(day + "T12:00:00Z");
+  if (date.toLocaleDateString("fr-FR", { timeZone: "Africa/Tunis", weekday: "long", day: "numeric", month: "long", year: "numeric" }) === subtitle) return day;
+}
+
 export function buildWebReport(tool: string, args: RecordData, data: RecordData, readId: string, pickTimetable?: { day?: string }): WebReport | undefined {
   if (!data || data.error || data.success === false || data.found === false) return;
   const summary = data.summary || {};
@@ -42,10 +64,13 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       rows: [{ label: "Enseignants", value: String(data.teachers) }, { label: "Personnel", value: String(data.staff) }] };
   }
   if (tool === 'get_daily_caisse' && data.summary) {
-    return { kind: "cash", title: "Caisse du jour", subtitle: data.date,
+    return { kind: "cash", title: "Caisse du jour", subtitle: data.date, cashDate: data.cashDate,
       highlight: dt(summary.netCashBalance),
       metrics: metrics(["Recettes", dt(summary.totalIncomes)], ["Dépenses", dt(summary.totalExpenses)], ["Paiements", summary.paymentsCount]),
-      rows: [...(data.incomesDetail || []).map((r: RecordData) => ({ label: r.title, detail: r.category, value: "+ " + dt(r.amount) })),
+      rows: [...(data.incomesDetail || []).map((r: RecordData) => ({
+        label: r.title, detail: r.category, value: "+ " + dt(r.amount),
+        ...(typeof r.receiptId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(r.receiptId) && { receiptId: r.receiptId }),
+      })),
         ...(data.expensesDetail || []).map((r: RecordData) => ({ label: r.title, detail: r.category, value: "− " + dt(r.amount) }))] };
   }
   if (tool === 'get_financial_summary') {

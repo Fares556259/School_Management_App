@@ -548,6 +548,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
 
   // 5. Tool Context
   const context: ToolContext = {
+    web: input.source === 'web',
     schoolId: input.schoolId,
     adminId: input.adminId,
     adminName,

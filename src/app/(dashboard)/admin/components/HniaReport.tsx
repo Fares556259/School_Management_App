@@ -3,12 +3,15 @@
 import { useState } from "react";
 import HniaTimetable from "./HniaTimetable";
 import { CalendarDays, Info, ArrowRight, ChevronDown, ChevronRight, ChevronUp, Clock3, ReceiptText, UserMinus, Wallet } from "lucide-react";
-import type { WebReport } from "@/lib/agent/webReports";
+import HniaPrint from "./HniaPrint";
+import { refreshHniaCashDay } from "../actions/hniaActions";
+import { schoolDate } from "@/lib/agent/dataAccuracy";
+import { cashReportDay, type WebReport } from "@/lib/agent/webReports";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 export type RowTask = "profile" | "payment" | "absence" | "attendanceHistory" | "collect" | "billing";
 
-export default function HniaReport({ report, active, busy, send, select }: {
+export default function HniaReport({ report: initial, active, busy, send, select }: {
   report: WebReport;
   active: boolean;
   busy: boolean;
@@ -18,7 +21,17 @@ export default function HniaReport({ report, active, busy, send, select }: {
   const { locale } = useLanguage();
   const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
   const [expanded, setExpanded] = useState(false);
+  const [update, setUpdate] = useState<{ original: WebReport; report?: WebReport; failed?: boolean }>();
+  const current = update?.original === initial ? update : undefined;
+  const report = current?.report ?? initial;
   const { title, subtitle, highlight, rows, metrics, readId, kind, forAttendance } = report;
+  const day = cashReportDay(report);
+  const refreshing = current && !current.failed && !current.report;
+  async function refresh(date: string) {
+    setUpdate({ original: initial });
+    const fresh = await refreshHniaCashDay(date).catch(() => undefined);
+    setUpdate({ original: initial, report: fresh, failed: !fresh });
+  }
   if (report.timetable) return <HniaTimetable timetable={report.timetable} rows={rows} active={active} busy={busy} send={send} />;
   const roll = report.attendance;
   const location = roll?.className ? " de la classe «" + roll.className + "»" : "";
@@ -48,6 +61,15 @@ export default function HniaReport({ report, active, busy, send, select }: {
               : tr(count === 1 ? "élève" : "élèves", count === 1 ? "student" : "students", "تلاميذ")}
           </span>}
       </header>
+      {day && day <= schoolDate() && <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 sm:px-5">
+        <HniaPrint key={day} day={day} />
+        {!report.cashDate && <button type="button" disabled={refreshing} className={rowButton} onClick={() => refresh(day)}>
+          <ReceiptText size={16}/>{refreshing ? tr("Actualisation…", "Refreshing…", "جارٍ التحديث…") :
+            tr("Actualiser pour voir les reçus", "Refresh to see receipts", "تحديث لعرض الوصولات")}
+        </button>}
+        {current?.failed && <span role="alert" className="text-sm text-red-700">{tr("Actualisation impossible.", "Refresh failed.", "تعذّر التحديث.")}</span>}
+        {current?.report && <span role="status" className="text-xs text-ink-500">{tr("Caisse actualisée", "Register refreshed", "تم تحديث الصندوق")}</span>}
+      </div>}
       {!!metrics?.length && <dl className={"grid gap-x-3 gap-y-3 border-t border-ink-100 bg-ink-50/70 px-4 py-3 sm:px-5 " +
         (metrics.length === 4 ? "grid-cols-2 sm:grid-cols-4" : metrics.length === 1 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3")}>
         {metrics.map((metric, i) => {
@@ -87,6 +109,7 @@ export default function HniaReport({ report, active, busy, send, select }: {
               {name}<ChevronRight size={15} className="shrink-0 text-ink-400 rtl:rotate-180" />
             </button> : name}
             {value}
+            {kind === "cash" && row.receiptId && <HniaPrint key={row.receiptId} receiptId={row.receiptId} label={row.label} />}
             {student && (forAttendance ?
               <div className="ms-auto flex flex-wrap gap-1">
                 <button type="button" disabled={busy} className={rowButton} onClick={() => select(readId!, row.studentId, "attendanceHistory")}>

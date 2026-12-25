@@ -349,6 +349,8 @@ export default function SnapAssistant({
         <div role="log" aria-label="Hnia" className="mx-auto max-w-[840px] space-y-5 py-5 empty:hidden text-[15px] leading-[1.6] text-ink-900">
           {messages.map((message, i) => {
             const previous = messages[i - 1];
+            const cards = actions(message);
+            const completedPayment = cards.length === 1 && cards[0].status === "EXECUTED" && cards[0].toolName === "record_payment";
             const recheck = message.role === "assistant" && previous?.role === "user" &&
               !message.report && !message.studentChoices && !message.reviewedAction
               ? unverifiedRoster(previous.content, message.content) : undefined;
@@ -364,11 +366,11 @@ export default function SnapAssistant({
                   {tr("Vérifier la classe", "Check class", "التحقق من القسم")} <bdi>{recheck}</bdi>
                 </button>
               </div> : message.report ? <HniaReport report={message.report} active={i === messages.length - 1} busy={busy} send={send} select={chooseStudent} /> :
-                <div className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_li]:py-1 [&_ol]:list-decimal [&_p]:whitespace-pre-line [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
+                completedPayment ? null : <div className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_li]:py-1 [&_ol]:list-decimal [&_p]:whitespace-pre-line [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
                   {message.image && <Image unoptimized src={message.image} alt={tr("Pièce jointe", "Attachment", "مرفق")} width={180} height={150} className="mb-2 max-h-44 rounded-control object-contain" />}
                   {message.role === "user" ? <p dir="auto" className="whitespace-pre-wrap">{message.content}</p> :
                     <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>
-                      {actions(message).some(card => card.status === "PENDING" && card.toolName === "record_payment" && !card.arguments?.items?.length)
+                      {cards.some(card => card.status === "PENDING" && card.toolName === "record_payment" && !card.arguments?.items?.length)
                         ? tr("Quel montant avez-vous reçu ?", "How much did you receive?", "ما المبلغ الذي استلمته؟") : webText(message.content)}
                     </ReactMarkdown>}
                 </div>}
@@ -391,7 +393,7 @@ export default function SnapAssistant({
                   <span dir="auto">{label}</span><ArrowUpRight size={14} className="shrink-0 rtl:-scale-x-100" />
                 </button>)}
               </div>}
-              {actions(message).map(card => <HniaActionCard key={card.toolCallId + card.reviewFingerprint} card={card} busy={busy}
+              {cards.map(card => <HniaActionCard key={card.toolCallId + card.reviewFingerprint} card={card} busy={busy}
                 startEditing={card.toolCallId === recovered}
                 recover={card === latestAction && card.status === "FAILED" && card.toolName === "create_student" && card.arguments?.birthday
                   ? () => correctEnrollment(card) : undefined}

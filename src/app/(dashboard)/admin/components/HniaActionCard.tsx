@@ -8,6 +8,7 @@ import { enrollmentFields } from "@/lib/agent/enrollmentFields";
 import HniaEnrollmentEditor, { type EnrollmentEdits, type EnrollmentIssue } from "./HniaEnrollmentEditor";
 export type { EnrollmentIssue } from "./HniaEnrollmentEditor";
 import type { ActionCardData } from "@/lib/agent/actionCards";
+import HniaPrint from "./HniaPrint";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 type Line = { kind: string; period: string; amount: number };
@@ -188,6 +189,10 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
             <dt className="max-w-[45%] shrink-0 text-ink-500">{attendance && field.label === "Bénéficiaire" ? tr("Élève", "Student", "التلميذ") : field.label}</dt><dd className="min-w-0 text-end font-semibold tabular-nums"><bdi>{field.value}</bdi></dd>
           </div>)}
         </dl>
+        {card.status === "EXECUTED" && card.toolName === "record_payment" &&
+          <div className="flex justify-end border-t border-ink-100 px-4 py-3">
+            <HniaPrint actionId={card.toolCallId} />
+          </div>}
         {invalidDate && (pending || recover) && <p className="px-4 pb-3 text-sm text-red-700">{birthdayMessage(invalidDate, locale)}</p>}
         {recover && <div className="border-t border-ink-100 p-3">
           <button type="button" disabled={busy} className="ss-button-primary gap-1.5" onClick={recover}>
