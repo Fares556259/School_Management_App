@@ -146,3 +146,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — [GPT-6.1 Terra for Hnia](docs/agents/hnia-benchmark.md) is live on both web domains for eligible Horizon demo follow-ups only. See [release verification](docs/agents/change-log.md).
 
 2026-12-25 — [Hnia attendance and tuition questions](docs/agents/change-log.md) use scoped reads even with informal French or Derja. Keep the model trial restricted to Horizon.
+
+2026-12-25 — The [Hnia status fix](docs/agents/change-log.md) is live on both SnapSchool domains. The four-turn Horizon replay passed without a model call or payment proposal.

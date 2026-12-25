@@ -149,3 +149,5 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 2026-12-25 — [Hnia benchmark](hnia-benchmark.md) selected Terra (301/305) over Luna (267/305). The deployed planner is enabled for the Horizon demo only. Both domains serve the same verified release. The first timetable query used rules and two follow-ups used Terra. The verified class carried across all three turns. Other schools retain the existing model routing.
 
 2026-12-25 — Web attendance handles short Derja requests, defaults to the current Tunis day and preserves it on a class reply. A new named tuition question starts a separate lookup from the attendance filter. Status questions use fresh billing data, including pronouns after a verified read or a cancelled student payment card. Missing context prompts for a full name. See the change log for verification.
+
+2026-12-25 — Both web domains serve the verified attendance and tuition fix. The authenticated Horizon replay matched the school and class attendance counts, the subject in another class and the current tuition status on a fresh pronoun follow-up. All four turns used deterministic reads.
