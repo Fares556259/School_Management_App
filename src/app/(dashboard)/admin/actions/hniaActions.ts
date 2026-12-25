@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { runHniaAgent, transcribeMobileAudio } from '@/lib/agent/mobileAgent';
 import { confirmMobileAction } from '@/lib/agent/mobileConfirmation';
 import { parseStudentSelection, selectStudent } from '@/lib/agent/studentSelection';
+import { selectWebReportRow } from "@/lib/agent/webAttendance";
 import { z } from 'zod';
 
 const messageSchema = z.object({
@@ -21,6 +22,7 @@ const decisionSchema = z.object({
   action: z.enum(['confirm', 'cancel']),
   language: z.enum(['fr', 'en', 'ar']).optional(),
   updatedArgs: z.union([
+    z.object({ date: z.string().date(), status: z.enum(['ABSENT','LATE','PRESENT']), note: z.string().trim().max(200) }).strict(),
     z.object({
       name: z.string().trim().min(1).max(100), surname: z.string().trim().min(1).max(100),
       sex: z.enum(['MALE', 'FEMALE']), className: z.string().min(1).max(100).nullable(),
@@ -67,6 +69,11 @@ export async function sendHniaWebMessage(input: z.input<typeof messageSchema>) {
       },
       select: { id: true, status: true },
     }) : [];
+  const draft = result.pendingConfirmation;
+  if (draft && !Array.isArray(draft) && draft.toolName === "create_student" && draft.arguments?.name && !draft.arguments.className) {
+    const classes = await prisma.class.findMany({ where: { schoolId: context.schoolId }, select: { name: true }, orderBy: { name: "asc" } });
+    result.followUpSuggestions = classes.filter(group => /^\d+\s*[a-z]$/i.test(group.name)).slice(0, 8).map(group => "Classe " + group.name);
+  }
   return { ...result, closed };
 }
 
@@ -87,9 +94,12 @@ export async function decideHniaWebAction(input: z.input<typeof decisionSchema>)
 }
 
 export async function selectHniaWebStudent(input: unknown, language: string = 'fr') {
+  const row = z.object({ task: z.enum(['absence', 'attendanceHistory', 'collect']),
+    readId: z.string().min(1).max(128), studentId: z.string().min(1).max(128).optional() }).strict().safeParse(input);
+  if (row.success) return selectWebReportRow(row.data, { ...await authorizedContext(), adminName: 'Admin', language: z.enum(['fr','en','ar']).parse(language) });
   const selection = parseStudentSelection(input);
   if (!selection) return { success: false, message: 'Sélection non valide.' };
-  return selectStudent(selection, { ...await authorizedContext(), adminName: 'Admin', language: z.enum(['fr', 'ar', 'en']).parse(language) });
+  return selectStudent(selection, { ...await authorizedContext(), web: true, adminName: 'Admin', language: z.enum(['fr', 'ar', 'en']).parse(language) });
 }
 
 export async function getHniaWebClasses() {

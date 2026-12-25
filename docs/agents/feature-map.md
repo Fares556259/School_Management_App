@@ -69,3 +69,5 @@ For the web Hnia experience, start at src/components/HniaLauncher.tsx and src/ap
 HniaVoiceInput.tsx records on request. The authenticated transcribeHniaWebNote action returns editable text only. SnapAssistant.tsx renders suggestions, class rosters and student actions. HniaActionCard.tsx collects edits. Review and execution are separate requests through mobileConfirmation.ts. Check schoolRead.ts for deterministic shortcut handling.
 
 French web voice uses the school-context model first via transcribeMobileAudio. Native audio keeps its original order. Run node --import tsx --test src/__tests__/hnia-web-voice.test.ts for the model order, fallback, silence and amount regression.
+
+For Hnia web reports, follow src/lib/agent/mobileAgent.ts into webReports.ts, admin/components/SnapAssistant.tsx and HniaReport.tsx. webText.ts formats older messages for display. webAttendance.ts scopes follow-up searches and report row selections. hniaActions.ts validates edits and HniaActionCard.tsx shows the review. Exercise with src/__tests__/hnia-web-chat.test.ts and scripts/testHniaBrowserAndMobileHttp.ts against an isolated localhost test database.

@@ -175,6 +175,18 @@ function buildActionCardContent(
     };
   }
 
+  if (toolName === "mark_attendance") return {
+    toolCallId, toolName, actionTitle: "Pointage de l’élève", actionType: "attendance", confirmText, status: "PENDING", arguments: args,
+    fields: [
+      { label: "Bénéficiaire", value: args.studentNameOrId },
+      { label: "Classe", value: args.className || "Non assignée" },
+      { label: "Date", value: args.date || today },
+      { label: "Statut", value: ({ ABSENT: "Absent", PRESENT: "Présent", LATE: "En retard" } as Record<string,string>)[args.status] || args.status },
+      ...(args.sessionName ? [{ label: "Séance", value: args.sessionName }] : []),
+      ...(args.note ? [{ label: "Motif", value: args.note }] : []),
+    ],
+  };
+
   if (toolName === "mark_class_attendance") {
     return {
       toolCallId,

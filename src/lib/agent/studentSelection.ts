@@ -1,3 +1,4 @@
+import { buildWebReport } from './webReports';
 import prisma from '@/lib/prisma';
 import { loadContinuation, studentContext, transitionContinuation } from './continuation';
 import { prepareContinuationPayment } from './paymentContinuation';
@@ -18,7 +19,7 @@ export function parseStudentSelection(value: unknown): StudentSelection | null {
 }
 
 export async function selectStudent(selection: StudentSelection, context: {
-  adminId: string; schoolId: string; adminName: string; language: string;
+  adminId: string; schoolId: string; adminName: string; language: string; web?: boolean;
 }) {
   const started = performance.now();
   let outcome = 'error';
@@ -58,7 +59,8 @@ export async function selectStudent(selection: StudentSelection, context: {
       }
       await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: fresh.message, toolCallId: fresh.toolCallId } });
       outcome = fresh.success ? 'profile_read' : 'profile_unavailable';
-      return { success: fresh.success, conversationId, message: fresh.message, ...presentation };
+      return { success: fresh.success, conversationId, message: fresh.message, ...presentation,
+        ...(context.web && { webReport: buildWebReport('get_student_profile', args, fresh.output, fresh.toolCallId) }) };
     }
 
     const pending = state.phase === 'awaiting_entity' && state.action === 'record_payment';

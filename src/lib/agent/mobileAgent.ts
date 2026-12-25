@@ -1,3 +1,5 @@
+import { buildWebReport, type WebReport } from "./webReports";
+import { webAttendanceTurn } from "./webAttendance";
 import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { extractStructuredIntent, resolveStructuredPlan, structuredIntentEnabled } from './structuredIntent';
@@ -76,6 +78,7 @@ export interface MobileAgentResponse {
     data: any;
   } | null;
   followUpSuggestions?: string[];
+  webReport?: WebReport;
   error?: string;
 }
 
@@ -558,6 +561,10 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
+  if (input.source === "web" && plainTurn) {
+    const attendance = await webAttendanceTurn(intentMessage, conversationId, context, state);
+    if (attendance) return attendance;
+  }
   if (enrollmentContact && !input.refreshReadId) {
     const operation = activeState?.operation;
     const pendingEnrollment = operation?.name === 'create_student' && activeState?.proposalFingerprint &&
@@ -914,7 +921,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     const presentation = buildReadPresentation(exactRead.name, exactRead.args, fresh.output, { schoolId: input.schoolId, schoolName }, fresh.toolCallId);
     if (presentation.evidence?.total !== null && presentation.evidence?.total !== undefined) await input.onStatusUpdate?.({ step: `${presentation.evidence.total} résultat(s) vérifié(s)`, tool: exactRead.name });
     await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message, toolCallId: fresh.toolCallId } });
-    return { success: true, conversationId, message, transcription, executedTool: exactRead.name, ...presentation, followUpSuggestions: [] };
+    return { success: true, conversationId, message, transcription, executedTool: exactRead.name, ...presentation,
+      webReport: input.source === 'web' ? buildWebReport(exactRead.name, exactRead.args, fresh.output, fresh.toolCallId) : undefined, followUpSuggestions: [] };
   }
 
   // School notes are retrieved with citations when requested, never loaded as system instructions.
@@ -1096,6 +1104,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       }
       let lastExecutedTool: string | undefined;
       let finalReply: string | undefined;
+      let webReport: WebReport | undefined;
       let detectedWidget: MobileAgentResponse["widget"] = null;
       let evidence: any = null;
       let readToolCallId: string | undefined;
@@ -1205,6 +1214,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           readToolCallId = fresh.toolCallId;
           const presentation = buildReadPresentation(toolName, toolArgs, toolOutput, { schoolId: input.schoolId, schoolName }, fresh.toolCallId);
           evidence = presentation.evidence;
+          if (input.source === "web") webReport = buildWebReport(toolName, toolArgs, toolOutput, fresh.toolCallId);
           if (presentation.widget) detectedWidget = presentation.widget as any;
           if (fresh.success && evidence?.total !== null && evidence?.total !== undefined) await input.onStatusUpdate?.({ step: `${evidence.total} résultat(s) vérifié(s)`, tool: toolName });
           executedToolResults.set(cacheKey, toolOutput);
@@ -1360,7 +1370,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         pendingConfirmation: null,
         executedTool: lastExecutedTool,
         evidence,
-        widget: detectedWidget,
+        widget: detectedWidget, webReport,
         followUpSuggestions: suggestions,
       };
     } catch (modelErr: any) {

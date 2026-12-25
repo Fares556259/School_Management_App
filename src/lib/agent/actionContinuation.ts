@@ -12,6 +12,12 @@ async function prepareOperation(context: ToolContext, name: string, source: Reco
   const { definition, policy } = registeredTool(name);
   if (policy !== 'confirmed_mutation') throw new ToolFailure('CONFIRMATION_REQUIRED');
   const validated = validateToolArguments(name, freezeMobileActionArguments(name, source));
+  if (name === "mark_attendance" && validated.studentNameOrId) {
+    const student = await prisma.student.findFirst({ where: { id: validated.studentNameOrId, schoolId: context.schoolId },
+      select: { name: true, surname: true } });
+    if (student) return { name, args: validated, message: "Vérifiez le pointage. Confirmer peut prévenir le parent.",
+      display: { beneficiary: student.name + " " + student.surname, attendanceStudentId: validated.studentNameOrId } };
+  }
   const prepared = name === 'void_expense'
     ? await prepareExpenseReversal(validated, context) : await preparePaymentAction(name, validated, context);
   if (name === 'void_expense' && !prepared) throw new ToolFailure('INVALID_ARGUMENTS');

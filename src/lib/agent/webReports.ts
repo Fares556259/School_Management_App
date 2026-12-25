@@ -1,0 +1,100 @@
+/** Whitelist the display values we keep in a web thread. Never render a raw tool object. */
+export type WebReport = {
+  kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable";
+  title: string;
+  subtitle?: string;
+  total?: number;
+  highlight?: string;
+  metrics?: { label: string; value: string }[];
+  rows: { label: string; detail?: string; value?: string; studentId?: string; prompt?: string }[];
+  readId?: string;
+  more?: boolean;
+  forAttendance?: boolean;
+};
+
+type RecordData = Record<string, any>;
+const dt = (amount: unknown) => {
+  const n = Number(String(amount ?? "").replace(/\s*(DT|TND)$/i, "").trim());
+  if (amount == null || amount === "" || !Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 3 }).format(n) + " DT";
+};
+const metrics = (...pairs: [string, unknown][]) => pairs.filter(([, value]) => value != null)
+  .map(([label, value]) => ({ label, value: String(value) }));
+const label = (value: unknown) => typeof value === 'string' ? value : '';
+const status = (key: string) => ({ ABSENT: "Absent", LATE: "Retard", PRESENT: "Présent" } as Record<string,string>)[key] || "—";
+
+export function buildWebReport(tool: string, args: RecordData, data: RecordData, readId: string): WebReport | undefined {
+  if (!data || data.error || data.success === false || data.found === false) return;
+  const summary = data.summary || {};
+  const records: RecordData[] = Array.isArray(data.records) ? data.records : [];
+  const group = args.className || data.filters?.className;
+  if (tool === 'get_daily_caisse' && data.summary) {
+    return { kind: "cash", title: "Caisse du jour", subtitle: data.date,
+      highlight: dt(summary.netCashBalance),
+      metrics: metrics(["Recettes", dt(summary.totalIncomes)], ["Dépenses", dt(summary.totalExpenses)], ["Paiements", summary.paymentsCount]),
+      rows: [...(data.incomesDetail || []).map((r: RecordData) => ({ label: r.title, detail: r.category, value: "+ " + dt(r.amount) })),
+        ...(data.expensesDetail || []).map((r: RecordData) => ({ label: r.title, detail: r.category, value: "− " + dt(r.amount) }))] };
+  }
+  if (tool === 'get_financial_summary') {
+    return { kind: "cash", title: "Bilan financier", subtitle: data.periodFrench || data.period,
+      highlight: dt(data.netProfit), metrics: metrics(["Recettes",dt(data.totalIncome)], ["Dépenses",dt(data.totalExpense)], ["Impayés",dt(data.unpaidTuition)]), rows: [] };
+  }
+  if (tool === 'get_payments' && Array.isArray(data.records)) {
+    const paid = args.status === "PAID";
+    const overview = data.overview || {};
+    return { kind: "payments", readId, title: paid ? "Scolarités payées" : args.status === "PARTIAL" ? "Paiements partiels" : "Impayés du mois",
+      subtitle: [data.feePeriodFrench, group].filter(Boolean).join(" · "),
+      highlight: dt(paid ? records.reduce((sum, row) => sum + Number(row.paidAmount), 0) : args.status === "PARTIAL" ? overview.partialRemainingAmount : data.totalOutstanding),
+      metrics: metrics(["À jour",overview.paidCount], ["Partiels",overview.partialCount], ["Impayés",overview.unpaidCount]),
+      rows: records.map(r => ({ label: r.studentName, detail: [r.class, r.paidAmount > 0 && !paid ? "Partiel" : ""].filter(Boolean).join(" · "),
+        value: dt(paid ? r.paidAmount : r.dueAmount), studentId: !paid && r.dueAmount > 0 ? r.studentId : undefined })) };
+  }
+  if (tool === 'get_student_billing' && Array.isArray(data.rows)) {
+    return { kind: "billing", title: data.beneficiary, subtitle: "Scolarité et services", readId,
+      rows: data.rows.map((r: RecordData) => ({ label: r.label, detail: [r.period, "Payé " + dt(r.paid)].join(" · "), value: "Reste " + dt(r.due) })) };
+  }
+  if (tool === 'get_attendance' && data.summary) {
+    const names = (students: RecordData[], value: string) => (students || []).map(r => ({
+      label: r.name, detail: [r.class, r.lesson].filter(Boolean).join(" · "), value,
+    }));
+    return { kind: "attendance", title: "Présences et absences", subtitle: [data.className, data.date].filter(Boolean).join(" · "),
+      metrics: metrics(["Présents",summary.presentCount],["Absents",summary.absentCount],["Retards",summary.lateCount],["Sans appel",summary.unrecordedCount]),
+      total: data.totalRecords, rows: [...names(data.absentStudents,"Absent"), ...names(data.lateStudents,"Retard")] };
+  }
+  if (tool === "get_student_attendance_history") {
+    return { kind: "history", title: data.student, subtitle: [data.className, data.period].filter(Boolean).join(" · "),
+      metrics: metrics(["Absences",data.totalAbsences],["Retards",data.totalLates],["Séances",data.totalTrackedSessions]),
+      rows: (data.recentHistory || []).map((r: RecordData) => ({ label: r.subject, detail: r.date, value: status(r.status) })) };
+  }
+  if (tool === "get_classes" && Array.isArray(data.classes)) {
+    return { kind: "classes", title: "Classes", total: data.totalClasses, rows: data.classes.map((r: RecordData) => ({
+      label: r.name, detail: r.supervisor === "Non assigné" ? label(r.level) : label(r.supervisor), value: String(r.studentCount) + (r.studentCount === 1 ? " élève" : " élèves"), prompt: "Élèves de la classe «" + r.name + "»",
+    })) };
+  }
+  if (tool === "get_students" || (tool === "query_school_records" && data.entity === "students")) {
+    const students: RecordData[] = tool === "get_students" ? data.students : records;
+    if (!Array.isArray(students)) return;
+    return { kind: "students", readId, title: group ? "Classe " + group : "Élèves", subtitle: args.query,
+      more: data.hasMore && typeof data.nextOffset === "number", total: data.total, rows: students.map(r => ({
+        label: r.fullName || [label(r.name),label(r.surname)].filter(Boolean).join(" "),
+        detail: label(r.class?.name) || label(r.class), studentId: tool === "get_students" ? r.id : undefined,
+      })) };
+  }
+  if (tool === "get_student_profile" && data.student) {
+    const s = data.student;
+    return { kind: "profile", title: s.fullName, subtitle: [s.class, s.level].filter(Boolean).join(" · "), readId,
+      metrics: metrics(["Payé sur l’année",s.tuitionSummary?.totalPaid],["Reste sur l’année",s.tuitionSummary?.totalRemainingDue],["Absences sur 30 j",s.attendance30Days?.absences]),
+      rows: [s.parent?.name && { label: "Parent", value: s.parent.name }, ...(s.recentGrades || []).map((r: RecordData) => ({
+        label: r.subject, detail: r.term, value: String(r.score),
+      }))].filter(Boolean) };
+  }
+  if (tool === "get_expenses" || tool === "get_incomes") {
+    return { kind: "ledger", title: tool === "get_expenses" ? "Dépenses" : "Recettes", subtitle: data.period, more: data.hasMore,
+      total: summary.selectedCount ?? summary.filteredPeriodCount, highlight: dt(summary.selectedTotal ?? summary.filteredPeriodTotal),
+      rows: records.map(r => ({ label: r.title, detail: [r.category, r.date].filter(Boolean).join(" · "), value: dt(r.amount) })) };
+  }
+  if (tool === "get_class_timetable" && Array.isArray(data.schedule)) return {
+    kind: "timetable", title: "Emploi du temps", subtitle: data.class,
+    rows: data.schedule.map((r: RecordData) => ({ label: r.subject, detail: [r.teacher, r.room].filter(Boolean).join(" · "), value: [r.day,r.time].join(" · ") })),
+  };
+}

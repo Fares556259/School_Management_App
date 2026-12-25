@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { History, MessageSquare, Search, SquarePen, Send } from "lucide-react";
+import { History, MessageSquare, Search } from "lucide-react";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 export type HniaThread = { id: string; title: string; updatedAt: Date; messages: unknown };
@@ -14,11 +14,9 @@ interface Props {
   busy: boolean;
   activeId: string;
   onSelect: (item: HniaThread) => void;
-  onNewChat: () => void;
-  usageStats?: { usage: number; quota: number };
 }
 
-export default function AssistantSidebar({ loading, conversations, logs, activeId, busy, onSelect, onNewChat, usageStats }: Props) {
+export default function AssistantSidebar({ loading, conversations, logs, activeId, busy, onSelect }: Props) {
   const { locale } = useLanguage();
   const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
   const [query, setQuery] = useState("");
@@ -26,10 +24,7 @@ export default function AssistantSidebar({ loading, conversations, logs, activeI
   const date = (value: Date) => new Date(value).toLocaleDateString(locale, { day: "numeric", month: "short" });
 
   return (
-    <aside className="flex h-full min-h-0 w-full flex-col gap-4 border-e border-ink-200 bg-ink-50/70 p-4 text-sm text-ink-600">
-      <button type="button" onClick={onNewChat} disabled={busy} className="ss-button-primary w-full gap-2 disabled:opacity-50">
-        <SquarePen size={16} />{tr("Nouveau Chat", "New chat", "محادثة جديدة")}
-      </button>
+    <aside className="flex h-full min-h-0 w-full flex-col gap-4 bg-white p-4 text-sm text-ink-600">
       <label className="flex items-center gap-2 rounded-control border border-ink-200 bg-white px-3 focus-within:border-brand-400">
         <Search size={16} />
         <input type="search" value={query} onChange={event => setQuery(event.target.value)}
@@ -42,9 +37,9 @@ export default function AssistantSidebar({ loading, conversations, logs, activeI
         {!loading && filtered.length === 0 && <p className="px-2 py-3 text-xs">{query ? tr("Aucun résultat", "No results", "لا توجد نتائج") : tr("Aucune discussion ce mois-ci", "No chats this month", "لا توجد محادثات هذا الشهر")}</p>}
         {filtered.map(chat => (
           <button key={chat.id} type="button" disabled={busy} onClick={() => onSelect(chat)} aria-current={activeId === chat.id}
-            className="flex w-full items-center gap-2 rounded-control px-2 py-3 text-start text-[13px] hover:bg-white aria-[current=true]:bg-brand-100 aria-[current=true]:text-brand-800">
+            className="flex w-full items-center gap-2 rounded-control px-2 py-3 text-start text-sm hover:bg-ink-50 aria-[current=true]:bg-brand-100 aria-[current=true]:text-brand-800">
             <MessageSquare size={15} className="shrink-0" />
-            <span className="flex-1 truncate">{chat.title}</span>
+            <span dir="auto" className="min-w-0 flex-1 truncate">{chat.title}</span>
             <span className="text-[11px]">{date(chat.updatedAt)}</span>
           </button>
         ))}
@@ -56,10 +51,6 @@ export default function AssistantSidebar({ loading, conversations, logs, activeI
           </details>)}
         </section>}
       </div>
-      {usageStats && <div className="space-y-3 border-t border-ink-200 pt-4 text-xs">
-        <div className="flex justify-between">{tr("Messages du jour", "Messages today", "رسائل اليوم")}<span>{usageStats.usage} / {usageStats.quota}</span></div>
-        <a href="https://t.me/HniaSnapSchoolBot" target="_blank" rel="noreferrer" className="flex items-center gap-2 text-brand-700 hover:underline"><Send size={14} />{tr("Hnia sur Telegram", "Hnia on Telegram", "هنية على تيليغرام")}</a>
-      </div>}
     </aside>
   );
 }

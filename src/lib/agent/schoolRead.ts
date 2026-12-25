@@ -46,6 +46,8 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if (yearRoster) return { name: 'get_students', args: { levelNumber: 2, limit: 100, offset: 0 } };
   const unpaidClass = text.match(/^(\d+\s*[a-z])\s+(?:chkoun|chkon)\s+ya[9q]raw?\s+w\s*ma\s*kh[aâe]?l+[ae]?s(?:ch|h)$/iu);
   if (unpaidClass) return { name: 'get_payments', args: { className: unpaidClass[1].replace(/\s/g, '').toUpperCase(), status: 'UNPAID' } };
+  const classCode = text.match(/^(?:classe|class|قسم)\s+(\d+\s*[a-z])$/iu);
+  if (classCode) return { name: 'get_students', args: { className: classCode[1].replace(/\s/g, '').toUpperCase(), limit: 100, offset: 0 } };
   const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
   if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
   if(/^(?:caisse(?: du jour)?|point de caisse|today[’']s cash balance|صندوق اليوم|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};

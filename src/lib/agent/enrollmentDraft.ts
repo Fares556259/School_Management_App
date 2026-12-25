@@ -9,7 +9,9 @@ export function startEnrollment(message: string): EnrollmentDraft | null {
   const french = text.match(/^(?:inscris|inscrire|ajoute|ajouter)\s+(?:un|une)\s+(?:nouvelle?\s+|nouvel\s+)?[ée]l[èe]ve(?:\s+(.*))?$/iu);
   const derja = text.match(/^(?:(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed\s+(?:un\s+|une\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?|(?:famma\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+nheb\s+n[9q]aydou)\s+esm(?:ou|ha)\s+(.+)$/iu);
   const short = text.match(/^(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed(?:\s+(.*))?$/iu);
-  const match = french ?? derja ?? short;
+  // Tunisian administrators also start with “there's a new student”, without a name.
+  const informal = text.match(/^(?:fa?mma\s+)?(?:[ée]l[èe]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?[ei]?d(?:ou|o|ha)?(?:\s+esm(?:ou|ha)\s+(.+))?$/iu);
+  const match = french ?? derja ?? informal ?? short;
   if (!match) return null;
   const details = match[1] ?? '';
   if (!french && !derja && /^(?:paiement|payement|d[ée]pense|recette|absence|retard|note|versement|inscription|kh[aâ]l[aâ]s)\b/iu.test(details)) return null;
@@ -35,7 +37,10 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
   const surname = text.match(/^(?:nom(?: de famille)?\s*[:=]\s*)(.+)$/iu)?.[1];
   const group = text.match(classAnswer);
   if (group) return { ...draft, className: group[1].replace(/\s/g, '').toUpperCase() };
-  if (!draft.name && personName.test(text) && !text.includes(' ')) return { ...draft, name: text };
+  if (!draft.name && personName.test(text) && !/^(?:oui|non|ok|bonjour|salut|merci|annule|continue|yes|no|abs[ae]nces?|classe|caisse|liste|impayés|cho[uf]|montre|affiche|paiement|inscris|ajoute)\b/iu.test(text)) {
+    const [name, ...family] = text.split(/ +/);
+    return { ...draft, name, ...(family.length ? { surname: family.join(' ') } : {}) };
+  }
   if (!draft.className) return null;
   if (!draft.surname) {
     const value = surname ?? text;

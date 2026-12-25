@@ -10,11 +10,15 @@ import { useLanguage } from "@/lib/translations/LanguageContext";
 import type { ActionCardData } from "@/lib/agent/actionCards";
 import { upsertConversation } from "../actions/aiActions";
 import { sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
+import HniaReport, { type RowTask } from "./HniaReport";
+import type { WebReport } from "@/lib/agent/webReports";
+import { webText } from "@/lib/agent/webText";
 import HniaVoiceInput from "./HniaVoiceInput";
 import HniaActionCard, { type HniaEdits } from "./HniaActionCard";
 
 export interface Message {
   role: "user" | "assistant";
+  report?: WebReport;
   content: string;
   image?: string;
   runtimeConversationId?: string;
@@ -28,7 +32,6 @@ interface SnapAssistantProps {
   onSaved: (id: string, messages: Message[], title: string) => void;
   onBusyChange: (busy: boolean) => void;
   sessionTitle?: string;
-  onUsageUpdate: () => void;
   initialMessages: Message[];
   activeSessionId?: string;
   month: number;
@@ -75,7 +78,7 @@ async function resizeImage(file: File) {
 }
 
 export default function SnapAssistant({
-  compact, onSaved, onBusyChange, sessionTitle, onUsageUpdate, initialMessages, activeSessionId, month, year,
+  compact, onSaved, onBusyChange, sessionTitle, initialMessages, activeSessionId, month, year,
 }: SnapAssistantProps) {
   const router = useRouter();
   const { locale } = useLanguage();
@@ -107,7 +110,12 @@ export default function SnapAssistant({
   }, []);
 
   useEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
+    const log = feed.current;
+    if (!log) return;
+    const latest = log.querySelector("article:last-of-type");
+    // Keep the beginning of a long answer visible, and bottom-align short turns.
+    const offset = latest && !status ? latest.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : log.scrollHeight;
+    log.scrollTop = Math.min(log.scrollHeight, Math.max(0, offset - (status ? 0 : 16)));
   }, [messages, status]);
 
   useEffect(() => {
@@ -136,8 +144,9 @@ export default function SnapAssistant({
 
   async function saveTurn(next: Message[]) {
     setMessages(next);
-    const first = next.find(message => message.role === "user")?.content || "Hnia";
-    const title = sessionTitle || (first.length > 42 ? first.slice(0, 42) + "…" : first);
+    const greeting = /^(?:bonjour|salut|ahla|aslema|salam|hello|hi|مرحبا)[.! ]*$/iu;
+    const first = next.find(message => message.role === "user" && !greeting.test(message.content))?.content || next[0]?.content || "Hnia";
+    const title = sessionTitle && !greeting.test(sessionTitle) ? sessionTitle : (first.length > 42 ? first.slice(0, 42) + "…" : first);
     const history = next.map(message => message.image?.startsWith("data:") ? { ...message, image: undefined } : message);
     try {
       const saved = await upsertConversation({ id: activeSessionId, title, messages: history, month, year });
@@ -158,6 +167,10 @@ export default function SnapAssistant({
         return { ...message, reviewedAction: actions(message).map(item =>
           item.toolCallId !== card.toolCallId ? item : revised ?? { ...item, status: state ?? item.status }) };
       });
+      if (state === "PENDING" && !revised && !result.success) {
+        setError(result.message);
+        return;
+      }
       if (revised) {
         await saveTurn(next.map(message => actions(message).some(item => item.toolCallId === card.toolCallId)
           ? { ...message, content: result.message, suggestions: undefined } : message));
@@ -170,15 +183,16 @@ export default function SnapAssistant({
     }, tr("Décision non vérifiée. Vérifiez les données avant de réessayer.", "Decision unverified. Check your records before retrying.", "تعذر التحقق من العملية. راجع البيانات قبل إعادة المحاولة."));
   }
 
-  function chooseStudent(readId: string, studentId: string, task: "profile" | "payment") {
-    void run(task === "payment" ? tr("Préparation du paiement…", "Preparing payment…", "إعداد الدفعة…") : tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
+  function chooseStudent(readId: string, studentId: string | undefined, task: RowTask) {
+    void run(task === "absence" || task === "attendanceHistory" ? tr("Vérification des présences…", "Checking attendance…", "مراجعة الحضور…") : task !== "profile" ? tr("Préparation du paiement…", "Preparing payment…", "إعداد الدفعة…") : tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
       const response = await selectHniaWebStudent({ readId, studentId, task }, locale);
       if (!response.success) {
         setError(response.message);
         return;
       }
+      const report = "webReport" in response ? response.webReport : undefined;
       await saveTurn([...messages, {
-        role: "assistant", content: response.message,
+        role: "assistant", content: report?.title || response.message, report,
         runtimeConversationId: "conversationId" in response ? response.conversationId : undefined,
         reviewedAction: "pendingConfirmation" in response ? response.pendingConfirmation : undefined,
       }]);
@@ -216,7 +230,6 @@ export default function SnapAssistant({
           setError(result.message);
           return;
         }
-        onUsageUpdate();
         const data = result.widget?.type === "school_records" ? result.widget.data : null;
         const readId = result.evidence?.toolCallId;
         const rows = data?.kind === "get_students" ? data.rows?.filter((row: { studentId?: string }) => row.studentId) : undefined;
@@ -229,37 +242,32 @@ export default function SnapAssistant({
             return closed ? { ...card, status: closed.status as ActionCardData["status"] } : card;
           }) };
         }) : messages;
-        const classes = data?.kind === "get_classes"
-          ? data.rows?.slice(0, 3).map((row: { title: string }) =>
-              tr("Élèves de la classe", "Students in class", "تلاميذ القسم") + " «" + row.title + "»") : undefined;
-        const fallback = result.executedTool === "get_daily_caisse"
-          ? [tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"), prompts[3].text]
-          : prompts.map(prompt => prompt.text).filter(prompt => prompt !== text).slice(0, 3);
+        const report = incoming ? undefined : result.webReport;
         const enrollment = !Array.isArray(incoming) && incoming?.toolName === "create_student" ? incoming.arguments : undefined;
         let suggestions: Message["suggestions"];
-        if (enrollment?.name && enrollment.surname && enrollment.className && !enrollment.sex) {
+        if (enrollment?.name && !enrollment.className && result.followUpSuggestions?.length) {
+          suggestions = suggestionsFor(result.followUpSuggestions);
+        } else if (enrollment?.name && enrollment.surname && enrollment.className && !enrollment.sex) {
           suggestions = [
             { label: tr("Fille", "Girl", "بنت"), prompt: locale === "ar" ? "بنت" : "Fille" },
             { label: tr("Garçon", "Boy", "ولد"), prompt: locale === "ar" ? "ولد" : "Garçon" },
           ];
-        } else if (!incoming && !rows?.length) {
+        } else if (!incoming && !rows?.length && !report) {
           const suggested = suggestionsFor(result.followUpSuggestions ?? []);
           // Map the agent's short captions to complete, localized school queries.
           const quickReads: Record<string, string> = {
             "Caisse du jour": prompts[0].text, "Absences": prompts[1].text, "Absences du jour": prompts[1].text,
             "Impayés du mois": prompts[3].text, "Détail des dépenses": tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"),
           };
-          suggestions = classes?.length ? suggestionsFor(classes) : suggested.length
-            ? suggested.map(item => {
+          suggestions = suggested.filter(item => item.prompt !== "Emploi du temps").map(item => {
                 const prompt = Object.hasOwn(quickReads, item.prompt) && quickReads[item.prompt];
                 return prompt ? { label: prompt, prompt } : item;
-              })
-            : suggestionsFor(fallback);
+              });
         }
         await saveTurn([...history, { ...user, image: result.imageUrl || attachment }, {
-          role: "assistant", content: result.message, runtimeConversationId: result.conversationId || conversationId,
+          role: "assistant", content: report?.title || result.message, report, runtimeConversationId: result.conversationId || conversationId,
           reviewedAction: result.pendingConfirmation ?? undefined, suggestions,
-          studentChoices: readId && rows?.length ? { readId, rows } : undefined,
+          studentChoices: !report && readId && rows?.length ? { readId, rows } : undefined,
         }]);
       } catch (reason) {
         restoreDraft();
@@ -272,31 +280,37 @@ export default function SnapAssistant({
   const sendLabel = tr("Envoyer le message", "Send message", "إرسال الرسالة");
   return (
     <>
-      <div ref={feed} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
-        {!messages.length && !status && <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center py-7">
-          <Image unoptimized src="/hnia_mascot_icon.png" alt="" width={72} height={72} className="mx-auto" />
-          <h1 className={`mb-7 mt-4 text-center font-semibold tracking-tight text-ink-900 ${compact ? "text-[22px]" : "text-2xl md:text-3xl"}`}>
-            {tr("Comment puis-je vous aider ?", "How can I help?", "كيف يمكنني مساعدتك؟")}
+      <div ref={feed} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5">
+        {!messages.length && !status && <div className="mx-auto flex min-h-full max-w-[610px] flex-col justify-center py-6">
+          <Image unoptimized src="/hnia_mascot_icon.png" alt="" width={84} height={84} className="mx-auto" />
+          <h1 className={`mb-7 mt-3 text-center font-bold tracking-tight text-ink-900 ${compact ? "text-[22px]" : "text-2xl md:text-3xl"}`}>
+            {tr("Que souhaitez-vous faire ?", "How can I help?", "كيف يمكنني مساعدتك؟")}
           </h1>
           <div className={`grid gap-2.5 ${compact ? "" : "sm:grid-cols-2"}`}>
             {prompts.map(({ icon: Icon, text, style }) => (
               <button type="button" key={text} disabled={busy} onClick={() => send(text)}
-                className="group flex min-h-14 items-center gap-3 rounded-panel border border-ink-200 bg-white p-3 text-start text-sm font-medium text-ink-800 transition hover:border-brand-300 hover:shadow-panel focus-visible:ring-2 focus-visible:ring-brand-400">
+                className="group flex min-h-16 items-center gap-3 rounded-2xl border border-ink-200 bg-white p-3 text-start text-[15px] font-semibold text-ink-800 transition hover:border-brand-300 hover:shadow-panel focus-visible:ring-2 focus-visible:ring-brand-400">
                 <span className={`grid size-8 shrink-0 place-items-center rounded-control ${style}`}><Icon size={17} /></span>
                 {text}<ArrowUpRight size={16} className="ms-auto shrink-0 text-ink-400 transition group-hover:text-brand-600 rtl:-scale-x-100" />
               </button>
             ))}
           </div>
         </div>}
-        <div role="log" aria-label="Hnia" className="mx-auto max-w-3xl space-y-6 text-[14px] leading-relaxed">
+        <div role="log" aria-label="Hnia" className="mx-auto max-w-[840px] space-y-5 py-5 text-[15px] leading-[1.6] text-ink-900">
           {messages.map((message, i) => (
-            <article key={i} className={`break-words first:pt-5 last:pb-5 [overflow-wrap:anywhere] ${message.role === "user" ? "ms-auto w-fit max-w-[88%]" : ""}`}>
-              {message.role === "assistant" && <div className="mb-2 flex items-center gap-2 font-semibold"><Image unoptimized src="/hnia_mascot_icon.png" alt="" width={26} height={26} />Hnia</div>}
-              <div dir="auto" className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_ol]:list-decimal [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl bg-brand-50 px-4 py-2.5 text-ink-900" : ""}`}>
-                {message.image && <Image unoptimized src={message.image} alt={tr("Pièce jointe", "Attachment", "مرفق")} width={180} height={150} className="mb-2 max-h-44 rounded-control object-contain" />}
-                {message.role === "user" ? <p className="whitespace-pre-wrap">{message.content}</p> :
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>{message.content}</ReactMarkdown>}
-              </div>
+            <article key={i} className={`break-words [overflow-wrap:anywhere] ${message.role === "user" ? "ms-auto w-fit max-w-[85%]" : "flex items-start gap-2"}`}>
+              {message.role === "assistant" && <Image unoptimized src="/hnia_mascot_icon.png" alt="Hnia" width={40} height={40}
+                className={compact ? "hidden" : "hidden shrink-0 sm:block"} />}
+              <div className={message.role === "assistant" ? "min-w-0 max-w-[740px] flex-1" : "min-w-0"}>
+              {message.report ? <HniaReport report={message.report} active={i === messages.length - 1} busy={busy} send={send} select={chooseStudent} /> :
+                <div className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_li]:py-1 [&_ol]:list-decimal [&_p]:whitespace-pre-line [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
+                  {message.image && <Image unoptimized src={message.image} alt={tr("Pièce jointe", "Attachment", "مرفق")} width={180} height={150} className="mb-2 max-h-44 rounded-control object-contain" />}
+                  {message.role === "user" ? <p dir="auto" className="whitespace-pre-wrap">{message.content}</p> :
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>
+                      {actions(message).some(card => card.status === "PENDING" && card.toolName === "record_payment" && !card.arguments?.items?.length)
+                        ? tr("Quel montant avez-vous reçu ?", "How much did you receive?", "ما المبلغ الذي استلمته؟") : webText(message.content)}
+                    </ReactMarkdown>}
+                </div>}
               {i === messages.length - 1 && message.studentChoices && <div className="mt-3 max-h-64 divide-y overflow-y-auto rounded-control border border-ink-200">
                 {message.studentChoices.rows.map(row => <div key={row.studentId} className="flex items-center gap-2 p-2">
                   <button type="button" disabled={busy} className="min-w-0 flex-1 rounded-control p-2 text-start font-medium hover:bg-brand-50"
@@ -310,27 +324,37 @@ export default function SnapAssistant({
                 </div>)}
               </div>}
               {i === messages.length - 1 && Boolean(message.suggestions?.length) && <div role="group"
-                aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")} className="mt-4 flex flex-wrap gap-2">
+                aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")} className="mt-2.5 flex flex-wrap gap-2">
                 {message.suggestions?.map(({ label, prompt }) => <button key={prompt} type="button" disabled={busy} onClick={() => send(prompt)}
-                  className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-start text-[13px] font-medium text-brand-700 transition hover:bg-brand-100 disabled:opacity-60">
+                  className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-brand-200 bg-white px-3 py-2 text-start text-[13px] font-medium text-brand-700 transition hover:bg-brand-100 disabled:opacity-60">
                   <span dir="auto">{label}</span><ArrowUpRight size={14} className="shrink-0 rtl:-scale-x-100" />
                 </button>)}
               </div>}
               {actions(message).map(card => <HniaActionCard key={card.toolCallId + card.reviewFingerprint} card={card} busy={busy}
                 decide={(decision, edits) => decide(card, decision, edits)} />)}
+              </div>
             </article>
           ))}
           {status && <p role="status" className="flex items-center gap-2 py-4 text-sm text-brand-700"><LoaderCircle size={15} className="motion-safe:animate-spin" />{status}</p>}
         </div>
       </div>
-      <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2">
+      <div className="mx-auto w-full max-w-[880px] shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-5">
         {error && <p role="alert" className="mb-2 rounded-control bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        <form className="rounded-2xl border border-ink-300 bg-white p-2 shadow-panel transition focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100"
+        <form className="rounded-[20px] border border-ink-200 bg-white p-2 shadow-[0_4px_18px_rgba(25,44,90,0.07)] transition focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100"
           onSubmit={event => { event.preventDefault(); send(); }}>
           {image && <div className="relative m-2 w-fit">
             <Image unoptimized src={image} alt="" width={64} height={64} className="size-16 rounded-control object-cover" />
             <button type="button" aria-label={tr("Retirer l’image", "Remove image", "إزالة الصورة")} disabled={busy} className="absolute -end-2 -top-2 rounded-full border bg-white p-1" onClick={() => setImage(undefined)}><X size={15} /></button>
           </div>}
+          <div className="flex items-end gap-1">
+            <input ref={file} hidden type="file" accept="image/*" onChange={event => {
+              const upload = event.target.files?.[0];
+              event.target.value = "";
+              if (upload) void run(tr("Préparation…", "Preparing…", "جارٍ التحضير…"), async () => {
+                setImage(await resizeImage(upload));
+              }, tr("Cette image est illisible.", "Cannot open this image.", "تعذّر فتح الصورة."));
+            }} />
+            <button type="button" disabled={busy} aria-label={tr("Joindre une image", "Attach image", "إرفاق صورة")} className="ss-icon-button shrink-0" onClick={() => file.current?.click()}><ImagePlus size={19} /></button>
           <textarea rows={1} maxLength={8000} dir="auto" aria-label={placeholder} ref={textarea} value={input} readOnly={busy}
             onChange={event => setInput(event.target.value)} placeholder={placeholder + "…"}
             onKeyDown={event => {
@@ -339,25 +363,16 @@ export default function SnapAssistant({
                 send();
               }
             }}
-            className="block w-full resize-none bg-transparent px-2 py-2 text-base leading-6 text-ink-900 outline-none placeholder:text-ink-400 md:text-sm" />
-          <div className="flex items-center gap-1">
-            <input ref={file} hidden type="file" accept="image/*" onChange={event => {
-              const upload = event.target.files?.[0];
-              event.target.value = "";
-              if (upload) void run(tr("Préparation…", "Preparing…", "جارٍ التحضير…"), async () => {
-                setImage(await resizeImage(upload));
-              }, tr("Cette image est illisible.", "Cannot open this image.", "تعذّر فتح الصورة."));
-            }} />
-            <button type="button" disabled={busy} aria-label={tr("Joindre une image", "Attach image", "إرفاق صورة")} className="ss-icon-button" onClick={() => file.current?.click()}><ImagePlus size={19} /></button>
+            className="block min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base leading-6 text-ink-900 outline-none placeholder:text-ink-400" />
             <HniaVoiceInput disabled={Boolean(status)} onBusy={voiceChange} onError={setError} onText={text => {
               setInput(previous => [previous.trimEnd(), text].filter(Boolean).join(" "));
               requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
             }} />
             {!voiceBusy && <button type="submit" disabled={busy || (!input.trim() && !image)} aria-label={sendLabel} title={sendLabel}
-              className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-400"><ArrowUp size={20} /></button>}
+              className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-500"><ArrowUp size={20} /></button>}
           </div>
         </form>
-        <p className="mt-2 text-center text-xs text-ink-500">{tr("Vérifiez les informations importantes avant de confirmer.", "Check important details before confirming.", "تحقّق من التفاصيل المهمة قبل التأكيد.")}</p>
+        {!!messages.length && !compact && <p className="mt-2 text-center text-xs text-ink-500">{tr("Vérifiez les informations importantes avant de confirmer.", "Check important details before confirming.", "تحقّق من التفاصيل المهمة قبل التأكيد.")}</p>}
       </div>
     </>
   );

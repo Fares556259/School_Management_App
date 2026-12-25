@@ -82,6 +82,14 @@ async function confirmAction(params: {
   try { args = prepareConfirmedArguments(tool, toolCall.arguments, updatedArgs); }
   catch (error: any) { return { success: false, message: error.message, actionStatus: "PENDING" as ActionStatus }; }
 
+  const attendanceId = (toolCall.result as { proposalDisplay?: { attendanceStudentId?: string } } | null)?.proposalDisplay?.attendanceStudentId;
+  if (toolCall.toolName === 'mark_attendance' && attendanceId) {
+    const student = await prisma.student.findFirst({ where: { id: attendanceId, schoolId }, select: { class: { select: { name: true } } } });
+    if (!student || args.studentNameOrId !== attendanceId || student.class?.name !== args.className) {
+      return { success: false, actionStatus: 'PENDING' as ActionStatus, message: 'Élève ou classe modifié. Relancez la recherche.' };
+    }
+  }
+
   if (toolCall.toolName === 'create_student') {
     const invalid = (message: string) => ({ success: false, message, actionStatus: 'PENDING' as const, proposal: undefined, reviewRequired: false });
     if (!args.name.trim() || !args.surname.trim()) return invalid('Indiquez le prénom et le nom de famille.');

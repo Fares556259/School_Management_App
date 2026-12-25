@@ -63,6 +63,10 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   pending?: { query: string; className?: string; role?: 'student' | 'parent'; month: number; year: number; amount?: number; paymentMethod?: string };
 } | null> {
   if (namedBillingStatus(message) || billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
+  // Mixed Arabic/Latin names can end in a family number directly against the verb.
+  message = message.trim().replace(new RegExp(`(\\p{N})(${DERJA_PAYMENT_VERB})(?=\\s|$)`, 'iu'), '$1 $2');
+  const verbFirst = message.match(new RegExp(`^(${DERJA_PAYMENT_VERB})\\s+(.+?)(\\s+\\d+(?:[.,]\\d+)?\\s*(?:dt|tnd|دينار))?$`, 'iu'));
+  if (verbFirst && /\p{L}/u.test(verbFirst[2])) message = [verbFirst[2], verbFirst[1], verbFirst[3]].filter(Boolean).join(' ');
   const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
   let commandTarget = command?.[2] ?? '';
   const method = commandTarget.match(COMMAND_METHOD);
