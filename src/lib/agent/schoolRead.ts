@@ -9,6 +9,10 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
   if (isConversationalTurn(text) || isNextPage(text) || isVerificationFollowup(text)) return null;
+  // The web roster buttons quote exact school class names, including non-standard codes.
+  const roster = text.match(/^(?:Élèves de la classe|Students in class|تلاميذ القسم) «([^«»\r\n]{1,100})»$/iu);
+  if (roster) return { name: 'get_students', args: { className: roster[1], limit: 100, offset: 0 } };
+  if (/^(?:d[ée]penses du mois|expenses this month|مصروفات الشهر)$/iu.test(text)) return { name: 'get_expenses', args: {} };
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
   const billingName = namedBillingStatus(text);
   if (billingName) return { name: 'get_students', args: { query: billingName, limit: 50, offset: 0 } };
@@ -16,7 +20,7 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if (enrollmentLookup) return { name: 'get_students', args: { query: enrollmentLookup[1], limit: 50, offset: 0 } };
   const timetable = text.match(/^(?:(?:montre|affiche)\s+(?:l[’'])?)?(?:emploi du temps|timetable)\s+(?:(?:de (?:la )?classe|for class)\s+)?(\d+\s*[a-z])$/iu);
   if (timetable) return { name: 'get_class_timetable', args: { className: timetable[1].replace(/\s/g, '').toUpperCase() } };
-  if (/^(?:(?:liste des|affiche les)\s+)?classes$|^list classes$/iu.test(text)) return { name: 'get_classes', args: {} };
+  if (/^(?:(?:liste des|affiche les)\s+)?classes$|^list classes$|^قائمة الأقسام$/iu.test(text)) return { name: 'get_classes', args: {} };
   if (/^(?:tableau de bord financier|bilan financier|finance dashboard|financial overview)$/iu.test(text)) return { name: 'get_financial_summary', args: {} };
   const ledger = text.match(/^(recettes|d[ée]penses) à modifier(?: (\d{4})-(0[1-9]|1[0-2]))?$/iu);
   if (ledger) return {
@@ -44,10 +48,10 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if (unpaidClass) return { name: 'get_payments', args: { className: unpaidClass[1].replace(/\s/g, '').toUpperCase(), status: 'UNPAID' } };
   const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
   if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
-  if(/^(?:caisse(?: du jour)?|point de caisse|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};
-  if(/^(?:impay[ée]s(?: du mois| de ce mois)?|paiements en attente|qui n'a pas pay[ée] ce mois)$/i.test(text)) return {name:'get_payments',args:{status:'UNPAID'}};
+  if(/^(?:caisse(?: du jour)?|point de caisse|today[’']s cash balance|صندوق اليوم|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};
+  if(/^(?:impay[ée]s(?: du mois| de ce mois)?|paiements en attente|qui n'a pas pay[ée] ce mois|unpaid tuition this month|المستحقات غير المدفوعة لهذا الشهر)$/i.test(text)) return {name:'get_payments',args:{status:'UNPAID'}};
   if(/^(?:revenus?(?: du mois| de ce mois)?|recettes du mois|chiffre d'affaires)$/i.test(text)) return {name:'get_financial_summary',args:{}};
-  if(/^(?:absences du jour|absents aujourd'hui|qui est absent aujourd'hui|شكون غايب)$/i.test(text)) return {name:'get_attendance',args:{}};
+  if(/^(?:absences du jour|absents aujourd'hui|qui est absent aujourd'hui|today[’']s absences|غيابات اليوم|شكون غايب)$/i.test(text)) return {name:'get_attendance',args:{}};
   if(/^(?:effectif(?:s)?(?: [ée]cole)?|statistiques [ée]cole|stats [ée]cole|aperçu opérationnel|school enrolment)$/i.test(text)) return {name:'get_school_stats',args:{}};
   const parentSearch = text.match(/^(?:cherche|recherche|search)\s+(?:le\s+)?(?:parent|weli|ولي)\s+(.+)$/iu);
   if (parentSearch) return { name: 'get_parents', args: { query: parentSearch[1] } };

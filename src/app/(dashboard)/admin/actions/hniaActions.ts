@@ -2,13 +2,15 @@
 
 import { getStudentAdminSchool } from '@/lib/studentProfile';
 import { getAuthenticatedUser } from '@/utils/supabase/server';
-import { runHniaAgent } from '@/lib/agent/mobileAgent';
+import prisma from "@/lib/prisma";
+import { runHniaAgent, transcribeMobileAudio } from '@/lib/agent/mobileAgent';
 import { confirmMobileAction } from '@/lib/agent/mobileConfirmation';
 import { parseStudentSelection, selectStudent } from '@/lib/agent/studentSelection';
 import { z } from 'zod';
 
 const messageSchema = z.object({
   message: z.string().max(8000),
+  pendingIds: z.array(z.string().min(1).max(128)).max(50).optional(),
   conversationId: z.string().max(128).optional(),
   imageBase64: z.string().max(8_000_000).optional(),
   language: z.string().max(16).optional(),
@@ -19,10 +21,25 @@ const decisionSchema = z.object({
   action: z.enum(['confirm', 'cancel']),
   language: z.enum(['fr', 'en', 'ar']).optional(),
   updatedArgs: z.union([
-    z.object({ amount: z.number().finite().positive() }).strict(),
+    z.object({
+      name: z.string().trim().min(1).max(100), surname: z.string().trim().min(1).max(100),
+      sex: z.enum(['MALE', 'FEMALE']), className: z.string().min(1).max(100).nullable(),
+      nationalId: z.string().trim().min(1).max(64).nullable(), birthday: z.string().date().nullable(),
+      customTuition: z.number().finite().nonnegative().nullable(),
+    }).strict(),
+    z.object({ name: z.string().trim().min(1).max(100), capacity: z.number().int().positive() }).strict(),
+    z.object({
+      amount: z.number().finite().positive(),
+      title: z.string().trim().min(1).max(250).optional(),
+      category: z.string().trim().min(1).max(100).optional(),
+      date: z.string().date().optional(),
+    }).strict(),
     z.object({ items: z.array(z.object({
       kind: z.string().min(1).max(64), period: z.string().min(1).max(64), amount: z.number().finite().positive(),
-    }).strict()).min(1).max(50) }).strict(),
+    }).strict()).min(1).max(50),
+      paymentMethod: z.enum(['Espèces', 'Chèque', 'Virement', 'Carte']).optional(),
+      paidOn: z.string().date().optional(),
+    }).strict(),
   ]).optional(),
 });
 
@@ -35,18 +52,47 @@ async function authorizedContext() {
 
 export async function sendHniaWebMessage(input: z.input<typeof messageSchema>) {
   const args = messageSchema.parse(input);
-  return runHniaAgent({
-    ...await authorizedContext(), userMessage: args.message, conversationId: args.conversationId,
+  const context = await authorizedContext();
+  const result = await runHniaAgent({
+    ...context, userMessage: args.message, conversationId: args.conversationId,
     newConversation: !args.conversationId, source: 'web', imageBase64: args.imageBase64, language: args.language,
   });
+  // A spoken correction can supersede a proposal. Retire obsolete controls in this same turn.
+  const closed = args.pendingIds?.length && args.conversationId && result.success
+    ? await prisma.aIToolCall.findMany({
+      where: {
+        id: { in: args.pendingIds }, conversationId: args.conversationId, requiresConfirm: true,
+        status: { in: ['REJECTED', 'FAILED', 'EXPIRED', 'EXECUTED'] },
+        conversation: { adminId: context.adminId, admin: { schoolId: context.schoolId } },
+      },
+      select: { id: true, status: true },
+    }) : [];
+  return { ...result, closed };
+}
+
+export async function transcribeHniaWebNote(form: FormData) {
+  await authorizedContext();
+  const audio = form.get('audio');
+  if (!(audio instanceof File) || !audio.size || audio.size > 3_000_000) return null;
+  const mime = audio.type.split(';')[0].toLowerCase();
+  if (!['audio/webm', 'audio/ogg', 'audio/mp4'].includes(mime)) return null;
+  const base64 = Buffer.from(await audio.arrayBuffer()).toString('base64');
+  const text = await transcribeMobileAudio(base64, mime, AbortSignal.timeout(40_000));
+  return text.trim() || null;
 }
 
 export async function decideHniaWebAction(input: z.input<typeof decisionSchema>) {
   return confirmMobileAction({ ...decisionSchema.parse(input), ...await authorizedContext() });
 }
 
-export async function selectHniaWebStudent(input: unknown) {
+export async function selectHniaWebStudent(input: unknown, language: string = 'fr') {
   const selection = parseStudentSelection(input);
   if (!selection) return { success: false, message: 'Sélection non valide.' };
-  return selectStudent(selection, { ...await authorizedContext(), adminName: 'Admin', language: 'fr' });
+  return selectStudent(selection, { ...await authorizedContext(), adminName: 'Admin', language: z.enum(['fr', 'ar', 'en']).parse(language) });
+}
+
+export async function getHniaWebClasses() {
+  const { schoolId } = await authorizedContext();
+  const classes = await prisma.class.findMany({ where: { schoolId }, orderBy: { name: 'asc' }, select: { name: true } });
+  return classes.map(row => row.name);
 }

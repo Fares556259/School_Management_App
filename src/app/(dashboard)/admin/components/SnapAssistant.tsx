@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, ArrowUpRight, CalendarDays, ClipboardCheck, ImagePlus, LoaderCircle, Users, Wallet, X } from "lucide-react";
 import Image from "next/image";
 import ReactMarkdown from "react-markdown";
@@ -10,6 +10,7 @@ import { useLanguage } from "@/lib/translations/LanguageContext";
 import type { ActionCardData } from "@/lib/agent/actionCards";
 import { upsertConversation } from "../actions/aiActions";
 import { sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
+import HniaVoiceInput from "./HniaVoiceInput";
 import HniaActionCard, { type HniaEdits } from "./HniaActionCard";
 
 export interface Message {
@@ -18,6 +19,7 @@ export interface Message {
   image?: string;
   runtimeConversationId?: string;
   reviewedAction?: ActionCardData | ActionCardData[];
+  suggestions?: { label: string; prompt: string }[];
   studentChoices?: { readId: string; rows: { studentId: string; title: string; subtitle?: string }[] };
 }
 
@@ -36,6 +38,22 @@ interface SnapAssistantProps {
 function actions(message: Message) {
   const cards = message.reviewedAction;
   return Array.isArray(cards) ? cards : cards ? [cards] : [];
+}
+
+function suggestionsFor(values: string[]) {
+  return [...new Set(values)].flatMap(value => {
+    if (typeof value !== "string" || !value.trim()) return [];
+    if (!value.startsWith("payment-choice:")) {
+      const prompt = value.replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").trim();
+      return prompt ? [{ label: prompt, prompt }] : [];
+    }
+    // Mobile sends a human-readable label and a disambiguated request for each match.
+    try {
+      const pair = JSON.parse(value.slice("payment-choice:".length));
+      if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(item => typeof item === "string" && item.trim())) return [];
+      return [{ label: pair[0] as string, prompt: pair[1] as string }];
+    } catch { return []; }
+  }).slice(0, 10);
 }
 
 async function resizeImage(file: File) {
@@ -71,7 +89,12 @@ export default function SnapAssistant({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
-  const busy = Boolean(status);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const voiceChange = useCallback((active: boolean) => {
+    setVoiceBusy(active);
+    onBusyChange(active);
+  }, [onBusyChange]);
+  const busy = Boolean(status) || voiceBusy;
   const prompts = [
     { text: tr("Caisse du jour", "Today’s cash balance", "صندوق اليوم"), icon: Wallet, style: "bg-emerald-50 text-emerald-700" },
     { text: tr("Absences du jour", "Today’s absences", "غيابات اليوم"), icon: ClipboardCheck, style: "bg-amber-50 text-amber-700" },
@@ -95,7 +118,7 @@ export default function SnapAssistant({
   }, [input]);
 
   async function run(label: string, task: () => Promise<void>, failure: string) {
-    if (pending.current) return;
+    if (pending.current || voiceBusy) return;
     pending.current = true;
     setStatus(label);
     setError("");
@@ -135,14 +158,25 @@ export default function SnapAssistant({
         return { ...message, reviewedAction: actions(message).map(item =>
           item.toolCallId !== card.toolCallId ? item : revised ?? { ...item, status: state ?? item.status }) };
       });
-      await saveTurn([...next, { role: "assistant", content: result.message }]);
+      if (revised) {
+        await saveTurn(next.map(message => actions(message).some(item => item.toolCallId === card.toolCallId)
+          ? { ...message, content: result.message, suggestions: undefined } : message));
+      } else {
+        await saveTurn([...next, { role: "assistant", content: result.message,
+          suggestions: state === "EXECUTED" && ["expense", "income", "payment"].includes(card.actionType)
+            ? suggestionsFor([prompts[0].text, prompts[3].text]) : undefined }]);
+      }
       if (state === "EXECUTED") router.refresh();
     }, tr("Décision non vérifiée. Vérifiez les données avant de réessayer.", "Decision unverified. Check your records before retrying.", "تعذر التحقق من العملية. راجع البيانات قبل إعادة المحاولة."));
   }
 
-  function chooseStudent(readId: string, studentId: string) {
-    void run(tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
-      const response = await selectHniaWebStudent({ readId, studentId, task: "profile" });
+  function chooseStudent(readId: string, studentId: string, task: "profile" | "payment") {
+    void run(task === "payment" ? tr("Préparation du paiement…", "Preparing payment…", "إعداد الدفعة…") : tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
+      const response = await selectHniaWebStudent({ readId, studentId, task }, locale);
+      if (!response.success) {
+        setError(response.message);
+        return;
+      }
       await saveTurn([...messages, {
         role: "assistant", content: response.message,
         runtimeConversationId: "conversationId" in response ? response.conversationId : undefined,
@@ -155,6 +189,10 @@ export default function SnapAssistant({
     const text = suggestion ?? input.trim();
     const attachment = suggestion ? undefined : image;
     if (!text && !attachment) return;
+    if (text.length > 8000) {
+      setError(tr("Raccourcissez le message à 8 000 caractères.", "Shorten your message to 8,000 characters.", "اختصر الرسالة إلى 8000 حرف."));
+      return;
+    }
     void run(tr("Hnia réfléchit…", "Hnia is thinking…", "هنية تفكّر…"), async () => {
       const user: Message = { role: "user", content: text || tr("Image jointe", "Attached image", "صورة مرفقة"), image: attachment };
       if (!suggestion) {
@@ -171,7 +209,8 @@ export default function SnapAssistant({
         }
       }
       try {
-        const result = await sendHniaWebMessage({ message: text, conversationId, imageBase64: attachment?.split(",")[1], language: locale });
+        const pendingIds = messages.flatMap(actions).filter(card => card.status === "PENDING").map(card => card.toolCallId).slice(-50);
+        const result = await sendHniaWebMessage({ pendingIds, message: text, conversationId, imageBase64: attachment?.split(",")[1], language: locale });
         if (!result.success) {
           restoreDraft();
           setError(result.message);
@@ -181,9 +220,45 @@ export default function SnapAssistant({
         const data = result.widget?.type === "school_records" ? result.widget.data : null;
         const readId = result.evidence?.toolCallId;
         const rows = data?.kind === "get_students" ? data.rows?.filter((row: { studentId?: string }) => row.studentId) : undefined;
-        await saveTurn([...messages, { ...user, image: result.imageUrl || attachment }, {
+        const incoming = result.pendingConfirmation;
+        const newIds = new Set((Array.isArray(incoming) ? incoming : incoming ? [incoming] : []).map(card => card.toolCallId));
+        const history = result.closed.length || newIds.size ? messages.map(message => {
+          if (!message.reviewedAction) return message;
+          return { ...message, reviewedAction: actions(message).filter(card => !newIds.has(card.toolCallId)).map(card => {
+            const closed = result.closed.find(item => item.id === card.toolCallId);
+            return closed ? { ...card, status: closed.status as ActionCardData["status"] } : card;
+          }) };
+        }) : messages;
+        const classes = data?.kind === "get_classes"
+          ? data.rows?.slice(0, 3).map((row: { title: string }) =>
+              tr("Élèves de la classe", "Students in class", "تلاميذ القسم") + " «" + row.title + "»") : undefined;
+        const fallback = result.executedTool === "get_daily_caisse"
+          ? [tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"), prompts[3].text]
+          : prompts.map(prompt => prompt.text).filter(prompt => prompt !== text).slice(0, 3);
+        const enrollment = !Array.isArray(incoming) && incoming?.toolName === "create_student" ? incoming.arguments : undefined;
+        let suggestions: Message["suggestions"];
+        if (enrollment?.name && enrollment.surname && enrollment.className && !enrollment.sex) {
+          suggestions = [
+            { label: tr("Fille", "Girl", "بنت"), prompt: locale === "ar" ? "بنت" : "Fille" },
+            { label: tr("Garçon", "Boy", "ولد"), prompt: locale === "ar" ? "ولد" : "Garçon" },
+          ];
+        } else if (!incoming && !rows?.length) {
+          const suggested = suggestionsFor(result.followUpSuggestions ?? []);
+          // Map the agent's short captions to complete, localized school queries.
+          const quickReads: Record<string, string> = {
+            "Caisse du jour": prompts[0].text, "Absences": prompts[1].text, "Absences du jour": prompts[1].text,
+            "Impayés du mois": prompts[3].text, "Détail des dépenses": tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"),
+          };
+          suggestions = classes?.length ? suggestionsFor(classes) : suggested.length
+            ? suggested.map(item => {
+                const prompt = Object.hasOwn(quickReads, item.prompt) && quickReads[item.prompt];
+                return prompt ? { label: prompt, prompt } : item;
+              })
+            : suggestionsFor(fallback);
+        }
+        await saveTurn([...history, { ...user, image: result.imageUrl || attachment }, {
           role: "assistant", content: result.message, runtimeConversationId: result.conversationId || conversationId,
-          reviewedAction: result.pendingConfirmation ?? undefined,
+          reviewedAction: result.pendingConfirmation ?? undefined, suggestions,
           studentChoices: readId && rows?.length ? { readId, rows } : undefined,
         }]);
       } catch (reason) {
@@ -198,14 +273,14 @@ export default function SnapAssistant({
   return (
     <>
       <div ref={feed} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
-        {!messages.length && !busy && <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center py-7">
+        {!messages.length && !status && <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center py-7">
           <Image unoptimized src="/hnia_mascot_icon.png" alt="" width={72} height={72} className="mx-auto" />
           <h1 className={`mb-7 mt-4 text-center font-semibold tracking-tight text-ink-900 ${compact ? "text-[22px]" : "text-2xl md:text-3xl"}`}>
             {tr("Comment puis-je vous aider ?", "How can I help?", "كيف يمكنني مساعدتك؟")}
           </h1>
           <div className={`grid gap-2.5 ${compact ? "" : "sm:grid-cols-2"}`}>
             {prompts.map(({ icon: Icon, text, style }) => (
-              <button type="button" key={text} onClick={() => send(text)}
+              <button type="button" key={text} disabled={busy} onClick={() => send(text)}
                 className="group flex min-h-14 items-center gap-3 rounded-panel border border-ink-200 bg-white p-3 text-start text-sm font-medium text-ink-800 transition hover:border-brand-300 hover:shadow-panel focus-visible:ring-2 focus-visible:ring-brand-400">
                 <span className={`grid size-8 shrink-0 place-items-center rounded-control ${style}`}><Icon size={17} /></span>
                 {text}<ArrowUpRight size={16} className="ms-auto shrink-0 text-ink-400 transition group-hover:text-brand-600 rtl:-scale-x-100" />
@@ -222,16 +297,30 @@ export default function SnapAssistant({
                 {message.role === "user" ? <p className="whitespace-pre-wrap">{message.content}</p> :
                   <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>{message.content}</ReactMarkdown>}
               </div>
-              {message.studentChoices && <div className="mt-3 max-h-56 divide-y overflow-y-auto rounded-control border border-ink-200">
-                {message.studentChoices.rows.map(row => <button key={row.studentId} type="button" disabled={busy}
-                  onClick={() => chooseStudent(message.studentChoices!.readId, row.studentId)}
-                  className="block w-full p-3 text-start hover:bg-brand-50">{row.title} {row.subtitle}</button>)}
+              {i === messages.length - 1 && message.studentChoices && <div className="mt-3 max-h-64 divide-y overflow-y-auto rounded-control border border-ink-200">
+                {message.studentChoices.rows.map(row => <div key={row.studentId} className="flex items-center gap-2 p-2">
+                  <button type="button" disabled={busy} className="min-w-0 flex-1 rounded-control p-2 text-start font-medium hover:bg-brand-50"
+                    onClick={() => chooseStudent(message.studentChoices!.readId, row.studentId, "profile")}>
+                    {row.title} <span className="text-xs text-ink-500">{row.subtitle}</span>
+                  </button>
+                  <button type="button" disabled={busy} className="shrink-0 rounded-control bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100"
+                    onClick={() => chooseStudent(message.studentChoices!.readId, row.studentId, "payment")}>
+                    {tr("Préparer un paiement", "Prepare payment", "إعداد دفعة")}
+                  </button>
+                </div>)}
+              </div>}
+              {i === messages.length - 1 && Boolean(message.suggestions?.length) && <div role="group"
+                aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")} className="mt-4 flex flex-wrap gap-2">
+                {message.suggestions?.map(({ label, prompt }) => <button key={prompt} type="button" disabled={busy} onClick={() => send(prompt)}
+                  className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50/60 px-3 py-2 text-start text-[13px] font-medium text-brand-700 transition hover:bg-brand-100 disabled:opacity-60">
+                  <span dir="auto">{label}</span><ArrowUpRight size={14} className="shrink-0 rtl:-scale-x-100" />
+                </button>)}
               </div>}
               {actions(message).map(card => <HniaActionCard key={card.toolCallId + card.reviewFingerprint} card={card} busy={busy}
                 decide={(decision, edits) => decide(card, decision, edits)} />)}
             </article>
           ))}
-          {busy && <p role="status" className="flex items-center gap-2 py-4 text-sm text-brand-700"><LoaderCircle size={15} className="motion-safe:animate-spin" />{status}</p>}
+          {status && <p role="status" className="flex items-center gap-2 py-4 text-sm text-brand-700"><LoaderCircle size={15} className="motion-safe:animate-spin" />{status}</p>}
         </div>
       </div>
       <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-2">
@@ -251,7 +340,7 @@ export default function SnapAssistant({
               }
             }}
             className="block w-full resize-none bg-transparent px-2 py-2 text-base leading-6 text-ink-900 outline-none placeholder:text-ink-400 md:text-sm" />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1">
             <input ref={file} hidden type="file" accept="image/*" onChange={event => {
               const upload = event.target.files?.[0];
               event.target.value = "";
@@ -260,8 +349,12 @@ export default function SnapAssistant({
               }, tr("Cette image est illisible.", "Cannot open this image.", "تعذّر فتح الصورة."));
             }} />
             <button type="button" disabled={busy} aria-label={tr("Joindre une image", "Attach image", "إرفاق صورة")} className="ss-icon-button" onClick={() => file.current?.click()}><ImagePlus size={19} /></button>
-            <button type="submit" disabled={busy || (!input.trim() && !image)} aria-label={sendLabel} title={sendLabel}
-              className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-400"><ArrowUp size={20} /></button>
+            <HniaVoiceInput disabled={Boolean(status)} onBusy={voiceChange} onError={setError} onText={text => {
+              setInput(previous => [previous.trimEnd(), text].filter(Boolean).join(" "));
+              requestAnimationFrame(() => textarea.current?.focus({ preventScroll: true }));
+            }} />
+            {!voiceBusy && <button type="submit" disabled={busy || (!input.trim() && !image)} aria-label={sendLabel} title={sendLabel}
+              className="grid size-10 place-items-center rounded-xl bg-brand-600 text-white transition hover:bg-brand-700 disabled:bg-ink-100 disabled:text-ink-400"><ArrowUp size={20} /></button>}
           </div>
         </form>
         <p className="mt-2 text-center text-xs text-ink-500">{tr("Vérifiez les informations importantes avant de confirmer.", "Check important details before confirming.", "تحقّق من التفاصيل المهمة قبل التأكيد.")}</p>

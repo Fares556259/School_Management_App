@@ -230,8 +230,9 @@ RULES:
       if (text) {
         // Clean any timestamp artifacts or subtitle tags
         text = text
+          // Keep a standalone amount, e.g. “50”, when answering a payment question.
+          .replace(/^\d+[ \t]*\n(?=\d{1,2}:\d{2})/gm, "")
           .replace(/\d{1,2}:\d{2}(?:\.\d{1,3})?\s*-->\s*\d{1,2}:\d{2}(?:\.\d{1,3})?/g, "")
-          .replace(/^\d+\s*$/gm, "")
           .replace(/^["']|["']$/g, "")
           .trim();
       }

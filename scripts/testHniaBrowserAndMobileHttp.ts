@@ -30,7 +30,7 @@ async function main() {
   await prisma.admin.create({ data: { id: adminId, schoolId, status: 'active', username: adminId } });
   await prisma.conversation.create({ data: { userId: randomUUID(), schoolId: another, month, year,
     title: 'FOREIGN-CONVERSATION-SENTINEL', messages: [{ role: 'assistant', content: 'FOREIGN-CHAT-SENTINEL' }] } });
-  const level = await prisma.level.create({ data: { schoolId, level: 1, tuitionFee: 170 } });
+  const level = await prisma.level.create({ data: { schoolId, level: 1, tuitionFee: 1700 } });
   const group = await prisma.class.create({ data: { schoolId, name: `A-${suffix}`, capacity: 35, levelId: level.id } });
   const student = await prisma.student.create({ data: { id: randomUUID(), username: randomUUID(), schoolId,
     classId: group.id, levelId: level.id, name: 'Amine', surname: 'Synthetic', sex: 'MALE', bloodType: '', address: '' } });
@@ -105,10 +105,13 @@ async function main() {
         warmLookupMs: Math.round(performance.now() - warmStarted) }));
     } finally { await mobile.dispose(); }
 
-    const browser = await chromium.launch();
+    const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
       const page = await browser.newPage({ locale: 'fr-FR' });
-      await page.context().addCookies([{ url: baseURL, name: 'sb-127-auth-token', value: session }]);
+      await page.context().addCookies([
+        { url: baseURL, name: 'sb-127-auth-token', value: session },
+        { url: baseURL, name: 'NEXT_LOCALE', value: 'fr' },
+      ]);
       const start = performance.now();
       const browserErrors: string[] = [];
       page.on('pageerror', error => browserErrors.push(error.name + ' ' + error.message));
@@ -117,16 +120,39 @@ async function main() {
       });
       await page.goto(`${baseURL}/admin`, { waitUntil: 'networkidle' });
       const launcher = page.getByRole('button', { name: 'Demander à Hnia' });
-      await launcher.click();
+      await launcher.click({ timeout: 45000 }).catch(error => {
+        console.error('Dashboard hydration', browserErrors.map(message => message.slice(0, 160)), new URL(page.url()).pathname);
+        throw error;
+      });
       const panel = page.getByRole('dialog', { name: 'Hnia' });
       const draft = panel.getByRole('textbox', { name: 'Message à Hnia' });
       await draft.fill('Bonjour');
+      const mic = panel.getByRole('button', { name: 'Dicter un message' });
+      await mic.click();
+      await panel.getByRole('button', { name: 'Transcrire la note' }).waitFor();
+      await panel.getByRole('button', { name: 'Annuler la note' }).click();
+      assert.equal(await draft.inputValue(), 'Bonjour');
+      await mic.click();
+      await panel.getByRole('button', { name: 'Transcrire la note' }).waitFor();
       await page.keyboard.press('Escape');
       await launcher.click();
       assert.equal(await draft.inputValue(), 'Bonjour');
+      await mic.waitFor();
       await panel.getByRole('button', { name: 'Liste des classes' }).click();
       await panel.getByText(group.name, { exact: true }).waitFor();
       assert.equal(await draft.inputValue(), 'Bonjour', 'Quick questions must preserve the draft');
+      const suggestions = panel.getByRole('group', { name: 'Suggestions de Hnia' });
+      await suggestions.getByRole('button', { name: 'Élèves de la classe «' + group.name + '»' }).click();
+      await panel.getByRole('button', { name: 'Préparer un paiement' }).first().click();
+      await panel.getByRole('button', { name: 'Préciser le montant' }).click();
+      await panel.getByRole('spinbutton').first().fill('25');
+      await panel.getByRole('combobox').selectOption('Chèque');
+      await panel.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await panel.getByText('25 TND', { exact: true }).waitFor();
+      await panel.getByText('Chèque', { exact: true }).waitFor();
+      await panel.getByRole('button', { name: 'Annuler', exact: true }).click();
+      await panel.getByText('Annulée', { exact: true }).waitFor();
+      assert.equal(await prisma.payment.count({ where: { schoolId } }), 1, 'Edited and cancelled payment must not write');
       await page.keyboard.press('Escape');
       await page.getByRole('link', { name: 'Hnia', exact: true }).click();
       await page.waitForURL('**/list/assistant');
@@ -142,10 +168,17 @@ async function main() {
       const confirm = page.getByRole('button', { name: 'Confirmer', exact: true });
       await confirm.waitFor({ timeout: 25_000 });
       const proposalMs = Math.round(performance.now() - start);
+      await input.fill('Finalement 13 DT');
+      await send.click();
+      await page.getByText('13 DT', { exact: true }).waitFor();
+      assert.equal(await confirm.count(), 1, 'A corrected amount must retire the first confirmation');
       await page.getByRole('button', { name: 'Modifier', exact: true }).click();
       await page.getByRole('spinbutton').fill('14');
+      await page.getByLabel('Description', { exact: true }).fill('Papier test');
+      await page.getByLabel('Catégorie', { exact: true }).fill('Fournitures');
       await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
       await page.getByText('14 DT', { exact: true }).waitFor();
+      await page.getByText('Papier test', { exact: true }).waitFor();
       assert.equal(await prisma.expense.count({ where: { schoolId } }), 0, 'Review must not execute the expense');
       const confirmStarted = performance.now();
       await confirm.click();
@@ -156,7 +189,22 @@ async function main() {
       await page.getByRole('button', { name: /Chrina pc b 12 DT/ }).click();
       await page.locator('.custom-markdown').getByText('Chrina pc b 12 DT', { exact: true }).waitFor();
       assert.equal(await confirm.count(), 0, 'Reopened history must not offer a completed confirmation');
-      assert.equal(await prisma.expense.count({ where: { schoolId, amount: 14 } }), 1);
+      assert.equal(await prisma.expense.count({ where: { schoolId, amount: 14, title: 'Papier test' } }), 1);
+      await page.getByRole('button', { name: 'Nouveau Chat' }).click();
+      await input.fill('Inscris un élève Sami');
+      await send.click();
+      await page.getByRole('button', { name: 'Compléter la fiche' }).click();
+      assert.equal(await confirm.count(), 0, 'Incomplete enrollment cannot be confirmed');
+      await page.getByLabel('Nom de famille', { exact: true }).fill('Synthetic');
+      await page.getByRole('combobox', { name: 'Sexe', exact: true }).selectOption('MALE');
+      await page.getByRole('combobox', { name: 'Classe', exact: true }).selectOption(group.name);
+      await page.getByLabel('Identifiant unique', { exact: true }).fill('00123000');
+      await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await page.getByText('00123000', { exact: true }).waitFor();
+      await confirm.waitFor();
+      await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+      await confirm.waitFor({ state: 'hidden' });
+      assert.equal(await prisma.student.count({ where: { schoolId } }), 1);
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

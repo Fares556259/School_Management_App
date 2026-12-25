@@ -170,7 +170,7 @@ function buildActionCardContent(
       fields: [
         { label: "Nom de la classe", value: args.name || "Nouvelle classe" },
         { label: "Niveau", value: args.levelNumber ? `Niveau ${args.levelNumber}` : "Standard" },
-        { label: "Capacité maximale", value: args.capacity ? `${args.capacity} élèves` : "30 élèves" },
+        { label: "Capacité maximale", value: args.capacity ? `${args.capacity} élèves` : "25 élèves" },
       ],
     };
   }

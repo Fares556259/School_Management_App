@@ -201,7 +201,7 @@ export default function ActionCenter({
   activeMonth,
   activeYear,
 }: ActionCenterProps) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isMonthPending, startMonthTransition] = useTransition();
@@ -404,7 +404,7 @@ export default function ActionCenter({
             </span>
           </div>
           <p className="text-2xl font-bold leading-tight tabular-nums text-ink-900">
-            {`\u202A${calculatedUnpaidEmployeesTotal.toLocaleString()} DT\u202C`}
+            {`\u202A${calculatedUnpaidEmployeesTotal.toLocaleString(locale)} DT\u202C`}
           </p>
           <span className="text-[12px] text-[#5a5a5a]">
             {monthLabel} {t.actionCenter.only?.toLowerCase()}
@@ -425,7 +425,7 @@ export default function ActionCenter({
             </span>
           </div>
           <p className="text-2xl font-bold leading-tight tabular-nums text-ink-900">
-            {`\u202A${calculatedUncollectedFeesTotal.toLocaleString()} DT\u202C`}
+            {`\u202A${calculatedUncollectedFeesTotal.toLocaleString(locale)} DT\u202C`}
           </p>
           <span className="text-[12px] text-[#5a5a5a]">
             {monthLabel} {t.actionCenter.only?.toLowerCase()}
@@ -543,7 +543,7 @@ export default function ActionCenter({
                           {item.advanceAmount && item.advanceAmount > 0 ? (
                             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-[4px] bg-amber-50 text-amber-700 border border-amber-200/80 flex items-center gap-1">
                               <span>
-                                {t.actionCenter.advanceBadge || "Avance"}: {item.advanceAmount.toLocaleString()} DT
+                                {t.actionCenter.advanceBadge || "Avance"}: {item.advanceAmount.toLocaleString(locale)} DT
                               </span>
                             </span>
                           ) : item.paymentStatus === "PARTIAL" ? (
@@ -558,7 +558,7 @@ export default function ActionCenter({
                                 {item.missedHours}
                                 {t.actionCenter.absenceBadge || "h abs."}
                                 {item.deduction
-                                  ? ` (-${item.deduction.toLocaleString()} DT)`
+                                  ? ` (-${item.deduction.toLocaleString(locale)} DT)`
                                   : ""}
                               </span>
                             </span>
@@ -576,7 +576,7 @@ export default function ActionCenter({
 
                     <div className="ms-auto flex flex-wrap items-center gap-2">
                       <span className="text-[14px] font-bold text-[#181d26] whitespace-nowrap">
-                        {`\u202A${item.amount.toLocaleString()} DT\u202C`}
+                        {`\u202A${item.amount.toLocaleString(locale)} DT\u202C`}
                       </span>
                       <QuickPayButton
                         id={item.id}
@@ -735,7 +735,7 @@ export default function ActionCenter({
                                 {item.paidAmount ? (
                                   <span className="font-normal opacity-85">
                                     ({t.actionCenter.alreadyPaid || "Payé"}:{" "}
-                                    {item.paidAmount.toLocaleString()} DT)
+                                    {item.paidAmount.toLocaleString(locale)} DT)
                                   </span>
                                 ) : null}
                               </span>
@@ -784,7 +784,7 @@ export default function ActionCenter({
                         )}
 
                         <span className="text-[14px] font-bold text-[#181d26] whitespace-nowrap">
-                          {`\u202A${item.amount.toLocaleString()} DT\u202C`}
+                          {`\u202A${item.amount.toLocaleString(locale)} DT\u202C`}
                         </span>
 
                         <QuickPayButton

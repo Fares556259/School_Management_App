@@ -71,7 +71,7 @@ export default function AssistantClient({
             {panel && active && <span className="truncate border-s border-ink-200 ps-2 text-sm text-ink-500">{active.title}</span>}
           </div>
           <div className={controls}>
-            <button className="ss-icon-button" aria-label={historyLabel} title={historyLabel} aria-expanded={showHistory}
+            <button className="ss-icon-button" disabled={busy} aria-label={historyLabel} title={historyLabel} aria-expanded={showHistory}
               onClick={() => setShowHistory(value => !value)}>{showHistory ? <X size={18} /> : <History size={18} />}</button>
             {!showHistory && <button className="ss-icon-button" disabled={busy} aria-label={newLabel} title={newLabel} onClick={() => select()}><SquarePen size={18} /></button>}
           </div>

@@ -126,4 +126,6 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 
 2026-12-25 — The Hnia release branch recognizes conversational turns before student lookup and school data verification. The companion mobile update refreshes revised cards and matches history by proposal ID. Verify the production alias and Expo group after publication.
 
-2026-12-25 — Local web work adds an admin-only Hnia launcher, a navigation link and a shared chat view at /list/assistant. The panel retains its draft when dismissed. History is scoped to this admin, school and month. Web decisions use the same server proposal and review flow as mobile. This interface awaits deployment.
+2026-12-25 — The published web dashboard includes an admin-only Hnia launcher, a navigation link and a shared chat view at /list/assistant. The panel retains its draft when dismissed. History is scoped to this admin, school and month. Web decisions use the same server proposal and review flow as mobile. Dashboard sign-in, the panel, the class shortcut and a saved conversation were checked in the isolated demo.
+
+2026-12-25 — The follow-up web release adds reviewed voice drafts, suggested replies, actionable rosters and editable finance, class and enrollment proposals. Explicit confirmation stays server-side. Verify the new deployment on both domains, then repeat the demo checks. The unrelated parent-access summary reported SCHEMA_REQUIRED. No schema, school-year or native binary changes.
