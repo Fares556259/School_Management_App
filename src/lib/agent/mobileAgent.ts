@@ -1,4 +1,4 @@
-import { previousWebRead, webBillingTurn } from "./webBilling";
+import { isStudentPronoun, previousWebRead, tuitionQuestion, verifiedBillingSubject, webBillingTurn } from "./webBilling";
 import { calendarClarification, schoolFollowup, type WebRead } from "./webReadQueries";
 import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
@@ -755,7 +755,24 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
   const billingFollowup = plainTurn ? billingStatusFollowup(intentMessage) : null;
   let billingRead: ReturnType<typeof getExactSchoolRead> = null;
-  if (billingFollowup && activeState?.studentId) {
+  // Web has already resolved tuition questions with its student picker.
+  // For mobile, use the same question parser and the exact, school-scoped read.
+  const tuition = plainTurn && input.source !== "web" ? tuitionQuestion(intentMessage) : undefined;
+  if (tuition) {
+    const pronoun = isStudentPronoun(tuition.name);
+    const subject = pronoun ? verifiedBillingSubject(activeState) : tuition.name;
+    if (!subject) {
+      const message = outputText(input.language, "Quel élève souhaitez-vous vérifier ? Indiquez son nom complet.",
+        "Which student should I check? Include their full name.", "أي تلميذ تقصد؟ اذكر اسمه الكامل.");
+      await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message } });
+      return { success: true, conversationId, message };
+    }
+    billingRead = !pronoun && !subject.includes(" ")
+      ? { name: "get_students", args: { query: subject, limit: 50, offset: 0 } }
+      : { name: "get_student_billing", args: {
+        studentNameOrId: subject, kind: "TUITION", period: tuition.period ?? schoolDate().slice(0, 7),
+      } };
+  } else if (billingFollowup && activeState?.studentId) {
     billingRead = { name: 'get_student_billing', args: {
       studentNameOrId: activeState.studentId,
       ...(billingFollowup.kind ? { kind: billingFollowup.kind } : {}),

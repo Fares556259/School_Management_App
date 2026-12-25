@@ -37,6 +37,54 @@ test('roster selection resumes typed payment across turns and prevents stale wri
     } });
   }));
 
+  // A school-wide attendance question, a class refinement and a fresh student
+  // lookup are separate scopes. No payment card should be created by any of them.
+  await prisma.class.create({ data: { name: '2A', capacity: 30, levelId: level.id, schoolId: context.schoolId } });
+  const web = { ...context, source: 'web' as const };
+  const roll = await runMobileAgent({ ...web, newConversation: true, userMessage: 'famma absanceS?' });
+  const ask = (userMessage: string) => runMobileAgent({ ...web, conversationId: roll.conversationId, userMessage });
+  assert.equal(roll.webReport?.attendance?.missing, 2, roll.message);
+  assert.equal((await ask('1A')).webReport?.attendance?.enrolled, 2);
+  assert.equal((await ask('2A')).webReport?.attendance?.enrolled, 0);
+  const tuition = await ask('adem first a paye ou pa');
+  assert.equal(tuition.webReport?.kind, 'billing', tuition.message);
+  assert.match(tuition.webReport!.title, /Adem First/);
+  const repeat = await ask('est ce qu il a paye ce mois?');
+  assert.equal(repeat.webReport?.title, tuition.webReport?.title);
+  assert.equal(repeat.webReport?.subtitle, tuition.webReport?.subtitle);
+  assert.notEqual(repeat.webReport?.readId, tuition.webReport?.readId);
+  assert.equal((await loadContinuation(roll.conversationId, context))?.studentId, student.id);
+  assert.equal(await prisma.aIToolCall.count({ where: { conversationId: roll.conversationId, requiresConfirm: true } }), 0);
+  const unknown = await runMobileAgent({ ...web, newConversation: true, userMessage: "Est-ce qu'il a payé ?" });
+  assert.match(unknown.message, /[Qq]uel élève/);
+  assert.equal(await prisma.aIToolCall.count({ where: { conversationId: unknown.conversationId } }), 0);
+  const ambiguous = await ask('Adem a payé ou pa');
+  assert.equal(ambiguous.webReport?.forBilling, true);
+  assert.equal(ambiguous.webReport?.rows.length, 2);
+  assert.equal((await loadContinuation(roll.conversationId, context))?.studentId, undefined);
+
+  // Reproduce the previous version's cancelled card. Only its verified student
+  // can be reused, never its amount, method, status or approval.
+  const draftTurn = await runMobileAgent({ ...web, newConversation: true, userMessage: 'Adem First a payé 10 DT' });
+  assert.ok(!Array.isArray(draftTurn.pendingConfirmation));
+  const cardId = draftTurn.pendingConfirmation?.toolCallId;
+  assert.ok(cardId, draftTurn.message);
+  assert.equal((await confirmMobileAction({ ...context, toolCallId: cardId, action: 'cancel' })).actionStatus, 'REJECTED');
+  const afterCancel = await runMobileAgent({ ...web, conversationId: draftTurn.conversationId, userMessage: 'est ce qu il a paye ce mois?' });
+  assert.equal(afterCancel.webReport?.title, tuition.webReport?.title, afterCancel.message);
+  assert.equal(afterCancel.webReport?.tuitionState, tuition.webReport?.tuitionState);
+  assert.equal((await loadContinuation(draftTurn.conversationId, context))?.intent, 'read');
+  assert.equal((await prisma.aIToolCall.findUniqueOrThrow({ where: { id: cardId } })).status, 'REJECTED');
+  assert.equal(await prisma.payment.count({ where: { schoolId: context.schoolId } }), 0);
+
+  const mobileStatus = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Adem First a paye ou pa' });
+  assert.equal(mobileStatus.executedTool, 'get_student_billing', mobileStatus.message);
+  const mobileRepeat = await runMobileAgent({ ...context, conversationId: mobileStatus.conversationId,
+    userMessage: 'est ce qu il a paye ce mois?' });
+  assert.equal(mobileRepeat.executedTool, 'get_student_billing', mobileRepeat.message);
+  assert.equal((await loadContinuation(mobileStatus.conversationId, context))?.studentId, student.id);
+  assert.equal(await prisma.aIToolCall.count({ where: { conversationId: mobileStatus.conversationId, requiresConfirm: true } }), 0);
+
   const yesterday = await runMobileAgent({ ...context, source: 'web', newConversation: true, userMessage: 'caisse hier' });
   assert.equal(yesterday.executedTool, 'get_daily_caisse');
   assert.equal(yesterday.webReport?.cashDate, schoolDate(new Date(Date.now() - 86400000)));

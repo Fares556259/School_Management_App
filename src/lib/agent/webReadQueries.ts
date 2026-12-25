@@ -50,7 +50,7 @@ export function refinementClass(message: string) {
 }
 
 const schedule = /^(?:(?:montre|affiche|donne)(?:-moi)? )?(?:emploi du temps|l'emploi du temps|planning|timetable|جدول الاوقات)$/u;
-const attendance = /^(?:absences?|les absents|absents|qui (?:est|etait) absent|chkoun ghayeb|شكون غايب|غيابات|absences du jour|attendance)$/u;
+const attendance = /^(?:(?:fam{1,2}a )?(?:(?:les|des) )?abs[ae]n(?:ces?|ts)|qui (?:est|etait) absent|chkoun ghayeb|شكون غايب|غيابات|absences du jour|attendance)$/u;
 const week = /^(?:toute la semaine|la semaine|semaine complete|full week|الاسبوع كامل)$/u;
 
 function calendarRead(message: string, current: string, previous?: WebRead): WebRead | undefined {
@@ -79,8 +79,9 @@ function calendarRead(message: string, current: string, previous?: WebRead): Web
       return className ? { name: "get_class_timetable", args: { className, ...filter } }
         : { name: "get_classes", args: {}, pickTimetable: filter };
     }
-    if ((attendance.test(inner.text) && (className || time)) || (follow && previous?.name === "get_attendance")) {
-      return { name: "get_attendance", args: { ...(className && { className }), ...(time && { date: time.date }) } };
+    if (attendance.test(inner.text) || (follow && previous?.name === "get_attendance")) {
+      // Pin the school day so a subsequent class code refines this exact report.
+      return { name: "get_attendance", args: { ...(className && { className }), date: time?.date ?? schoolDate() } };
     }
   }
 }

@@ -6,8 +6,9 @@ import { attendanceLookup } from '../lib/agent/webAttendance';
 import { buildWebReport, cashReportDay } from '../lib/agent/webReports';
 import { calendarDay } from '../lib/agent/schoolCalendar';
 import { calendarClarification, schoolFollowup, tuitionPeriod } from '../lib/agent/webReadQueries';
-import { paymentQuestion, tuitionQuestion } from '../lib/agent/webBilling';
-import { needsFreshSchoolData } from '../lib/agent/dataAccuracy';
+import { paymentQuestion, tuitionQuestion, verifiedBillingSubject } from '../lib/agent/webBilling';
+import { getNamedPaymentDraft, getPronounPayment } from '../lib/agent/paymentDraft';
+import { schoolDate, needsFreshSchoolData } from '../lib/agent/dataAccuracy';
 import { unverifiedRoster, webText } from '../lib/agent/webText';
 
 test('school intent survives Derja, typos and abbreviated class replies', () => {
@@ -97,6 +98,51 @@ test('a named status question is a read while a payment statement remains a prop
   for (const text of ['Qui a payé ?', 'Sami Test a payé', 'Sami Test a payé 50 DT', 'Sami Test khalesni', 'Sami a payé 20 DT en mars ?']) {
     assert.equal(paymentQuestion(text), undefined, text);
   }
+});
+
+test('spoken payment questions stay read-only with dropped punctuation and apostrophes', async () => {
+  const current = schoolDate().slice(0, 7);
+  const context = { schoolId: 'unused', adminId: 'unused', adminName: 'Test', language: 'fr' };
+  for (const q of ['Sami Test a paye ou pa', 'Sami Test a payé, ou non ?', 'Sami Test khales walla lé', 'Sami Test khalesni ou pa',
+    'est ce que Sami Test a réglé ou pas', 'Sami Test a payé ou pas ce mois ?']) {
+    assert.equal(paymentQuestion(q), 'Sami Test', q);
+    assert.equal(await getNamedPaymentDraft(q, context), null, q);
+  }
+  for (const q of ['est ce qu il a paye ce mois?', "Est-ce qu'il a payé ce mois-ci", 'est ce qu’il a payé ce mois ?',
+    'il a payé ce mois ou pa', 'a-t-il payé ce mois ?']) {
+    assert.deepEqual(tuitionQuestion(q), { name: 'il', period: current }, q);
+    assert.equal(getPronounPayment(q), null, q);
+    assert.equal(await getNamedPaymentDraft(q, context), null, q);
+  }
+  assert.deepEqual(tuitionQuestion('Et est ce qu elle a payé en janvier 2027 ?'), { name: 'elle', period: '2027-01' });
+  assert.deepEqual(tuitionQuestion('Elle a payé ou pas en novembre 2026'), { name: 'Elle', period: '2026-11' });
+  assert.equal(paymentQuestion('Sami Wala a payé ?'), 'Sami Wala');
+  assert.equal(paymentQuestion('Sami Wala a payé'), undefined);
+  assert.equal(paymentQuestion('Sami Test a réglé par chèque'), undefined);
+  assert.equal(getPronounPayment('il a payé 20 DT'), 'a payé 20 DT');
+});
+
+test('a pronoun needs a current, single-student source', () => {
+  const state = { intent: 'payment', phase: 'cancelled', action: 'record_payment', version: 1,
+    proposalId: 'card', studentId: 'student', expiresAt: Date.now() + 30000 } as const;
+  assert.equal(verifiedBillingSubject(state), 'student');
+  assert.equal(verifiedBillingSubject({ ...state, expiresAt: Date.now() - 1 }), undefined);
+  assert.equal(verifiedBillingSubject({ ...state, action: 'record_parent_payment' }), undefined);
+  assert.equal(verifiedBillingSubject({ ...state, phase: 'awaiting_entity' }), undefined);
+  assert.equal(verifiedBillingSubject({ ...state, phase: 'failed' }), undefined);
+  assert.equal(verifiedBillingSubject(null), undefined);
+});
+
+test('short attendance requests can be narrowed by class, preserving the verified day', () => {
+  for (const q of ['famma absanceS?', 'fama des absences ?', 'famma absence', 'Absances ?', 'les absents ?']) {
+    const roll = schoolFollowup(q);
+    assert.deepEqual(roll, { name: 'get_attendance', args: { date: schoolDate() } }, q);
+    assert.deepEqual(schoolFollowup('1A', roll), { name: 'get_attendance', args: { className: '1A', date: schoolDate() } });
+  }
+  assert.deepEqual(schoolFollowup('famma absances hier en 1B ?')?.args, { className: '1B', date: calendarDay('hier')!.date });
+  assert.equal(schoolFollowup('absance Sami'), undefined);
+  assert.equal(schoolFollowup('marque Sami absent en 1A'), undefined);
+  assert.equal(schoolFollowup('famma absances ce mois ?'), undefined);
 });
 
 test('current tuition distinguishes full, partial, unpaid and missing charges', () => {

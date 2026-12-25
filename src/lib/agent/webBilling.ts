@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import type { ToolContext } from "@/lib/telegram/tools/readTools";
 import { transitionContinuation, type Continuation } from "./continuation";
 import { normalizeEntityName } from "./entityResolution";
+import { paymentQuestionBody } from "./paymentDraft";
 import { schoolDate } from "./dataAccuracy";
 import { outputText } from "./outputLanguage";
 import { executeFreshSchoolRead } from "./schoolRead";
@@ -10,18 +11,28 @@ import { refinementClass, splitTuitionPeriod, tuitionPeriod, type WebRead } from
 
 // A statement like “Amine a payé 50 DT” still goes through the proposal flow.
 export function tuitionQuestion(message: string) {
-  const text = message.trim().replace(/\s+/g, " ");
-  const question = /[?؟]\s*$|^est[- ]ce que | a-t-(?:il|elle) | (?:ou pas|walla|wala)(?: non| le)?[.!]*$/iu.test(text);
-  if (!question || text.length > 180) return;
-  const clean = text.replace(/[?؟!.]+$/u, "").trim().replace(/^est[- ]ce que /iu, "")
-    .replace(/ (?:ou pas|walla|wala)(?: non| le)?$/iu, "");
+  if (message.length > 180) return;
+  const clean = paymentQuestionBody(message);
+  if (!clean) return;
   const { text: base, period } = splitTuitionPeriod(clean);
-  const match = base.match(/^(.+?) (?:a(?:-t-(?:il|elle))? (?:pay[ée]|r[ée]gl[ée])|(?:kh|5)[ae]?l+[ae]?s|خلّ?ص|دفع|paid)(?: (?:la |sa )?scolarit[ée])?$/iu)
+  const match = base.match(/^(.+?) (?:a(?:-t-(?:il|elle))? (?:pay[ée]|r[ée]gl[ée])|(?:kh|5)[ae]?l+[ae]?s(?:ni|na)?|خلّ?ص|دفع|paid)(?: (?:la |sa )?scolarit[ée])?$/iu)
     ?? base.match(/^(?:has|did) (.+?) (?:paid|pay)$/iu);
   if (!match) return;
   const name = match[1].replace(/^(?:(?:l['’])?[ée]l[èe]ve|student|تلميذ) /iu, "").trim();
   if (!/^[\p{L}\p{M}\p{N} ’'-]{1,100}$/u.test(name) || /^(?:qui|quel|quels|quelle|combien|who|which|chkoun|chkon|شكون|من)(?: |$)/iu.test(name)) return;
   return { name, period };
+}
+
+export function isStudentPronoun(query: string) {
+  return /^(?:il|elle|lui|he|she|howa|houwa|hiya|هو|هي)$/iu.test(query);
+}
+
+export function verifiedBillingSubject(state: Continuation | null) {
+  if (!state || state.expiresAt <= Date.now()) return;
+  if (state.intent === "read" && state.phase === "ready" && state.readId) return state.studentId;
+  // A rejected student card identifies the subject, never the payment outcome.
+  if (state.intent === "payment" && state.action === "record_payment" && state.proposalId &&
+      (state.phase === "cancelled" || state.phase === "completed")) return state.studentId;
 }
 
 export function paymentQuestion(message: string) {
@@ -81,18 +92,30 @@ export async function webBillingTurn(message: string, conversationId: string, co
     return;
   }
   const { name: query, period } = question;
-  const current = state && state.phase === "ready" && state.expiresAt > Date.now() ? state : null;
-  const pronoun = /^(?:il|elle|lui|he|she|howa|houwa|hiya|هو|هي)$/iu.test(query);
-  if (pronoun && current?.studentId) return readWebTuition(current.studentId, conversationId, context, state, period);
+  const pronoun = isStudentPronoun(query);
+  if (pronoun) {
+    const studentId = verifiedBillingSubject(state);
+    if (studentId) return readWebTuition(studentId, conversationId, context, state, period);
+    // Keep a previous list of candidates available, never search the whole
+    // school for a pronoun or select a student from generated chat text.
+    const message = outputText(context.language,
+      "Quel élève souhaitez-vous vérifier ? Indiquez son nom complet dans la question.",
+      "Which student should I check? Include their full name in the question.",
+      "أي تلميذ تقصد؟ اذكر اسمه الكامل في السؤال.");
+    await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message } });
+    return { success: true, conversationId, message };
+  }
 
-  // Only a previous server-verified class read may narrow this search.
-  const className = chosenClass || (typeof previous?.args.className === "string" ? previous.args.className : undefined);
-  const args = { ...(className && { className }), ...(!pronoun && { query }), limit: 100, offset: 0 };
+  // A student named after a timetable or attendance request can be in any class.
+  // Keep the filter for a verified roster or a refinement of the current picker.
+  const roster = previous?.name === "get_students" && (!previous.args.query || (lookup && chosenPeriod));
+  const className = chosenClass || (roster && typeof previous?.args.className === "string" ? previous.args.className : undefined);
+  const args = { ...(className && { className }), query, limit: 100, offset: 0 };
   const fresh = await executeFreshSchoolRead("get_students", args, context, conversationId);
   const list = fresh.success ? buildWebReport("get_students", args, fresh.output, fresh.toolCallId) : undefined;
   if (!list) return { success: false, conversationId, message: "Recherche indisponible. Réessayez avec le nom et la classe." };
   const exact = list.rows.filter(row => normalizeEntityName(row.label) === normalizeEntityName(query));
-  if (!pronoun && !fresh.output.hasMore && exact.length === 1 && exact[0].studentId) {
+  if (!fresh.output.hasMore && exact.length === 1 && exact[0].studentId) {
     return readWebTuition(exact[0].studentId, conversationId, context, state, period);
   }
 

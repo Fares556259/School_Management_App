@@ -33,9 +33,30 @@ function monthNumber(name: string) {
   return null;
 }
 
+const paymentVerb = new RegExp(`(?:^| )(?:pay[ée]|r[ée]gl[ée]|paid|${DERJA_PAYMENT_VERB}|دفع)(?= |,|$)`, 'iu');
+const questionTag = /,? (?:ou (?:pas?|non)|wal{1,2}[ae](?: (?:l[eéa]|non))?|ولا(?: لا)?)(?= |$)/iu;
+
+// Match question cues before interpreting a past-tense payment as a request
+// to collect money. Transcripts often lose punctuation and the final "s".
+export function paymentQuestionBody(message: string) {
+  const text = message.trim().replace(/\s+/g, " ").replace(/^(?:et|behi|bahi|باهي)[,، ]+/iu, "");
+  const body = text.replace(/[?؟!.]+$/u, "").trim();
+  const clean = body
+    .replace(/^est[- ]ce (?:que |qu(?:['’] *| )(?=(?:il|elle) ))/iu, "")
+    .replace(/^a-t-(il|elle) /iu, "$1 a ");
+  // A name can itself contain "Wala". Only remove a tag after a payment verb.
+  const verb = paymentVerb.exec(clean);
+  if (verb) {
+    const end = verb.index + verb[0].length;
+    const tail = clean.slice(end);
+    if (questionTag.test(tail)) return clean.slice(0, end) + tail.replace(questionTag, "");
+  }
+  if (clean !== body || /[?؟]/u.test(text) || / a-t-(?:il|elle) /iu.test(body)) return clean;
+}
+
 export function getPronounPayment(message: string): string | null {
   const text = message.trim();
-  if (/[?؟]\s*$/.test(text)) return null;
+  if (paymentQuestionBody(text) !== undefined) return null;
   return text.match(/^(?:elle|ella|il|she|he)\s+(a\s+(?:pay[ée]|regl[ée]|régl[ée])|paid(?:\s+me)?)(?:\s.*)?$/iu)
     ? text.replace(/^\S+\s+/, '') : null;
 }
@@ -63,7 +84,7 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   suggestions?: string[];
   pending?: { query: string; className?: string; role?: 'student' | 'parent'; month: number; year: number; amount?: number; paymentMethod?: string };
 } | null> {
-  if (namedBillingStatus(message) || billingStatusFollowup(message) || /[?؟]\s*$/.test(message) || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
+  if (namedBillingStatus(message) || billingStatusFollowup(message) || paymentQuestionBody(message) !== undefined || /^\s*(?:who|which|how|has |did |combien|qui |quels|quelles|montre|liste|affiche|هل|من |شكون)/i.test(message)) return null;
   // Mixed Arabic/Latin names can end in a family number directly against the verb.
   message = message.trim().replace(new RegExp(`(\\p{N})(${DERJA_PAYMENT_VERB})(?=\\s|$)`, 'iu'), '$1 $2');
   const verbFirst = message.match(new RegExp(`^(${DERJA_PAYMENT_VERB})\\s+(.+?)(\\s+\\d+(?:[.,]\\d+)?\\s*(?:dt|tnd|دينار))?$`, 'iu'));
