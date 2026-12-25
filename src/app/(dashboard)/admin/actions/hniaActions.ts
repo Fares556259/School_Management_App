@@ -77,7 +77,8 @@ export async function transcribeHniaWebNote(form: FormData) {
   const mime = audio.type.split(';')[0].toLowerCase();
   if (!['audio/webm', 'audio/ogg', 'audio/mp4'].includes(mime)) return null;
   const base64 = Buffer.from(await audio.arrayBuffer()).toString('base64');
-  const text = await transcribeMobileAudio(base64, mime, AbortSignal.timeout(40_000));
+  const locale = z.enum(['fr', 'en', 'ar']).safeParse(form.get('language'));
+  const text = await transcribeMobileAudio(base64, mime, AbortSignal.timeout(40_000), locale.data);
   return text.trim() || null;
 }
 

@@ -20,7 +20,7 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if (enrollmentLookup) return { name: 'get_students', args: { query: enrollmentLookup[1], limit: 50, offset: 0 } };
   const timetable = text.match(/^(?:(?:montre|affiche)\s+(?:l[’'])?)?(?:emploi du temps|timetable)\s+(?:(?:de (?:la )?classe|for class)\s+)?(\d+\s*[a-z])$/iu);
   if (timetable) return { name: 'get_class_timetable', args: { className: timetable[1].replace(/\s/g, '').toUpperCase() } };
-  if (/^(?:(?:liste des|affiche les)\s+)?classes$|^list classes$|^قائمة الأقسام$/iu.test(text)) return { name: 'get_classes', args: {} };
+  if (/^(?:(?:liste des|affiche les)\s+)?classes$|^liste de classes?$|^list classes$|^قائمة الأقسام$/iu.test(text)) return { name: 'get_classes', args: {} };
   if (/^(?:tableau de bord financier|bilan financier|finance dashboard|financial overview)$/iu.test(text)) return { name: 'get_financial_summary', args: {} };
   const ledger = text.match(/^(recettes|d[ée]penses) à modifier(?: (\d{4})-(0[1-9]|1[0-2]))?$/iu);
   if (ledger) return {

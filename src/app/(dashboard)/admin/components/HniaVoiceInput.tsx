@@ -73,6 +73,7 @@ export default function HniaVoiceInput({ disabled, onBusy, onText, onError }: {
     setStage("transcribing");
     onError("");
     const data = new FormData();
+    data.set("language", locale);
     data.set("audio", clip.current, "voice." + clip.current.type.split(";")[0].split("/")[1]);
     try {
       const text = await transcribeHniaWebNote(data);

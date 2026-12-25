@@ -161,13 +161,16 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
 export async function transcribeMobileAudio(
   base64Audio: string,
   mimeType: string = "audio/m4a",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  webLocale?: string,
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey) throw new Error("Clé GEMINI_API_KEY manquante");
 
   const genAI = new GoogleGenerativeAI(apiKey);
-  const prompt = `You are an ultra-fast, high-precision speech transcriber specialized in Tunisian Arabic (Derja / Tounsi) and French for school administration.
+  const schoolContext = webLocale === "fr" ? `Interface : français de Tunisie. Transcris la voix de l'admin d'une école, en français ou en derja tunisienne. Pour les demandes courtes et ambiguës, privilégie le vocabulaire scolaire français. Exemples de termes : liste des classes, caisse du jour, absences du jour, impayés du mois, emploi du temps, inscription. Respecte chaque nom, montant et date. Ne corrige ni ne complète une demande. Si l'audio est silencieux, réponds NO_SPEECH.
+` : "";
+  const prompt = `${schoolContext}You are an ultra-fast, high-precision speech transcriber specialized in Tunisian Arabic (Derja / Tounsi) and French for school administration.
 Transcribe the speaker's exact spoken words word-for-word in authentic script (Arabic script or accurate Latin phonetics).
 
 TUNISIAN VOCABULARY & PHONETIC ANCHORS:
@@ -201,7 +204,10 @@ RULES:
 
   console.log(`[Mobile Voice] Starting transcription with ${base64Audio?.length || 0} base64 chars, mime: ${normalizedMime}`);
 
-  const candidateModels = getAvailableModels(VOICE_CANDIDATE_MODELS);
+  // Short French school phrases benefit from the instruction-following model.
+  // Keep the native recorder's default model order and the same failover path.
+  const candidateModels = getAvailableModels(webLocale === "fr"
+    ? [...VOICE_CANDIDATE_MODELS].reverse() : VOICE_CANDIDATE_MODELS);
   for (let modelIndex = 0; modelIndex < candidateModels.length; modelIndex++) {
     const modelName = candidateModels[modelIndex];
     try {

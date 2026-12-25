@@ -122,3 +122,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Added the local admin Hnia panel and full chat workspace. See the [change log](docs/agents/change-log.md).
 
 2026-12-25 — Published the dashboard chat and added voice drafts, follow-ups and more editable Hnia cards. See the [change log](docs/agents/change-log.md).
+
+2026-12-25 — Verified web review flows in Horizon and tuned short French voice requests. See the [change log](docs/agents/change-log.md).
