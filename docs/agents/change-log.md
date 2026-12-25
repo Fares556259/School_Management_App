@@ -300,3 +300,9 @@ The backend forwards MPEG, WebM and FLAC audio formats to transcription. The moc
 Updated mobileAgent, schoolRead, dataAccuracy and hniaPrompt to handle conversational questions consistently, recognize more follow-ups and localize failed verification. The mobile client retains voice notes for retry and refreshes revised cards in batches. History uses server proposal IDs. The first export included web and required an unavailable web dependency. Explicit Android and iOS exports succeeded.
 
 Backend accuracy and confirmation checks, 87 offline scenarios, 115 mobile tests and both TypeScript checks passed. No database changes. This commit precedes production promotion. Check the Vercel aliases and Expo production group after publishing. Live provider and device behavior remain unverified for this release.
+
+## 2026-12-25 — Hnia dashboard chat and full workspace
+
+- Added an administrator launcher in Navbar and an entry below Home in Menu. The panel and full page share the composer, history, student selection and review cards, including grouped proposals. Simplified the assistant page queries and reused the agent's image upload. Validated amount and student payment edits before sending to the existing confirmation service.
+- The first browser run exposed a French chart hydration mismatch. Deferred initial locale switching in LanguageContext. TypeScript, focused ESLint, confirmation checks and Chromium with local synthetic authentication and PostgreSQL passed. The standalone confirmation suite required the local database URL. Verified dashboard draft recovery, a class list shortcut, mobile API payment, edited expense review, single execution and history after reload. Inspected desktop and narrow browser layouts.
+- Local web changes only. Production and the native app were outside this UI pass. Live model responses and physical devices were not tested. Review the interface before release.

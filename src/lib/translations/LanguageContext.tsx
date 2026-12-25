@@ -24,14 +24,10 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       .find((row) => row.startsWith("NEXT_LOCALE="))
       ?.split("=")[1] as Locale;
 
-    if (savedLocale && translations[savedLocale]) {
-      setLocaleState(savedLocale);
-    } else {
-       // Default to browser language if available and supported
-       const browserLang = navigator.language.split("-")[0] as Locale;
-       if (translations[browserLang]) {
-          setLocaleState(browserLang);
-       }
+    const preferred = savedLocale || navigator.language.split("-")[0] as Locale;
+    if (Object.hasOwn(translations, preferred)) {
+      // Let pending dashboard sections hydrate in their original locale first.
+      React.startTransition(() => setLocaleState(preferred));
     }
   }, []);
 

@@ -107,7 +107,7 @@ async function main() {
 
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage();
+      const page = await browser.newPage({ locale: 'fr-FR' });
       await page.context().addCookies([{ url: baseURL, name: 'sb-127-auth-token', value: session }]);
       const start = performance.now();
       const browserErrors: string[] = [];
@@ -115,7 +115,21 @@ async function main() {
       page.on('console', event => {
         if (event.type() === 'error') console.error('Browser error at', event.location().url?.split('?')[0], event.location().lineNumber);
       });
-      await page.goto(`${baseURL}/list/assistant`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${baseURL}/admin`, { waitUntil: 'networkidle' });
+      const launcher = page.getByRole('button', { name: 'Demander à Hnia' });
+      await launcher.click();
+      const panel = page.getByRole('dialog', { name: 'Hnia' });
+      const draft = panel.getByRole('textbox', { name: 'Message à Hnia' });
+      await draft.fill('Bonjour');
+      await page.keyboard.press('Escape');
+      await launcher.click();
+      assert.equal(await draft.inputValue(), 'Bonjour');
+      await panel.getByRole('button', { name: 'Liste des classes' }).click();
+      await panel.getByText(group.name, { exact: true }).waitFor();
+      assert.equal(await draft.inputValue(), 'Bonjour', 'Quick questions must preserve the draft');
+      await page.keyboard.press('Escape');
+      await page.getByRole('link', { name: 'Hnia', exact: true }).click();
+      await page.waitForURL('**/list/assistant');
       assert(new URL(page.url()).pathname === '/list/assistant', `Unexpected route: ${page.url()}`);
       assert(!(await page.locator('body').innerText()).includes('FOREIGN-CONVERSATION-SENTINEL'));
       const input = page.getByRole('textbox', { name: 'Message à Hnia', exact: true });
@@ -128,6 +142,11 @@ async function main() {
       const confirm = page.getByRole('button', { name: 'Confirmer', exact: true });
       await confirm.waitFor({ timeout: 25_000 });
       const proposalMs = Math.round(performance.now() - start);
+      await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+      await page.getByRole('spinbutton').fill('14');
+      await page.getByRole('button', { name: 'Vérifier', exact: true }).click();
+      await page.getByText('14 DT', { exact: true }).waitFor();
+      assert.equal(await prisma.expense.count({ where: { schoolId } }), 0, 'Review must not execute the expense');
       const confirmStarted = performance.now();
       await confirm.click();
       await confirm.waitFor({ state: 'hidden', timeout: 25_000 });
@@ -137,7 +156,7 @@ async function main() {
       await page.getByRole('button', { name: /Chrina pc b 12 DT/ }).click();
       await page.locator('.custom-markdown').getByText('Chrina pc b 12 DT', { exact: true }).waitFor();
       assert.equal(await confirm.count(), 0, 'Reopened history must not offer a completed confirmation');
-      assert.equal(await prisma.expense.count({ where: { schoolId, amount: 12 } }), 1);
+      assert.equal(await prisma.expense.count({ where: { schoolId, amount: 14 } }), 1);
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

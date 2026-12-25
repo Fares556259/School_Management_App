@@ -17,6 +17,13 @@ const decisionSchema = z.object({
   toolCallId: z.string().min(1).max(128),
   reviewFingerprint: z.string().min(1).max(128),
   action: z.enum(['confirm', 'cancel']),
+  language: z.enum(['fr', 'en', 'ar']).optional(),
+  updatedArgs: z.union([
+    z.object({ amount: z.number().finite().positive() }).strict(),
+    z.object({ items: z.array(z.object({
+      kind: z.string().min(1).max(64), period: z.string().min(1).max(64), amount: z.number().finite().positive(),
+    }).strict()).min(1).max(50) }).strict(),
+  ]).optional(),
 });
 
 async function authorizedContext() {

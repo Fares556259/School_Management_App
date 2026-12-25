@@ -118,3 +118,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-24 — Hnia mobile audio format handling is documented in the change log.
 
 2026-12-25 — Prepared the Hnia conversation and mobile card release. See the [change log](docs/agents/change-log.md).
+
+2026-12-25 — Added the local admin Hnia panel and full chat workspace. See the [change log](docs/agents/change-log.md).

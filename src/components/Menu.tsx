@@ -36,6 +36,7 @@ import {
   ChevronDown,
   Layers,
   QrCode,
+  Sparkles,
   Building2,
   Wallet
 } from "lucide-react";
@@ -92,7 +93,8 @@ const menuItems: MenuSection[] = [
     title: "MAIN",
     icon: Home,
     items: [
-      { icon: Home, label: "Home", href: "/", visible: ["admin", "teacher", "student", "parent"] }
+      { icon: Home, label: "Home", href: "/", visible: ["admin", "teacher", "student", "parent"] },
+      { icon: Sparkles, label: "Hnia", href: "/list/assistant", visible: ["admin"] }
     ],
   },
   {
@@ -298,7 +300,7 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
       {/* 1. TOP STANDALONE LINK (Accueil / Dashboard) */}
       <div className="flex flex-col gap-1 mb-2 px-1">
         {menuItems.find(s => s.title === "MAIN")?.items
-          .filter(item => item.visible.some(v => activeRoles.includes(v)))
+          .filter(item => item.href === "/list/assistant" ? role === "admin" : item.visible.some(v => activeRoles.includes(v)))
           .map(item => {
             const targetHref = item.href === "/" ? (isSuper ? "/superadmin" : `/${role}`) : item.href;
             const isActive = (pendingHref ? pendingHref === targetHref : pathname === targetHref);
@@ -306,7 +308,7 @@ const Menu = ({ role, adminData, schoolConfig, mobile = false }: { role?: string
             return (
               <Link
                 href={targetHref}
-                prefetch={true}
+                prefetch={targetHref !== "/list/assistant"}
                 onClick={() => setPendingHref(targetHref)}
                 onMouseEnter={() => router.prefetch(targetHref)}
                 key={item.label}

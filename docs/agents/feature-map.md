@@ -63,3 +63,5 @@ Explicit typed review phrases are recognized by `isExplicitReviewRequest` in `sr
 Mobile enrollment forms edit the existing `create_student` action card via `mobileConfirmation.ts`. The class and parent picker data comes from `src/app/api/mobile/agent/enrollment-options/route.ts`.
 
 The enrollment options endpoint also returns tuition periods. Parent-and-photo chat follow-ups are parsed in `enrollmentDraft.ts` and update the active card in `mobileAgent.ts`.
+
+For the web Hnia experience, start at src/components/HniaLauncher.tsx and src/app/(dashboard)/list/assistant/AssistantClient.tsx. Both views use admin/components/SnapAssistant.tsx and HniaActionCard.tsx with admin/actions/hniaActions.ts. Run scripts/testHniaBrowserAndMobileHttp.ts against an isolated local test database as described in docs/HNIA_RELIABILITY.md.

@@ -1,179 +1,65 @@
 "use client";
-import React from 'react';
-import { Plus, Search, MessageSquare, History, Sparkles, LogOut, Send } from 'lucide-react';
-import { motion } from 'framer-motion';
 
-interface AssistantSidebarProps {
-  conversations: { id: string; title: string; date: string; fullDesc?: string; type?: 'CHAT' | 'LOG'; messages?: any[] }[];
+import { useState } from "react";
+import { History, MessageSquare, Search, SquarePen, Send } from "lucide-react";
+import { useLanguage } from "@/lib/translations/LanguageContext";
+
+export type HniaThread = { id: string; title: string; updatedAt: Date; messages: unknown };
+export type HniaLog = { id: number | string; description: string; timestamp: Date };
+
+interface Props {
+  loading: boolean;
+  conversations: HniaThread[];
+  logs: HniaLog[];
   busy: boolean;
   activeId: string;
-  onSelect: (item: any) => void;
+  onSelect: (item: HniaThread) => void;
   onNewChat: () => void;
-  usage: number;
-  quota: number;
+  usageStats?: { usage: number; quota: number };
 }
 
-const AssistantSidebar: React.FC<AssistantSidebarProps> = ({
-  conversations,
-  activeId,
-  busy,
-  onSelect,
-  onNewChat,
-  usage = 0,
-  quota = 10
-}) => {
-  const [query, setQuery] = React.useState('');
+export default function AssistantSidebar({ loading, conversations, logs, activeId, busy, onSelect, onNewChat, usageStats }: Props) {
+  const { locale } = useLanguage();
+  const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
+  const [query, setQuery] = useState("");
   const filtered = conversations.filter(item => item.title.toLowerCase().includes(query.trim().toLowerCase()));
-  const usagePercentage = Math.min((usage / (quota || 10)) * 100, 100);
-  const isCloseToLimit = usagePercentage > 80;
+  const date = (value: Date) => new Date(value).toLocaleDateString(locale, { day: "numeric", month: "short" });
 
   return (
-    <div className="w-[min(300px,80vw)] overflow-y-auto bg-slate-50/50 border-r border-slate-100 h-full flex flex-col p-6 text-slate-600">
-      {/* New Chat Button - SnapSchool Style */}
-      <button
-        disabled={busy} onClick={onNewChat}
-        className="flex items-center justify-center gap-3 w-full p-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg shadow-indigo-100 transition-all mb-8 group active:scale-95"
-      >
-        <Plus size={20} className="group-hover:rotate-90 transition-transform duration-300" />
-        <span className="text-sm font-black uppercase tracking-tight">Nouveau Chat</span>
+    <aside className="flex h-full min-h-0 w-full flex-col gap-4 border-e border-ink-200 bg-ink-50/70 p-4 text-sm text-ink-600">
+      <button type="button" onClick={onNewChat} disabled={busy} className="ss-button-primary w-full gap-2 disabled:opacity-50">
+        <SquarePen size={16} />{tr("Nouveau Chat", "New chat", "محادثة جديدة")}
       </button>
-
-      {/* Search - Integrated Style */}
-      <div className="relative mb-8">
-        <Search size={16} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" />
-        <input
-          type="search" value={query} onChange={event => setQuery(event.target.value)}
-          placeholder="Rechercher Intelligence..."
-          className="w-full bg-white border border-slate-200 rounded-2xl py-3 pl-11 pr-4 text-xs focus:ring-4 focus:ring-indigo-500/5 focus:border-indigo-500/20 transition-all placeholder:text-slate-400 font-bold"
-        />
+      <label className="flex items-center gap-2 rounded-control border border-ink-200 bg-white px-3 focus-within:border-brand-400">
+        <Search size={16} />
+        <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+          aria-label={tr("Rechercher une discussion", "Search chats", "بحث في المحادثات")}
+          placeholder={tr("Rechercher", "Search", "بحث")} className="h-10 w-full min-w-0 bg-transparent text-sm outline-none" />
+      </label>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <h2 className="mb-2 px-2 text-xs font-semibold">{tr("Discussions récentes", "Recent chats", "المحادثات الأخيرة")}</h2>
+        {loading && <p role="status" className="px-2 py-3 text-xs">{tr("Chargement…", "Loading…", "جارٍ التحميل…")}</p>}
+        {!loading && filtered.length === 0 && <p className="px-2 py-3 text-xs">{query ? tr("Aucun résultat", "No results", "لا توجد نتائج") : tr("Aucune discussion ce mois-ci", "No chats this month", "لا توجد محادثات هذا الشهر")}</p>}
+        {filtered.map(chat => (
+          <button key={chat.id} type="button" disabled={busy} onClick={() => onSelect(chat)} aria-current={activeId === chat.id}
+            className="flex w-full items-center gap-2 rounded-control px-2 py-3 text-start text-[13px] hover:bg-white aria-[current=true]:bg-brand-100 aria-[current=true]:text-brand-800">
+            <MessageSquare size={15} className="shrink-0" />
+            <span className="flex-1 truncate">{chat.title}</span>
+            <span className="text-[11px]">{date(chat.updatedAt)}</span>
+          </button>
+        ))}
+        {logs.length > 0 && !query && <section className="mt-5 border-t border-ink-200 pt-4">
+          <h2 className="mb-2 flex items-center gap-2 px-2 text-xs font-semibold"><History size={14} />{tr("Activité", "Activity", "النشاط")}</h2>
+          {logs.map(log => <details key={log.id} className="px-2 py-2 text-xs">
+            <summary className="cursor-pointer truncate">{date(log.timestamp)} · {log.description}</summary>
+            <p className="mt-2 break-words leading-relaxed">{log.description}</p>
+          </details>)}
+        </section>}
       </div>
-
-      {/* Categories */}
-      <div className="flex-1 min-h-44 overflow-y-auto space-y-8 scrollbar-hide">
-        {/* 1. Chat History */}
-        <div>
-          <div className="flex items-center justify-between mb-4 px-2">
-            <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Récents (Chats)</h4>
-          </div>
-          <div className="space-y-1.5">
-            {filtered.filter(c => c.type === 'CHAT').length > 0 ? (
-              filtered.filter(c => c.type === 'CHAT').map((conv) => (
-                <button
-                  key={conv.id}
-                  disabled={busy} onClick={() => onSelect(conv)}
-                  className={`flex items-center gap-3 w-full p-3.5 rounded-2xl transition-all text-left group ${
-                    activeId === conv.id 
-                      ? 'bg-white shadow-sm border border-slate-100 text-indigo-600 ring-2 ring-indigo-500/5' 
-                      : 'hover:bg-white/60 text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  <div className={`p-2 rounded-xl ${activeId === conv.id ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100/50 text-slate-400'} group-hover:scale-110 transition-transform`}>
-                      <MessageSquare size={14} />
-                  </div>
-                  <div className="overflow-hidden flex-1">
-                    <p className="text-xs font-black truncate leading-none">{conv.title}</p>
-                    <p className="text-[9px] text-slate-400 font-bold uppercase tracking-tighter mt-1">{conv.date}</p>
-                  </div>
-                </button>
-              ))
-            ) : (
-                <p className="text-[10px] text-slate-300 font-bold px-4 italic">Aucun chat enregistré</p>
-            )}
-          </div>
-        </div>
-
-        {/* 2. Intelligence / Memory Log */}
-        <div>
-          <h4 className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-4 px-2 flex items-center gap-2">
-            <Sparkles size={10} className="text-indigo-400" />
-            Memory Log (Actions)
-          </h4>
-          <div className="space-y-1.5">
-            {filtered.filter(c => c.type === 'LOG').map((conv) => (
-              <button
-                key={conv.id}
-                disabled={busy} onClick={() => onSelect(conv)}
-                className={`flex items-center gap-3 w-full p-3.5 rounded-2xl transition-all text-left group ${
-                  activeId === conv.id 
-                    ? 'bg-white shadow-sm border border-slate-100 text-indigo-600 ring-2 ring-indigo-500/5' 
-                    : 'hover:bg-white/60 text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                <div className={`p-2 rounded-xl ${activeId === conv.id ? 'bg-amber-50 text-amber-600' : 'bg-slate-100/50 text-slate-400'} group-hover:scale-110 transition-transform`}>
-                    <History size={14} />
-                </div>
-                <div className="overflow-hidden flex-1">
-                  <p className="text-xs font-black truncate leading-none">{conv.title}</p>
-                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-tighter mt-1">{conv.date}</p>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* AI Usage Limits & Monetization Section */}
-      <div className="mt-8 mb-6 bg-white rounded-3xl p-5 border border-slate-100 shadow-sm border-b-2 border-b-indigo-100">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-indigo-50 text-indigo-500">
-              <Sparkles size={12} />
-            </div>
-            <span className="text-[10px] font-black uppercase tracking-tight text-slate-500">Quota AI Quotidien</span>
-          </div>
-          <span className={`text-[10px] font-black ${isCloseToLimit ? 'text-amber-500' : 'text-slate-400'}`}>
-            {usage}/{quota}
-          </span>
-        </div>
-        
-        <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden mb-4">
-          <motion.div 
-            initial={{ width: 0 }}
-            animate={{ width: `${usagePercentage}%` }}
-            className={`h-full rounded-full transition-colors duration-500 ${
-              isCloseToLimit ? 'bg-amber-400' : 'bg-indigo-500'
-            }`}
-          />
-        </div>
-
-        <a
-          href="https://t.me/HniaSnapSchoolBot"
-          target="_blank"
-          rel="noreferrer"
-          className="w-full mb-3 py-2.5 px-3 bg-[#2AABEE]/10 hover:bg-[#2AABEE]/20 text-[#2AABEE] rounded-2xl text-[11px] font-bold transition-all flex items-center justify-center gap-2 border border-[#2AABEE]/20"
-        >
-          <Send size={13} />
-          <span>Assistant Telegram (Hnia)</span>
-        </a>
-
-        <button className="w-full py-3 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 group border border-amber-100">
-          <Sparkles size={12} className="group-hover:scale-125 transition-transform" />
-          <span>Passer à Premium</span>
-        </button>
-      </div>
-
-      {/* Footer / User - SnapSchool Style */}
-      <div className="mt-auto pt-6 border-t border-slate-100">
-        <div className="bg-white p-3 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-            <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-black text-xs shadow-lg shadow-indigo-100">
-                    FA
-                </div>
-                <div>
-                    <p className="text-xs font-black text-slate-900">Admin Fares</p>
-                    <div className="flex items-center gap-1">
-                      <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <p className="text-[9px] text-slate-400 font-bold uppercase tracking-tighter">Plan Freemium</p>
-                    </div>
-                </div>
-            </div>
-            <button className="p-2 hover:bg-rose-50 rounded-xl transition-colors text-slate-400 hover:text-rose-500 group">
-                <LogOut size={18} className="group-hover:-translate-x-0.5 transition-transform" />
-            </button>
-        </div>
-      </div>
-    </div>
+      {usageStats && <div className="space-y-3 border-t border-ink-200 pt-4 text-xs">
+        <div className="flex justify-between">{tr("Messages du jour", "Messages today", "رسائل اليوم")}<span>{usageStats.usage} / {usageStats.quota}</span></div>
+        <a href="https://t.me/HniaSnapSchoolBot" target="_blank" rel="noreferrer" className="flex items-center gap-2 text-brand-700 hover:underline"><Send size={14} />{tr("Hnia sur Telegram", "Hnia on Telegram", "هنية على تيليغرام")}</a>
+      </div>}
+    </aside>
   );
-};
-
-export default AssistantSidebar;
+}

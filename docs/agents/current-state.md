@@ -125,3 +125,5 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 2026-12-18 — Hnia student billing requires a consecutive YYYY-YYYY year for choices, revalidation and execution. The release leaves school settings and stored payments unchanged. The mobile client is a separate release. Use the production-build test in docs/HNIA_RELIABILITY.md for browser acceptance.
 
 2026-12-25 — The Hnia release branch recognizes conversational turns before student lookup and school data verification. The companion mobile update refreshes revised cards and matches history by proposal ID. Verify the production alias and Expo group after publication.
+
+2026-12-25 — Local web work adds an admin-only Hnia launcher, a navigation link and a shared chat view at /list/assistant. The panel retains its draft when dismissed. History is scoped to this admin, school and month. Web decisions use the same server proposal and review flow as mobile. This interface awaits deployment.

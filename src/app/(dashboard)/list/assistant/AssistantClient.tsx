@@ -1,174 +1,98 @@
 "use client";
-import SnapAssistant from "../../admin/components/SnapAssistant";
-import AssistantSidebar from "../../admin/components/AssistantSidebar";
-import { useState } from "react";
-import { X, Info, Calendar, ShieldCheck, ArrowRight } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
 
-const AssistantClient = ({
-  dashboardContext,
-  activities,
-  chatHistory,
-  month,
-  year,
-  usageStats = { usage: 0, quota: 10 }
-}: {
-  dashboardContext: any;
-  activities: any[];
-  chatHistory: any[];
-  month: number;
-  year: number;
-  usageStats: { usage: number; quota: number };
-}) => {
-  const [activeSession, setActiveSession] = useState("new");
+import { useEffect, useState } from "react";
+import { History, Maximize2, Minimize2, SquarePen, X } from "lucide-react";
+import { useLanguage } from "@/lib/translations/LanguageContext";
+import { getConversations } from "../../admin/actions/aiActions";
+import SnapAssistant, { type Message } from "../../admin/components/SnapAssistant";
+import AssistantSidebar, { type HniaLog, type HniaThread } from "../../admin/components/AssistantSidebar";
+
+interface Props {
+  panel?: boolean;
+  expanded?: boolean;
+  onClose?: () => void;
+  onExpand?: () => void;
+  history?: HniaThread[];
+  logs?: HniaLog[];
+  month?: number;
+  year?: number;
+  usageStats?: { usage: number; quota: number };
+}
+
+export default function AssistantClient({
+  panel = false, expanded = false, onClose, onExpand, history = [], logs = [],
+  month = new Date().getMonth() + 1, year = new Date().getFullYear(), usageStats,
+}: Props) {
+  const { locale } = useLanguage();
+  const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
+  const [active, setActive] = useState<HniaThread>();
   const [chatKey, setChatKey] = useState(0);
-  const [selectedActivity, setSelectedActivity] = useState<any>(null);
-  const [initialMessages, setInitialMessages] = useState<any[]>([]);
-  const [currentUsage, setCurrentUsage] = useState(usageStats || { usage: 0, quota: 10 });
-
   const [busy, setBusy] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [savedChats, setSavedChats] = useState<typeof chatHistory>([]);
-  const chats = [...savedChats, ...chatHistory.filter(chat => !savedChats.some(saved => saved.id === chat.id))];
+  const [saved, setSaved] = useState<HniaThread[]>([]);
+  const [recent, setRecent] = useState<HniaThread[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [usage, setUsage] = useState(usageStats);
+  const compact = panel && !expanded;
+  const chats = [...saved, ...(panel ? recent : history).filter(chat => !saved.some(item => item.id === chat.id))];
 
-  const handleNewChat = () => {
+  useEffect(() => {
+    if (!panel || (!showHistory && !expanded)) return;
+    let current = true;
+    setLoadingHistory(true);
+    getConversations(month, year).then(rows => {
+      if (current) setRecent(rows);
+    }).catch(() => { if (current) setRecent([]); }).finally(() => { if (current) setLoadingHistory(false); });
+    return () => { current = false; };
+  }, [panel, showHistory, expanded, month, year]);
+
+  function select(thread?: HniaThread) {
     if (busy) return;
     setShowHistory(false);
-    setChatKey(prev => prev + 1);
-    setActiveSession("new");
-    setSelectedActivity(null);
-    setInitialMessages([]);
-  };
+    setActive(thread);
+    setChatKey(key => key + 1);
+  }
 
-  const handleSelectActivity = (item: any) => {
-    if (busy) return;
-    setShowHistory(false);
-    if (item.type === "LOG") {
-      setSelectedActivity(item);
-    } else if (item.type === "CHAT") {
-      setActiveSession(item.id);
-      setInitialMessages(item.messages || []);
-      setChatKey(prev => prev + 1);
-    }
-  };
-
+  const historyLabel = tr("Historique", "History", "السجل");
+  const expandLabel = expanded ? tr("Réduire", "Collapse", "تصغير") : tr("Agrandir", "Expand", "تكبير");
+  const closeLabel = tr("Fermer", "Close", "إغلاق");
+  const newLabel = tr("Nouveau Chat", "New chat", "محادثة جديدة");
+  const controls = compact ? "flex" : "flex md:hidden";
   return (
-    <div className="h-[calc(100vh-100px)] -m-6 flex overflow-hidden bg-slate-50/30 relative">
-      <AnimatePresence>
-        {selectedActivity && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="absolute inset-0 z-50 bg-slate-900/10 backdrop-blur-md flex items-center justify-center p-8"
-          >
-            <motion.div 
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.9, y: 20 }}
-              className="bg-white rounded-[40px] shadow-2xl border border-slate-100 w-full max-w-xl overflow-hidden flex flex-col"
-            >
-              <div className="p-10 flex-1">
-                <div className="flex items-center justify-between mb-8">
-                  <div className="bg-indigo-50 p-4 rounded-3xl">
-                    <ShieldCheck size={32} className="text-indigo-600" />
-                  </div>
-                  <button 
-                    onClick={() => setSelectedActivity(null)}
-                    className="p-3 hover:bg-slate-50 rounded-2xl transition-colors text-slate-400"
-                  >
-                    <X size={24} />
-                  </button>
-                </div>
-
-                <div className="mb-8">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-500 bg-indigo-50 px-3 py-1 rounded-full">Intelligence Log</span>
-                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 ml-auto flex items-center gap-1">
-                      <Calendar size={10} />
-                      {selectedActivity.date}
-                    </span>
-                  </div>
-                  <h2 className="text-3xl font-black text-slate-900 leading-tight">
-                    Fiche d&apos;Intelligence
-                  </h2>
-                </div>
-
-                <div className="bg-slate-50/50 p-6 rounded-[32px] border border-slate-100 mb-8">
-                  <p className="text-lg font-bold text-slate-700 leading-relaxed italic">
-                    &quot;{selectedActivity.fullDesc}&quot;
-                  </p>
-                </div>
-
-                <div className="space-y-4">
-                  <div className="flex items-start gap-4 p-4 bg-white rounded-2xl border border-slate-100">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                      <Info size={18} />
-                    </div>
-                    <div>
-                      <p className="text-xs font-black text-slate-900 uppercase tracking-tight">Statut de l&apos;Action</p>
-                      <p className="text-sm text-slate-500 font-medium">Exécuté avec succès par l&apos;Assistant IA Zbiba.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-8 bg-slate-50/50 border-t border-slate-100 flex gap-4">
-                <button 
-                  onClick={() => setSelectedActivity(null)}
-                  className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-black py-5 rounded-3xl shadow-xl shadow-indigo-100 transition-all flex items-center justify-center gap-2 group"
-                >
-                  <span>Continuer</span>
-                  <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* 1. ChatGPT-Style Sidebar */}
-      <div className={showHistory ? "absolute inset-y-0 left-0 z-40 md:static bg-white" : "hidden md:block"}>
-      <AssistantSidebar 
-        conversations={[...chats, ...activities]}
-        activeId={activeSession}
-        busy={busy}
-        onSelect={handleSelectActivity}
-        onNewChat={handleNewChat}
-        usage={currentUsage.usage}
-        quota={currentUsage.quota}
-      />
-
+    <div dir={locale === "ar" ? "rtl" : "ltr"} className={`relative flex min-w-0 flex-1 overflow-hidden bg-white ${panel ? "h-full" : "h-[calc(100dvh-84px)] rounded-panel border border-ink-200 shadow-panel sm:h-[calc(100dvh-100px)] xl:h-[calc(100dvh-108px)]"}`}>
+      <div className={showHistory ? "absolute inset-x-0 bottom-0 top-14 z-10 bg-white" : compact ? "hidden" : "hidden w-60 shrink-0 md:block xl:w-64"}>
+        <AssistantSidebar loading={loadingHistory} conversations={chats} logs={logs} busy={busy} activeId={active?.id || "new"}
+          onSelect={select} onNewChat={() => select()} usageStats={usage} />
       </div>
-      {/* 2. Main Chat Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <button type="button" aria-expanded={showHistory} className="md:hidden self-end p-2 z-40 bg-white rounded" onClick={() => setShowHistory(value => !value)}>
-          {showHistory ? 'Fermer' : 'Historique'}
-        </button>
-        <div className="flex-1 p-2 md:p-8 overflow-hidden">
-          <SnapAssistant 
-            key={chatKey}
-            context={dashboardContext} 
-            fullPage={true} 
-            sessionTitle={chats.find(chat => chat.id === activeSession)?.title}
-            onBusyChange={setBusy}
-            onSaved={(id, messages, title) => {
-              setActiveSession(id);
-              const date = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }).toUpperCase();
-              setSavedChats(previous => [{ id, messages, title, date, type: 'CHAT' }, ...previous.filter(chat => chat.id !== id)]);
-            }}
-            onUsageUpdate={() => {
-              setCurrentUsage(prev => ({ ...prev, usage: prev.usage + 1 }));
-            }}
-            initialMessages={initialMessages}
-            activeSessionId={activeSession}
-            month={month}
-            year={year}
-          />
+      <section aria-label="Hnia" className="flex min-w-0 flex-1 flex-col">
+        <div className="flex h-14 shrink-0 items-center gap-1 border-b border-ink-100 px-3 sm:px-4">
+          <div className="me-auto flex min-w-0 items-center gap-2">
+            <span className="truncate font-bold text-ink-900">{panel ? "Hnia" : active?.title || tr("Nouvelle discussion", "New conversation", "محادثة جديدة")}</span>
+            {panel && active && <span className="truncate border-s border-ink-200 ps-2 text-sm text-ink-500">{active.title}</span>}
+          </div>
+          <div className={controls}>
+            <button className="ss-icon-button" aria-label={historyLabel} title={historyLabel} aria-expanded={showHistory}
+              onClick={() => setShowHistory(value => !value)}>{showHistory ? <X size={18} /> : <History size={18} />}</button>
+            {!showHistory && <button className="ss-icon-button" disabled={busy} aria-label={newLabel} title={newLabel} onClick={() => select()}><SquarePen size={18} /></button>}
+          </div>
+          {panel && <>
+            <button className="ss-icon-button hidden md:inline-flex" aria-label={expandLabel} title={expandLabel}
+              onClick={() => { setShowHistory(false); onExpand?.(); }}>{expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>
+            <button className="ss-icon-button" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={19} /></button>
+          </>}
         </div>
-      </div>
+        <div className="flex min-h-0 flex-1 flex-col" inert={showHistory}>
+          <SnapAssistant key={chatKey} compact={compact} month={month} year={year}
+            sessionTitle={active?.title} activeSessionId={active?.id}
+            initialMessages={Array.isArray(active?.messages) ? active.messages as Message[] : []}
+            onBusyChange={setBusy} onUsageUpdate={() => setUsage(prev => prev && { ...prev, usage: prev.usage + 1 })}
+            onSaved={(id, messages, title) => {
+              const thread = { id, messages, title, updatedAt: new Date() };
+              setActive(thread);
+              setSaved(previous => [thread, ...previous.filter(chat => chat.id !== id)]);
+            }} />
+        </div>
+      </section>
     </div>
   );
-};
-
-export default AssistantClient;
+}
