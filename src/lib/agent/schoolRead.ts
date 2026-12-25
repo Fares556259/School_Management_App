@@ -1,3 +1,4 @@
+import { isConversationalTurn, isNextPage, isVerificationFollowup } from './dataAccuracy';
 import { namedBillingStatus } from './paymentDraft';
 import prisma from '@/lib/prisma';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
@@ -7,6 +8,7 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
+  if (isConversationalTurn(text) || isNextPage(text) || isVerificationFollowup(text)) return null;
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
   const billingName = namedBillingStatus(text);
   if (billingName) return { name: 'get_students', args: { query: billingName, limit: 50, offset: 0 } };

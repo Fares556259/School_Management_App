@@ -23,14 +23,17 @@ export function tuitionBalance(student: { customTuition?: number | null; level?:
   const received = payment && ['PAID', 'PARTIAL'].includes(payment.status) ? Number(payment.amount || 0) : 0;
   return { fee, received: roundMoney(received), due: roundMoney(Math.max(0, fee - received)) };
 }
+export function isConversationalTurn(message: string) {
+  return /^(bonjour|salut|ahla(?: bik)?|aslema|salam|coucou|hello|hi|merci|thanks|thank you|3aslema|عسلامة|شكراً?|chokran|merci beaucoup|qui es[- ]tu|t[’']es qui|tu es qui|who are you|what(?:'s| is) your name|qui est hnia|tu peux faire quoi|présente-toi|aide[- ]moi|help|tu sers à quoi|chnwa esm(?:e)?k(?: enti)?|chneya esm(?:e)?k|bye|au revoir|bonne soirée|bonne journée)(?:[ ,]+hnia)?[\s!?.؟]*$/i.test(message.trim());
+}
 export function isVerificationFollowup(message: string) {
-  return /^(?:u sure|are you sure|you sure|tu es s[uû]r(?:e)?|t'es s[uû]r(?:e)?|s[uû]r(?:e)?|v[ée]rifie(?: encore)?|recheck|confirm the list|c'est tout|that's all|khw hedhou?m(?: eli ya[9q]raw)?|khw hedhom eli ya9raw|متأكد|متاك[دذ]|هاذم الكل)[\s?!.]*$/i.test(message.trim());
+  return /^(?:u sure|are you sure|you sure|tu es s[uû]r(?:e)?|t[’']es s[uû]r(?:e)?|s[uû]r(?:e)?|v[ée]rifie(?: encore)?|recheck|confirm the list|c[’']est tout|that's all|khw hedhou?m(?: eli ya[9q]raw)?|khw hedhom eli ya9raw|متأكد|متاك[دذ]|هاذم الكل)[\s?!.؟]*$/i.test(message.trim());
 }
 export function isNextPage(message: string) {
-  return /^(?:la suite|suite|suivant(?:e)?|page suivante|next(?: page)?|continue la liste|show me the rest|montre-moi la suite|كمل|البقية)[\s?!.]*$/i.test(message.trim());
+  return /^(?:la suite|suite|suivant(?:e)?|page suivante|next(?: page)?|continue la liste|show me the rest|montre-moi la suite|kammel|kamel el liste|كمل|البقية)[\s?!.؟]*$/i.test(message.trim());
 }
 export function needsFreshSchoolData(message: string) {
-  if (/^(?:who are you|what(?:'s| is) your name|qui es[- ]tu|chnwa esm(?:e)?k(?: enti)?)[\s?!.]*$/i.test(message.trim())) return false;
+  if (isConversationalTurn(message)) return false;
   if (/(?:9ad+eh|kadeh|ch7al|قداش)/i.test(message)) return true;
   if (/^(?:comment |how to |how do |kifech )/i.test(message.trim())) return false;
   return /(?:combien|liste|effectif|qui |who |how many|how much|chkoun|chkoune|chkon|ya[9q]raw|شكون|قداش|payment|paiement|payé|impayé|recettes|revenus|dépenses|caisse|attendance|absences|students|élèves|statistique|emploi du temps|planning|moyenne|notes|classe|enseignant|parent|statut|salaire|paie|devoir|résultat|donn[ée]es)/i.test(message);

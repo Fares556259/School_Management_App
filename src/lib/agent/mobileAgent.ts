@@ -11,7 +11,7 @@ import { buildMobileImageMessage, explicitCurrencyAmounts, getPurchaseDraft } fr
 import { billingStatusFollowup, getNamedPaymentDraft, getPronounPayment, PAYMENT_WORDS } from './paymentDraft';
 import { outputText, outputLanguageInstruction, proposalMessage, claimsUnbackedAction } from './outputLanguage';
 import { freezeMobileActionArguments } from './actionPolicy';
-import { isVerificationFollowup, isNextPage, needsFreshSchoolData, schoolDate } from "./dataAccuracy";
+import { isConversationalTurn, isVerificationFollowup, isNextPage, needsFreshSchoolData, schoolDate } from "./dataAccuracy";
 import { READ_ONLY_ACTIONS } from "./actionPolicy";
 import { ActionCardData, buildActionCardMetadata } from "./actionCards";
 import { cleanTelegramFormattingForMobile } from "./mobileFormatting";
@@ -100,8 +100,7 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
     : current;
   const msgLower = msg.toLowerCase();
 
-  const CHITCHAT_REGEX = /^(bonjour|salut|ahla(?: bik)?|aslema|salam|coucou|hello|hi|merci|chokran|merci beaucoup|qui es-tu|who are you|what(?:'s| is) your name|qui est hnia|tu peux faire quoi|présente-toi|aide-moi|tu sers à quoi|chnwa esm(?:e)?k(?: enti)?|chneya esm(?:e)?k|bye|au revoir|bonne soirée|bonne journée)[\s!?.]*$/i;
-  if (CHITCHAT_REGEX.test(msgLower)) {
+  if (isConversationalTurn(msgLower)) {
     return [];
   }
 
@@ -1080,7 +1079,10 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         candidate = grounded.response;
         functionCalls = candidate.functionCalls();
         if (!functionCalls?.length) {
-          const message = "Je n'ai pas pu vérifier ces données en base. Précisez la classe, la personne ou la période à consulter pour obtenir un résultat vérifié.";
+          const message = outputText(input.language,
+            "Je n'ai pas pu vérifier ces données. Pouvez-vous préciser la classe, la personne ou la période ?",
+            "I couldn’t verify those records. Which class, person, or period should I look up?",
+            "تعذّر التحقق من هذه البيانات. ما القسم أو الشخص أو الفترة التي تقصدها؟");
           await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message } });
           return { success: true, conversationId, message };
         }

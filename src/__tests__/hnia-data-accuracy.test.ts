@@ -7,7 +7,7 @@ import { SCHOOL_RECORDS, querySchoolRecords } from '../lib/telegram/tools/school
 import { getAttendanceTool, getStudentsTool, getPaymentsTool, getFinancialSummaryTool } from '../lib/telegram/tools/readTools';
 import { resolveClassByName } from '../lib/telegram/tools/classResolver';
 import { getPartialPaymentsTool } from '../lib/telegram/tools/financeTools';
-import { schoolDayRange, schoolDate, tuitionBalance, isVerificationFollowup, schoolMonth } from '../lib/agent/dataAccuracy';
+import { schoolDayRange, schoolDate, tuitionBalance, isNextPage, needsFreshSchoolData, isVerificationFollowup, schoolMonth } from '../lib/agent/dataAccuracy';
 import { formatSchoolRead, getExactSchoolRead } from '../lib/agent/schoolRead';
 import { getMobileDeclarations, runMobileAgent } from '../lib/agent/mobileAgent';
 import { TOOLS } from '../lib/telegram/tools';
@@ -132,6 +132,17 @@ async function main() {
   assert.deepEqual(getExactSchoolRead('Bonjour chkoun ya9ra sana thenya'),{name:'get_students',args:{levelNumber:2,limit:100,offset:0}});
   assert.deepEqual(getExactSchoolRead('1a chkoun ya9ra wmakhalesch'),{name:'get_payments',args:{className:'1A',status:'UNPAID'}});
   assert.deepEqual(getExactSchoolRead('Chkoun ya9raw 1a'),{name:'get_students',args:{className:'1A',limit:100,offset:0}});
+  for (const question of ['Qui est Hnia ?', 'Tu es qui, Hnia ?', 'Thanks!', 'Help', '3aslema', 'عسلامة؟']) {
+    assert.equal(getExactSchoolRead(question), null, question);
+    assert.equal(needsFreshSchoolData(question), false, question);
+    assert.deepEqual(getMobileDeclarations(question), [], question);
+  }
+  assert(isVerificationFollowup('T’es sûre ?'));
+  assert(isNextPage('كمل؟'));
+  assert(isNextPage('kammel'));
+  assert.equal(getExactSchoolRead('kammel'), null);
+  assert(needsFreshSchoolData('Qui est absent aujourd’hui ?'));
+  assert.equal(getExactSchoolRead('Sonia')?.args.query, 'Sonia');
   assert(isVerificationFollowup('U sure'));assert(isVerificationFollowup('Khw hedhom eli ya9raw'));
   const profileText=formatSchoolRead('get_student_profile',{student:{fullName:'Meriem Test',class:'1A',tuitionSummary:{monthlyFee:'200 DT / mois',totalPaid:'0 DT',totalRemainingDue:'2000 DT'},parent:{name:'Amel Test'}}});
   assert.match(profileText,/Meriem Test/);assert.doesNotMatch(profileText,/undefined|100%|À jour/);
@@ -155,6 +166,17 @@ async function main() {
   replace(GoogleGenerativeAI.prototype,'getGenerativeModel',()=>({startChat:()=>({sendMessage:async ()=>{modelCalls++;return {response:{functionCalls:()=>[],text:()=> 'Il y a 999 élèves.'}};}})}));
   const ungrounded=await runMobileAgent({...context,userMessage:'Combien de nouvelles classes cette année ?',conversationId:'conv-a'});
   assert.equal(modelCalls,2);assert.doesNotMatch(ungrounded.message,/999/);assert.match(ungrounded.message,/pas pu vérifier/);
+  const intro = 'Je suis Hnia, votre assistante SnapSchool.';
+  replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', () => ({
+    startChat: () => ({ sendMessage: async () => {
+      modelCalls++;
+      return { response: { functionCalls: () => [], text: () => intro } };
+    } }),
+  }));
+  const identity = await runMobileAgent({ ...context, userMessage: 'Qui est Hnia ?', conversationId: 'conv-a' });
+  assert.equal(identity.message, intro);
+  assert.equal(modelCalls, 3, 'An identity question needs only one model turn');
+  assert.equal(readCalls, 1, 'Only the earlier roster verification looked up students');
   assert(logs.some(log=>log.toolName==='get_students' && log.status==='EXECUTED'));
   console.log(`Hnia accuracy passed: ${Object.keys(SCHOOL_RECORDS).length} datasets, tenant isolation, hidden credentials, exact classes, 130 pupils, >60 attendance records, unpaid balances, dates, fresh follow-ups and grounding failures.`);
  } finally {

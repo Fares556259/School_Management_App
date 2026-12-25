@@ -294,3 +294,9 @@ Passed typecheck, 28 Hnia test entries, 87 offline scenarios and the optimized b
 ## 2026-12-24 — Mobile voice release
 
 The backend forwards MPEG, WebM and FLAC audio formats to transcription. The mocked reliability benchmark checks MPEG input. The installed A56 app showed the spoken greeting and Hnia's reply before release. Both platform bundles exported and 113 mobile tests and 87 backend scenarios passed.
+
+## 2026-12-25 — Hnia conversation and mobile card release
+
+Updated mobileAgent, schoolRead, dataAccuracy and hniaPrompt to handle conversational questions consistently, recognize more follow-ups and localize failed verification. The mobile client retains voice notes for retry and refreshes revised cards in batches. History uses server proposal IDs. The first export included web and required an unavailable web dependency. Explicit Android and iOS exports succeeded.
+
+Backend accuracy and confirmation checks, 87 offline scenarios, 115 mobile tests and both TypeScript checks passed. No database changes. This commit precedes production promotion. Check the Vercel aliases and Expo production group after publishing. Live provider and device behavior remain unverified for this release.
