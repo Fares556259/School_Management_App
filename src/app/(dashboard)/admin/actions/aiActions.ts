@@ -429,22 +429,36 @@ export async function getFinancialInsights(data: any, locale = "fr") {
   }
 }
 
-export async function upsertConversation({ id, title, messages, month, year }: any) {
+export async function upsertConversation({ id, title, messages, month, year, expectedUpdatedAt }: any) {
   if (!(prisma as any).conversation) return { success: false, error: "Conversation model not initialized" };
   try {
     const { schoolId, userId } = await getAdminAccess();
-    const data = { title, messages, month, year, updatedAt: new Date() };
+    const data = { title, messages, month, year };
     if (id && id !== "new") {
-      const conv = await (prisma as any).conversation.update({ where: { id, schoolId, userId }, data });
-      return { success: true, conversation: conv };
-    } else {
-      const conv = await (prisma as any).conversation.create({ data: { ...data, schoolId, userId } });
-      revalidatePath("/list/assistant");
-      return { success: true, conversation: conv };
+      if (typeof id !== "string" || !(expectedUpdatedAt instanceof Date) || !Number.isFinite(expectedUpdatedAt.getTime())) {
+        return { success: false, error: "Missing conversation version" };
+      }
+      const where = { id, schoolId, userId };
+      const updatedAt = new Date(Math.max(Date.now(), expectedUpdatedAt.getTime() + 1));
+      // Compare and update atomically. A rejected decision from a stale tab must
+      // never replace another tab's newer correction or confirmation.
+      const saved = await prisma.conversation.updateMany({
+        where: { ...where, updatedAt: expectedUpdatedAt }, data: { ...data, updatedAt },
+      });
+      if (saved.count === 1) return { success: true, conversation: { id, updatedAt } };
+      const current = await prisma.conversation.findFirst({
+        where, select: { id: true, updatedAt: true, title: true, messages: true },
+      });
+      return { success: false, current };
     }
+    const conv = await prisma.conversation.create({
+      data: { ...data, schoolId, userId }, select: { id: true, updatedAt: true },
+    });
+    revalidatePath("/list/assistant");
+    return { success: true, conversation: conv };
   } catch (error: any) {
-    console.error("Failed to upsert conversation:", error);
-    return { success: false, error: error.message };
+    console.error("Failed to save Hnia conversation", { name: error?.name });
+    return { success: false, error: "History unavailable" };
   }
 }
 

@@ -4,7 +4,8 @@ import { startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft'
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
 import { attendanceLookup } from '../lib/agent/webAttendance';
 import { buildWebReport } from '../lib/agent/webReports';
-import { schoolFollowup, tuitionPeriod } from '../lib/agent/webReadQueries';
+import { calendarDay } from '../lib/agent/schoolCalendar';
+import { calendarClarification, schoolFollowup, tuitionPeriod } from '../lib/agent/webReadQueries';
 import { paymentQuestion, tuitionQuestion } from '../lib/agent/webBilling';
 import { needsFreshSchoolData } from '../lib/agent/dataAccuracy';
 import { unverifiedRoster, webText } from '../lib/agent/webText';
@@ -139,4 +140,68 @@ test('web cards distinguish draft schedules, class scopes and school totals', ()
   const report = { records: [], feePeriodFrench: 'Novembre 2026', totalOutstanding: 0 };
   assert.equal(buildWebReport('get_payments', {}, report, 'test')?.subtitle, 'Novembre 2026 · Toute l’école');
   assert.equal(buildWebReport('get_payments', {className: '1A'}, report, 'test')?.subtitle, 'Novembre 2026 · Classe 1A');
+});
+
+test('school calendar covers leap days, Sundays and the Tunis year boundary', () => {
+  assert.deepEqual(calendarDay('hier', '2024-03-01'), { day: 'jeudi', date: '2024-02-29' });
+  assert.deepEqual(calendarDay('demain', '2026-12-31'), { day: 'vendredi', date: '2027-01-01' });
+  assert.deepEqual(calendarDay('البارح', '2027-01-01'), { day: 'jeudi', date: '2026-12-31' });
+  assert.deepEqual(calendarDay('dimanche', '2026-12-21'), { day: 'dimanche', date: '2026-12-20' });
+  assert.deepEqual(calendarDay('ghodwa', '2026-12-26'), { day: 'dimanche', date: '2026-12-27' });
+  assert.equal(calendarDay('2025-02-29'), undefined);
+  assert.equal(calendarDay('2026-13-01'), undefined);
+  assert.equal(calendarDay('lundi ou mardi'), undefined);
+  assert.deepEqual(calendarClarification('Absences de la classe 1A le 2025-02-29'), { invalid: true });
+  assert.equal(calendarClarification('Et jeudi ?')?.suggestions?.[0], 'Emploi du temps jeudi');
+  assert.equal(calendarClarification('Sami'), undefined);
+});
+
+test('a schedule request asks for a class and keeps the selected day across class changes', () => {
+  const picker = schoolFollowup('Emploi du temps mardi');
+  assert.deepEqual(picker, { name: 'get_classes', args: {}, pickTimetable: { day: 'mardi' } });
+  const report = buildWebReport('get_classes', {}, { classes: [{ name: 'Les Étoiles', studentCount: 3 }] }, 'test', picker?.pickTimetable);
+  assert.deepEqual(schoolFollowup(report!.rows[0].prompt!, picker), {
+    name: 'get_class_timetable', args: { className: 'Les Étoiles', day: 'mardi' },
+  });
+  const first = schoolFollowup('1A', picker);
+  assert.deepEqual(first?.args, { className: '1A', day: 'mardi' });
+  const other = schoolFollowup('Et en 1B ?', first);
+  assert.deepEqual(other?.args, { className: '1B', day: 'mardi' });
+  for (const q of ['Et jeudi ?', 'and Thursday?', 'و الخميس؟', 'w nhar khmis']) {
+    assert.deepEqual(schoolFollowup(q, other)?.args, { className: '1B', day: 'jeudi' });
+  }
+  assert.deepEqual(schoolFollowup('Toute la semaine', other)?.args, { className: '1B' });
+  assert.deepEqual(schoolFollowup('planning 1A dimanche')?.args, { className: '1A', day: 'dimanche' });
+  assert.deepEqual(schoolFollowup('emploi du temps de la classe 1A le mercredi')?.args, { className: '1A', day: 'mercredi' });
+  assert.equal(schoolFollowup('et lundi ?', { name: 'get_payments', args: { className: '1A' } }), undefined);
+  for (const q of ['annule lundi', 'planning 1A et 1B', 'mardi et jeudi', 'déplace le cours de mardi', '1A 50 DT']) {
+    assert.equal(schoolFollowup(q, first), undefined);
+  }
+});
+
+test('attendance dates keep one verified class without hijacking name searches or writes', () => {
+  const roll = schoolFollowup('Absences 1A le 2024-02-29');
+  assert.deepEqual(roll, { name: 'get_attendance', args: { date: '2024-02-29', className: '1A' } });
+  assert.deepEqual(schoolFollowup('Et hier ?', roll)?.args, { date: calendarDay('hier')!.date, className: '1A' });
+  assert.deepEqual(schoolFollowup('Et en 1B ?', roll)?.args, { date: '2024-02-29', className: '1B' });
+  assert.deepEqual(schoolFollowup('Absences mardi en 1A')?.args, { className: '1A', date: calendarDay('mardi')!.date });
+  assert.deepEqual(schoolFollowup('Absences du 2024-02-28 de la classe «1A»'), {
+    name: 'get_attendance', args: { className: '1A', date: '2024-02-28' },
+  });
+  assert.equal(schoolFollowup('غيابات اليوم', roll), undefined);
+  assert.equal(schoolFollowup('Absences du jour', roll), undefined);
+  assert.equal(schoolFollowup('Absences de Sami 1A', roll), undefined);
+  assert.equal(schoolFollowup('Note Sami absent lundi', roll), undefined);
+  assert.deepEqual(attendanceLookup('Et en 1B ?', 'Sami'), { query: 'Sami', className: '1B' });
+});
+
+test('timetable and roll call reports keep scope but exclude private fields', () => {
+  const schedule = buildWebReport('get_class_timetable', {}, { class: '1A', selectedDay: 'mardi', isDraft: true,
+    schedule: [{ subject: 'Sport', day: 'Mardi', time: '08:00 - 09:00', teacher: 'Test', group: 2, private: 'hidden' }] }, 'r');
+  assert.deepEqual(schedule?.timetable, { className: '1A', day: 'mardi', draft: true });
+  assert.equal(schedule?.rows[0].detail, 'Test · Groupe 2');
+  const roll = buildWebReport('get_attendance', { className: '1A' }, { date: '2024-03-01',
+    summary: { totalInscrits: 4, unrecordedCount: 3 }, absentStudents: [{ name: 'Test', parentPhone: 'hidden' }] }, 'r');
+  assert.deepEqual(roll?.attendance, { className: '1A', previous: '2024-02-29', enrolled: 4, missing: 3 });
+  assert.doesNotMatch(JSON.stringify([roll, schedule]), /hidden/);
 });

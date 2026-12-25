@@ -1,3 +1,5 @@
+import { calendarDay } from "./schoolCalendar";
+
 /** Whitelist the display values we keep in a web thread. Never render a raw tool object. */
 export type WebReport = {
   kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable" | "stats";
@@ -6,13 +8,16 @@ export type WebReport = {
   total?: number;
   highlight?: string;
   metrics?: { label: string; value: string }[];
-  rows: { label: string; detail?: string; value?: string; studentId?: string; prompt?: string }[];
+  rows: { day?: string; label: string; detail?: string; value?: string; studentId?: string; prompt?: string }[];
   readId?: string;
   more?: boolean;
   forAttendance?: boolean;
   forBilling?: boolean;
   settled?: boolean;
   rosterClass?: string;
+  timetable?: { className: string; day?: string; draft: boolean };
+  attendance?: { previous?: string; className?: string; missing: number; enrolled: number };
+  tuitionState?: "paid" | "partial" | "unpaid" | "unknown";
 };
 
 type RecordData = Record<string, any>;
@@ -26,7 +31,7 @@ const metrics = (...pairs: [string, unknown][]) => pairs.filter(([, value]) => v
 const label = (value: unknown) => typeof value === 'string' ? value : '';
 const status = (key: string) => ({ ABSENT: "Absent", LATE: "Retard", PRESENT: "Présent" } as Record<string,string>)[key] || "—";
 
-export function buildWebReport(tool: string, args: RecordData, data: RecordData, readId: string): WebReport | undefined {
+export function buildWebReport(tool: string, args: RecordData, data: RecordData, readId: string, pickTimetable?: { day?: string }): WebReport | undefined {
   if (!data || data.error || data.success === false || data.found === false) return;
   const summary = data.summary || {};
   const records: RecordData[] = Array.isArray(data.records) ? data.records : [];
@@ -66,6 +71,7 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       const status = !valid ? "Aucune échéance trouvée" : row.due > 0
         ? (row.paid > 0 ? "Partiellement payée" : "Non payée") : row.paid > 0 ? "Payée" : "Aucun solde dû";
       return { kind: "billing", title: data.beneficiary, subtitle: "Scolarité · " + period, readId,
+        tuitionState: !valid ? "unknown" : row.due <= 0 ? "paid" : row.paid > 0 ? "partial" : "unpaid",
         settled: !valid || row.due <= 0, rows: [], metrics: valid
           ? metrics(["Statut", status], ["Payé", dt(row.paid)], ["Reste à payer", dt(row.due)])
           : metrics(["Statut", status]) };
@@ -78,6 +84,7 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       label: r.name, detail: [r.class, r.lesson].filter(Boolean).join(" · "), value,
     }));
     return { kind: "attendance", title: "Présences et absences", subtitle: [data.className, data.date].filter(Boolean).join(" · "),
+      attendance: { previous: data.date && calendarDay("hier", data.date)?.date, className: args.className, missing: summary.unrecordedCount, enrolled: summary.totalInscrits },
       metrics: metrics(["Présents",summary.presentCount],["Absents",summary.absentCount],["Retards",summary.lateCount],["Sans appel",summary.unrecordedCount]),
       total: data.totalRecords, rows: [...names(data.absentStudents,"Absent"), ...names(data.lateStudents,"Retard")] };
   }
@@ -87,8 +94,10 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       rows: (data.recentHistory || []).map((r: RecordData) => ({ label: r.subject, detail: r.date, value: status(r.status) })) };
   }
   if (tool === "get_classes" && Array.isArray(data.classes)) {
-    return { kind: "classes", title: "Classes", total: data.totalClasses, rows: data.classes.map((r: RecordData) => ({
-      label: r.name, detail: r.supervisor === "Non assigné" ? label(r.level) : label(r.supervisor), value: String(r.studentCount) + (r.studentCount === 1 ? " élève" : " élèves"), prompt: "Élèves de la classe «" + r.name + "»",
+    const prompt = pickTimetable ? "Emploi du temps" + (pickTimetable.day ? " " + pickTimetable.day : "") : "Élèves";
+    return { kind: "classes", title: pickTimetable ? "Pour quelle classe ?" : "Classes",
+      subtitle: pickTimetable ? prompt : undefined, total: data.totalClasses, rows: data.classes.map((r: RecordData) => ({
+      label: r.name, detail: r.supervisor === "Non assigné" ? label(r.level) : label(r.supervisor), value: String(r.studentCount) + (r.studentCount === 1 ? " élève" : " élèves"), prompt: prompt + " de la classe «" + r.name + "»",
     })) };
   }
   if (tool === "get_students" || (tool === "query_school_records" && data.entity === "students")) {
@@ -114,9 +123,16 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       total: summary.selectedCount ?? summary.filteredPeriodCount, highlight: dt(summary.selectedTotal ?? summary.filteredPeriodTotal),
       rows: records.map(r => ({ label: r.title, detail: [r.category, r.date].filter(Boolean).join(" · "), value: dt(r.amount) })) };
   }
-  if (tool === "get_class_timetable" && Array.isArray(data.schedule)) return {
-    kind: "timetable", title: "Emploi du temps",
-    subtitle: [data.class, args.day, data.schedule.some((r: RecordData) => r.isDraft) && "Brouillon non publié"].filter(Boolean).join(" · "),
-    rows: data.schedule.map((r: RecordData) => ({ label: r.subject, detail: [r.teacher, r.room].filter(Boolean).join(" · "), value: [r.day,r.time].join(" · ") })),
-  };
+  if (tool === "get_class_timetable" && Array.isArray(data.schedule)) {
+    const draft = data.isDraft === true || data.schedule.some((r: RecordData) => r.isDraft);
+    const day = data.selectedDay || args.day;
+    return {
+      kind: "timetable", title: "Emploi du temps",
+      subtitle: [data.class, day, draft && "Brouillon non publié"].filter(Boolean).join(" · "),
+      timetable: { className: data.class, day, draft },
+      rows: data.schedule.map((r: RecordData) => ({ label: r.subject, day: r.day, value: r.time,
+        detail: [r.teacher === "Non assigné" ? "Enseignant non assigné" : r.teacher,
+          r.room, r.group != null && "Groupe " + r.group].filter(Boolean).join(" · ") })),
+    };
+  }
 }

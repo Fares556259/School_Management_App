@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, ArrowUpRight, CalendarDays, ClipboardCheck, ImagePlus, LoaderCircle, Users, Wallet, X } from "lucide-react";
+import { ArrowDown, BookOpen, School, ArrowUp, ArrowUpRight, CalendarDays, ClipboardCheck, ImagePlus, LoaderCircle, Users, Wallet, X } from "lucide-react";
 import Image from "next/image";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -29,11 +29,12 @@ export interface Message {
 
 interface SnapAssistantProps {
   compact: boolean;
-  onSaved: (id: string, messages: Message[], title: string) => void;
+  onSaved: (id: string, messages: Message[], title: string, updatedAt: Date) => void;
   onBusyChange: (busy: boolean) => void;
   sessionTitle?: string;
   initialMessages: Message[];
   activeSessionId?: string;
+  updatedAt?: Date;
   month: number;
   year: number;
 }
@@ -78,7 +79,7 @@ async function resizeImage(file: File) {
 }
 
 export default function SnapAssistant({
-  compact, onSaved, onBusyChange, sessionTitle, initialMessages, activeSessionId, month, year,
+  compact, onSaved, onBusyChange, sessionTitle, initialMessages, activeSessionId, updatedAt, month, year,
 }: SnapAssistantProps) {
   const router = useRouter();
   const { locale } = useLanguage();
@@ -92,6 +93,8 @@ export default function SnapAssistant({
   const textarea = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const pending = useRef(false);
+  const [away, setAway] = useState(false);
+  const reading = useRef(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const voiceChange = useCallback((active: boolean) => {
     setVoiceBusy(active);
@@ -102,7 +105,9 @@ export default function SnapAssistant({
     { text: tr("Caisse du jour", "Today’s cash balance", "صندوق اليوم"), icon: Wallet, style: "bg-emerald-50 text-emerald-700" },
     { text: tr("Absences du jour", "Today’s absences", "غيابات اليوم"), icon: ClipboardCheck, style: "bg-amber-50 text-amber-700" },
     { text: tr("Liste des classes", "List classes", "قائمة الأقسام"), icon: Users, style: "bg-brand-50 text-brand-600" },
-    { text: tr("Impayés du mois", "Unpaid tuition this month", "المستحقات غير المدفوعة لهذا الشهر"), icon: CalendarDays, style: "bg-purple-50 text-purple-700" },
+    { text: tr("Impayés du mois", "Unpaid tuition this month", "المستحقات غير المدفوعة لهذا الشهر"), icon: CalendarDays, style: "bg-rose-50 text-rose-700" },
+    { text: tr("Emploi du temps", "Timetable", "جدول الأوقات"), icon: BookOpen, style: "bg-sky-50 text-sky-700" },
+    { text: tr("Effectifs de l’école", "School enrolment", "إحصائيات المدرسة"), icon: School, style: "bg-teal-50 text-teal-700" },
   ];
 
   useEffect(() => {
@@ -112,10 +117,16 @@ export default function SnapAssistant({
   useEffect(() => {
     const log = feed.current;
     if (!log) return;
+    // A slow reply must not pull the reader away from an earlier message.
+    if (!status && reading.current) {
+      setAway(log.scrollHeight - log.clientHeight - log.scrollTop > 80);
+      return;
+    }
     const latest = log.querySelector("article:last-of-type");
     // Keep the beginning of a long answer visible, and bottom-align short turns.
     const offset = latest && !status ? latest.getBoundingClientRect().top - log.getBoundingClientRect().top + log.scrollTop : log.scrollHeight;
     log.scrollTop = Math.min(log.scrollHeight, Math.max(0, offset - (status ? 0 : 16)));
+    setAway(log.scrollHeight - log.clientHeight - log.scrollTop > 80);
   }, [messages, status]);
 
   useEffect(() => {
@@ -127,6 +138,7 @@ export default function SnapAssistant({
 
   async function run(label: string, task: () => Promise<void>, failure: string) {
     if (pending.current || voiceBusy) return;
+    reading.current = false;
     pending.current = true;
     setStatus(label);
     setError("");
@@ -142,6 +154,15 @@ export default function SnapAssistant({
     }
   }
 
+  function recoverThread(current: { id: string; title: string; messages: unknown; updatedAt: Date }) {
+    const history = Array.isArray(current.messages) ? current.messages as Message[] : [];
+    setMessages(history);
+    onSaved(current.id, history, current.title, current.updatedAt);
+    setError(tr("Cette discussion a changé dans un autre onglet. Vérifiez la dernière réponse avant de continuer.",
+      "This chat changed in another tab. Review the latest reply before continuing.",
+      "تغيّرت المحادثة في نافذة أخرى. راجع آخر ردّ قبل المتابعة."));
+  }
+
   async function saveTurn(next: Message[]) {
     setMessages(next);
     const greeting = /^(?:bonjour|salut|ahla|aslema|salam|hello|hi|مرحبا)[.! ]*$/iu;
@@ -149,9 +170,10 @@ export default function SnapAssistant({
     const title = sessionTitle && !greeting.test(sessionTitle) ? sessionTitle : (first.length > 42 ? first.slice(0, 42) + "…" : first);
     const history = next.map(message => message.image?.startsWith("data:") ? { ...message, image: undefined } : message);
     try {
-      const saved = await upsertConversation({ id: activeSessionId, title, messages: history, month, year });
+      const saved = await upsertConversation({ id: activeSessionId, title, messages: history, month, year, expectedUpdatedAt: updatedAt });
+      if (saved.current) return recoverThread(saved.current);
       if (!saved.success || !saved.conversation) throw new Error("History unavailable");
-      onSaved(saved.conversation.id, history, title);
+      onSaved(saved.conversation.id, history, title, saved.conversation.updatedAt);
     } catch {
       setError(tr("Historique non enregistré. La réponse reste visible ici.", "History could not be saved. Your reply is still visible here.", "تعذّر حفظ المحادثة. لا تزال الإجابة ظاهرة هنا."));
     }
@@ -224,9 +246,11 @@ export default function SnapAssistant({
       }
       try {
         const pendingIds = messages.flatMap(actions).filter(card => card.status === "PENDING").map(card => card.toolCallId).slice(-50);
-        const result = await sendHniaWebMessage({ pendingIds, message: text, conversationId, imageBase64: attachment?.split(",")[1], language: locale });
+        const thread = activeSessionId && updatedAt ? { id: activeSessionId, updatedAt } : undefined;
+        const result = await sendHniaWebMessage({ pendingIds, thread, message: text, conversationId, imageBase64: attachment?.split(",")[1], language: locale });
         if (!result.success) {
           restoreDraft();
+          if ("changed" in result && result.changed) return recoverThread(result.changed);
           setError(result.message);
           return;
         }
@@ -257,9 +281,9 @@ export default function SnapAssistant({
           // Map the agent's short captions to complete, localized school queries.
           const quickReads: Record<string, string> = {
             "Caisse du jour": prompts[0].text, "Absences": prompts[1].text, "Absences du jour": prompts[1].text,
-            "Impayés du mois": prompts[3].text, "Détail des dépenses": tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"),
+            "Impayés du mois": prompts[3].text, "Emploi du temps": prompts[4].text, "Détail des dépenses": tr("Dépenses du mois", "Expenses this month", "مصروفات الشهر"),
           };
-          suggestions = suggested.filter(item => item.prompt !== "Emploi du temps").map(item => {
+          suggestions = suggested.map(item => {
                 const prompt = Object.hasOwn(quickReads, item.prompt) && quickReads[item.prompt];
                 return prompt ? { label: prompt, prompt } : item;
               });
@@ -280,23 +304,28 @@ export default function SnapAssistant({
   const sendLabel = tr("Envoyer le message", "Send message", "إرسال الرسالة");
   return (
     <>
-      <div ref={feed} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5">
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={feed} onScroll={({ currentTarget: log }) => {
+        const above = log.scrollHeight - log.clientHeight - log.scrollTop > 80;
+        if (pending.current) reading.current = above;
+        setAway(above);
+      }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 sm:px-5">
         {!messages.length && !status && <div className="mx-auto flex min-h-full max-w-[610px] flex-col justify-center py-6">
-          <Image unoptimized src="/hnia_mascot_icon.png" alt="" width={84} height={84} className="mx-auto" />
-          <h1 className={`mb-7 mt-3 text-center font-bold tracking-tight text-ink-900 ${compact ? "text-[22px]" : "text-2xl md:text-3xl"}`}>
+          <Image unoptimized src="/hnia_mascot_icon.png" alt="" width={84} height={84} className="mx-auto size-16 sm:size-[76px]" />
+          <h1 className={`mb-5 mt-2 text-center font-bold tracking-tight text-ink-900 ${compact ? "text-[22px]" : "text-2xl md:text-3xl"}`}>
             {tr("Que souhaitez-vous faire ?", "How can I help?", "كيف يمكنني مساعدتك؟")}
           </h1>
           <div className={`grid gap-2.5 ${compact ? "" : "sm:grid-cols-2"}`}>
             {prompts.map(({ icon: Icon, text, style }) => (
               <button type="button" key={text} disabled={busy} onClick={() => send(text)}
-                className="group flex min-h-16 items-center gap-3 rounded-2xl border border-ink-200 bg-white p-3 text-start text-[15px] font-semibold text-ink-800 transition hover:border-brand-300 hover:shadow-panel focus-visible:ring-2 focus-visible:ring-brand-400">
+                className="group flex min-h-14 items-center gap-3 rounded-xl border border-ink-200 bg-white px-3 py-2.5 motion-safe:active:scale-[0.99] text-start text-[15px] font-semibold text-ink-800 transition hover:border-brand-300 hover:shadow-panel focus-visible:ring-2 focus-visible:ring-brand-400">
                 <span className={`grid size-8 shrink-0 place-items-center rounded-control ${style}`}><Icon size={17} /></span>
-                {text}<ArrowUpRight size={16} className="ms-auto shrink-0 text-ink-400 transition group-hover:text-brand-600 rtl:-scale-x-100" />
+                {text}<ArrowUpRight size={16} className="ms-auto shrink-0 text-ink-400 transition group-hover:text-brand-600 motion-safe:group-hover:-translate-y-0.5 rtl:-scale-x-100" />
               </button>
             ))}
           </div>
         </div>}
-        <div role="log" aria-label="Hnia" className="mx-auto max-w-[840px] space-y-5 py-5 text-[15px] leading-[1.6] text-ink-900">
+        <div role="log" aria-label="Hnia" className="mx-auto max-w-[840px] space-y-5 py-5 empty:hidden text-[15px] leading-[1.6] text-ink-900">
           {messages.map((message, i) => {
             const previous = messages[i - 1];
             const recheck = message.role === "assistant" && previous?.role === "user" &&
@@ -350,6 +379,19 @@ export default function SnapAssistant({
           {status && <p role="status" className="flex items-center gap-2 py-4 text-sm text-brand-700"><LoaderCircle size={15} className="motion-safe:animate-spin" />{status}</p>}
         </div>
       </div>
+      {away && messages.length > 0 && <button type="button"
+        aria-label={tr("Aller en bas", "Scroll to bottom", "الانتقال إلى الأسفل")}
+        onClick={() => {
+          const log = feed.current;
+          if (log) log.scrollTop = log.scrollHeight;
+          reading.current = false;
+          setAway(false);
+          textarea.current?.focus({ preventScroll: true });
+        }}
+        className="absolute bottom-2 left-1/2 grid size-11 -translate-x-1/2 place-items-center rounded-full border border-ink-200 bg-white text-ink-800 shadow-md transition-colors hover:border-brand-300 hover:text-brand-700 focus-visible:ring-2 focus-visible:ring-brand-500">
+        <ArrowDown size={19} />
+      </button>}
+      </div>
       <div className="mx-auto w-full max-w-[880px] shrink-0 px-3 pb-3 pt-1 sm:px-5 sm:pb-5">
         {error && <p role="alert" className="mb-2 rounded-control bg-red-50 p-3 text-sm text-red-800">{error}</p>}
         <form className="rounded-[20px] border border-ink-200 bg-white p-2 shadow-[0_4px_18px_rgba(25,44,90,0.07)] transition focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-100"
@@ -368,7 +410,7 @@ export default function SnapAssistant({
             }} />
             <button type="button" disabled={busy} aria-label={tr("Joindre une image", "Attach image", "إرفاق صورة")} className="ss-icon-button shrink-0" onClick={() => file.current?.click()}><ImagePlus size={19} /></button>
           <textarea rows={1} maxLength={8000} dir="auto" aria-label={placeholder} ref={textarea} value={input} readOnly={busy}
-            onChange={event => setInput(event.target.value)} placeholder={placeholder + "…"}
+            onChange={event => setInput(event.target.value)} placeholder={tr("Message…", "Message…", "رسالة…")}
             onKeyDown={event => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();

@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { calendarDay } from "@/lib/agent/schoolCalendar";
 import { Day } from "@prisma/client";
 import { invalidateTenantTags } from "@/lib/cache";
 import { ToolContext } from "./readTools";
@@ -119,54 +120,35 @@ export async function getClassTimetableTool(
     return { found: false, message: `Classe "${args.className}" introuvable.` };
   }
 
-  const whereBase: any = {
-    classId: targetClass.id,
-  };
+  const day = args.day ? calendarDay(args.day)?.day : undefined;
+  if (args.day && !day) return { found: false, message: "Jour non reconnu. Précisez le jour de la semaine." };
 
-  if (args.day) {
-    const { dayEnum } = resolveDayOfWeek(args.day);
-    whereBase.day = dayEnum;
-  }
-
-  // Try published slots first, then fall back to all (including drafts)
-  let slots = await prisma.timetableSlot.findMany({
-    where: { ...whereBase, isDraft: false },
-    orderBy: [{ day: 'asc' }, { slotNumber: 'asc' }],
-    include: {
+  // Select the version for the entire class before filtering a day. Otherwise a
+  // day off in a published timetable could silently show an unpublished draft.
+  const week = await prisma.timetableSlot.findMany({
+    where: { classId: targetClass.id, schoolId: context.schoolId },
+    orderBy: [{ day: 'asc' }, { slotNumber: 'asc' }, { groupId: 'asc' }],
+    select: {
+      day: true, startTime: true, endTime: true, isDraft: true, groupId: true,
       subject: { select: { name: true } },
       teacher: { select: { name: true, surname: true } },
       room: { select: { name: true } },
     },
   });
-
-  if (slots.length === 0) {
-    slots = await prisma.timetableSlot.findMany({
-      where: whereBase,
-      orderBy: [{ day: 'asc' }, { slotNumber: 'asc' }],
-      include: {
-        subject: { select: { name: true } },
-        teacher: { select: { name: true, surname: true } },
-        room: { select: { name: true } },
-      },
-    });
-  }
-
-  const dayLabels: Record<string, string> = {
-    MONDAY: "Lundi",
-    TUESDAY: "Mardi",
-    WEDNESDAY: "Mercredi",
-    THURSDAY: "Jeudi",
-    FRIDAY: "Vendredi",
-    SATURDAY: "Samedi",
-  };
-
+  const isDraft = week.length > 0 && week.every(slot => slot.isDraft);
+  const version = week.filter(slot => slot.isDraft === isDraft);
+  const grouped = new Set(version.map(slot => slot.groupId)).size > 1;
+  const slots = version.filter(slot => !day || DAY_LABELS[slot.day].toLowerCase() === day);
   return {
     found: true,
     class: targetClass.name,
+    isDraft,
+    ...(day && { selectedDay: day }),
     totalSessions: slots.length,
     schedule: slots.map((s) => ({
       isDraft: s.isDraft,
-      day: dayLabels[s.day] || s.day,
+      day: DAY_LABELS[s.day],
+      ...(grouped && { group: s.groupId }),
       time: `${s.startTime} - ${s.endTime}`,
       subject: s.subject?.name || "Non assigné",
       teacher: s.teacher ? `${s.teacher.name} ${s.teacher.surname}` : "Non assigné",

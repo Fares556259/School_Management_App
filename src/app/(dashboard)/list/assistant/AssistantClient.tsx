@@ -96,11 +96,11 @@ export default function AssistantClient({
         </div>}
         <div className="flex min-h-0 flex-1 flex-col" inert={showHistory}>
           <SnapAssistant key={chatKey} compact={compact} month={month} year={year}
-            sessionTitle={active?.title} activeSessionId={active?.id}
+            sessionTitle={active?.title} activeSessionId={active?.id} updatedAt={active?.updatedAt}
             initialMessages={Array.isArray(active?.messages) ? active.messages as Message[] : []}
             onBusyChange={setBusy}
-            onSaved={(id, messages, title) => {
-              const thread = { id, messages, title, updatedAt: new Date() };
+            onSaved={(id, messages, title, updatedAt) => {
+              const thread = { id, messages, title, updatedAt };
               setActive(thread);
               setSaved(previous => [thread, ...previous.filter(chat => chat.id !== id)]);
             }} />

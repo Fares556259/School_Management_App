@@ -132,3 +132,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Restored the production parent inbox tables, verified Horizon reads and tested school-scoped counts and review controls. See the [change log](docs/agents/change-log.md).
 
 2026-12-25 — Tested Hnia across school tasks and fixed class and month follow-ups on web. See the [change log](docs/agents/change-log.md).
+
+2026-12-25 — Hnia web calendar cards, typed class refinements and multi-tab chat recovery. See [the change log](docs/agents/change-log.md) for release checks.

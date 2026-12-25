@@ -6,7 +6,7 @@ import { schoolDate } from "./dataAccuracy";
 import { outputText } from "./outputLanguage";
 import { executeFreshSchoolRead } from "./schoolRead";
 import { buildWebReport, type WebReport } from "./webReports";
-import { splitTuitionPeriod, tuitionPeriod, type WebRead } from "./webReadQueries";
+import { refinementClass, splitTuitionPeriod, tuitionPeriod, type WebRead } from "./webReadQueries";
 
 // A statement like “Amine a payé 50 DT” still goes through the proposal flow.
 export function tuitionQuestion(message: string) {
@@ -39,6 +39,10 @@ export async function previousWebRead(conversationId: string, context: ToolConte
   const result = row?.result as { scopeSchoolId?: string; studentId?: string; month?: number; year?: number } | null;
   if (!row || result?.scopeSchoolId !== context.schoolId) return;
   const args = row.arguments as Record<string, unknown>;
+  if (row.toolName === "get_classes" && state.operation?.name === "timetable_lookup") {
+    const day = state.operation.args.day;
+    return { name: row.toolName, args, pickTimetable: typeof day === "string" ? { day } : {} };
+  }
   if (row.toolName === "get_student_billing" && result.studentId !== state.studentId) return;
   if (row.toolName === "get_payments") return { name: row.toolName, args: { ...args, month: result.month, year: result.year } };
   return { name: row.toolName, args };
@@ -61,7 +65,14 @@ export async function readWebTuition(studentId: string, conversationId: string, 
 }
 
 export async function webBillingTurn(message: string, conversationId: string, context: ToolContext, state: Continuation | null, previous?: WebRead) {
-  const question = tuitionQuestion(message);
+  // A typed class reply to the name picker must narrow the original search,
+  // never open an unfiltered roster or silently reset the requested month.
+  const lookup = previous?.name === "get_students" && state?.operation?.name === "tuition_lookup"
+    && typeof previous.args.query === "string" ? previous.args.query : undefined;
+  const chosenClass = lookup && refinementClass(message);
+  const chosenPeriod = lookup && tuitionPeriod(message, state?.period);
+  const question = lookup && (chosenClass || chosenPeriod)
+    ? { name: lookup, period: chosenPeriod || state?.period } : tuitionQuestion(message);
   if (!question) {
     if (previous?.name === "get_student_billing" && previous.args.kind === "TUITION" && state?.studentId) {
       const period = tuitionPeriod(message, typeof previous.args.period === "string" ? previous.args.period : undefined);
@@ -75,7 +86,7 @@ export async function webBillingTurn(message: string, conversationId: string, co
   if (pronoun && current?.studentId) return readWebTuition(current.studentId, conversationId, context, state, period);
 
   // Only a previous server-verified class read may narrow this search.
-  const className = typeof previous?.args.className === "string" ? previous.args.className : undefined;
+  const className = chosenClass || (typeof previous?.args.className === "string" ? previous.args.className : undefined);
   const args = { ...(className && { className }), ...(!pronoun && { query }), limit: 100, offset: 0 };
   const fresh = await executeFreshSchoolRead("get_students", args, context, conversationId);
   const list = fresh.success ? buildWebReport("get_students", args, fresh.output, fresh.toolCallId) : undefined;
@@ -90,11 +101,15 @@ export async function webBillingTurn(message: string, conversationId: string, co
   const reply = choices ? outputText(context.language, "Quel élève souhaitez-vous vérifier ?", "Which student should I check?", "أي تلميذ تقصد؟")
     : outputText(context.language, "Aucun élève trouvé pour « " + query + " »" + location + ". Vérifiez le nom dans la liste de classe.",
       "No student found for “" + query + "”" + location + ". Check the class list.", "لا يوجد تلميذ بهذا الاسم. تحقق من قائمة القسم.");
-  const webReport: WebReport | undefined = choices ? { ...list, title: reply, subtitle: className, forBilling: true } : undefined;
+  const selectedMonth = period ?? schoolDate().slice(0, 7);
+  const month = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(selectedMonth + "-01T00:00:00Z"));
+  const webReport: WebReport | undefined = choices ? { ...list, title: reply,
+    subtitle: [className, month].filter(Boolean).join(" · "), forBilling: true } : undefined;
   const saved = await transitionContinuation(conversationId, context, state, async tx => {
     await tx.aIMessage.create({ data: { conversationId, role: "assistant", content: reply, toolCallId: fresh.toolCallId } });
     return { state: { intent: "read", phase: "ready", readId: fresh.toolCallId,
-      ...(choices && { operation: { name: "tuition_lookup", args: {} }, period: period ?? schoolDate().slice(0, 7) }) }, value: true };
+      ...(choices && { operation: { name: "tuition_lookup", args: {} }, period: selectedMonth }) }, value: true };
   });
   if (!saved) return { success: false, conversationId, message: "La discussion a changé. Relancez la recherche." };
   return { success: true, conversationId, message: reply, webReport,

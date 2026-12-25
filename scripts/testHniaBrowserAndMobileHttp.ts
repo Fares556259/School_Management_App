@@ -329,6 +329,143 @@ async function main() {
       await latest.getByText('Scolarité · ' + monthName, {exact:true}).waitFor();
       assert.equal(await confirm.count(), 0);
       assert.equal(await prisma.payment.count({where:{schoolId}}), 1, 'Status questions must never record money');
+      // A day without published lessons must stay empty, even if a draft exists.
+      const parallel = await prisma.class.create({ data: { schoolId, name: '1B', capacity: 35, levelId: level.id } });
+      const subject = await prisma.subject.create({ data: { schoolId, name: "Mathématiques" } });
+      const hidden = await prisma.subject.create({ data: { schoolId, name: 'Brouillon de musique' } });
+      const slot = { schoolId, classId: firstYear.id, startTime: '08:00', endTime: '09:00', slotNumber: 1, subjectId: subject.id };
+      await prisma.timetableSlot.createMany({ data: [
+        { ...slot, day: 'MONDAY' },
+        { ...slot, day: 'MONDAY', groupId: 2 },
+        { ...slot, day: 'TUESDAY', subjectId: hidden.id, isDraft: true },
+        { ...slot, day: 'TUESDAY', classId: parallel.id, subjectId: hidden.id, isDraft: true },
+        { ...slot, day: 'WEDNESDAY' },
+        { ...slot, day: 'FRIDAY' },
+      ] });
+      const previousDate = new Date(Date.parse(schoolDate()) - 86400000).toISOString().slice(0, 10);
+      await prisma.attendance.create({ data: { schoolId, studentId: pupil.id, status: 'ABSENT',
+        date: new Date(previousDate + 'T10:30:00Z') } });
+      await fresh.click();
+      await page.getByRole('button', { name: 'Emploi du temps', exact: true }).click();
+      await latest.getByRole('button', { name: 'Emploi du temps de la classe «1A»' }).click();
+      const schedule = latest.getByRole('region', { name: 'Emploi du temps' });
+      await schedule.waitFor();
+      assert.equal(await schedule.getByRole('listitem').count(), 2);
+      await schedule.getByRole('button', { name: /Mercredi/ }).click();
+      assert.equal(await schedule.getByRole('listitem').count(), 3);
+      await schedule.getByRole('button', { name: 'Tout afficher' }).click();
+      assert.equal(await schedule.getByRole('listitem').count(), 4);
+      assert.match(await schedule.innerText(), /Groupe 2/);
+      assert.doesNotMatch(await schedule.innerText(), /Brouillon|Mardi/);
+      await schedule.getByRole('button', { name: 'Tout replier' }).click();
+      assert.equal(await schedule.getByRole('listitem').count(), 0);
+      await ask('Et mardi ?');
+      await schedule.getByText(/Aucune séance enregistrée/).waitFor();
+      assert.doesNotMatch(await schedule.innerText(), /musique/);
+      await ask('Et en 1B ?');
+      await schedule.getByText('Brouillon non publié').waitFor();
+      assert.match(await schedule.innerText(), /Brouillon de musique/);
+      await ask('Et dimanche en 1A ?');
+      await schedule.getByText(/Aucune séance enregistrée/).waitFor();
+      assert.doesNotMatch(await schedule.innerText(), /Mathématiques/);
+      await schedule.getByRole('button', { name: 'Voir toute la semaine' }).click();
+      await schedule.getByText(/4 séances/).waitFor();
+      await ask('w nhar thnin ?');
+      assert.equal(await schedule.getByRole('listitem').count(), 2);
+      await ask('Absences de la classe 1A');
+      await latest.getByText(/Aucun appel enregistré/).waitFor();
+      await latest.getByRole('button', { name: 'Jour précédent' }).click();
+      await latest.getByText('Appel incomplet.', { exact: false }).waitFor();
+      assert((await latest.innerText()).includes(previousDate));
+      assert.match(await latest.innerText(), /يوسف Famille Démo/);
+      await latest.getByRole('button', { name: 'Aujourd’hui' }).click();
+      await latest.getByText(/Aucun appel enregistré/).waitFor();
+      await ask('Et hier ?');
+      assert((await latest.innerText()).includes(previousDate));
+      await ask('Et en 1B ?');
+      assert((await latest.innerText()).includes(previousDate));
+      assert.doesNotMatch(await latest.innerText(), /يوسف/);
+      await ask('absance Amine');
+      await ask('Et en 1A ?');
+      assert.equal(await latest.getByRole('button', { name: 'Noter l’absence' }).count(), 1);
+      await ask('Planning 1A');
+      assert.equal(await log.getByRole('button', { name: 'Noter l’absence' }).count(), 0);
+      for (const [width, height] of [[1440, 900], [1024, 768], [820, 1180], [768, 1024], [390, 844], [320, 640]]) {
+        await page.setViewportSize({ width, height });
+        await schedule.getByRole('button', { name: /Lundi/ }).waitFor();
+        assert(await log.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Chat overflows at ' + width);
+        assert(await schedule.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Schedule overflows at ' + width);
+      }
+      await log.evaluate(el => { el.parentElement!.scrollTop = 0; });
+      await page.getByRole('button', { name: 'Aller en bas' }).click();
+      assert(await log.evaluate(el => {
+        const box = el.parentElement!;
+        return box.scrollHeight - box.scrollTop - box.clientHeight < 3;
+      }));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await fresh.click();
+      await ask('Planning mardi');
+      await latest.getByText('Pour quelle classe ?').waitFor();
+      await ask('1B');
+      await schedule.getByText('Brouillon non publié').waitFor();
+      await fresh.click();
+      await ask('Impayés du mois');
+      await latest.getByRole('button', { name: /Préparer un paiement.*Famille Démo/ }).click();
+      await confirm.waitFor();
+      await ask('Planning 1A');
+      await schedule.waitFor();
+      assert.equal(await confirm.count(), 0, 'An interrupted payment proposal must be inactive');
+      assert.equal(await prisma.payment.count({ where: { schoolId } }), 1);
+      assert.equal(await prisma.attendance.count({ where: { schoolId } }), 1);
+      await fresh.click();
+      await ask('Amine Synthetic a payé en ' + monthName + ' ?');
+      await latest.getByText(monthName, { exact: true }).waitFor();
+      await ask('Et en 1A ?');
+      await latest.getByText('Scolarité · ' + monthName, { exact: true }).waitFor();
+      assert.match(await latest.innerText(), /Amine Synthetic.*1A/);
+      assert.doesNotMatch(await latest.innerText(), /يوسف/);
+      assert.equal(await confirm.count(), 0);
+      await fresh.click();
+      await ask('Mardi ?');
+      await latest.getByRole('button', { name: 'Emploi du temps mardi' }).click();
+      await latest.getByText('Pour quelle classe ?').waitFor();
+      await ask('1A');
+      await schedule.getByText(/Aucune séance enregistrée/).waitFor();
+      await ask('Absences de la classe 1A le 2025-02-29');
+      await page.getByRole('alert').filter({ hasText: /Date invalide/ }).waitFor();
+      assert.equal(await input.inputValue(), 'Absences de la classe 1A le 2025-02-29');
+      await ask('Absences de la classe 1A le 2024-02-29');
+      assert.match(await latest.innerText(), /2024-02-29/);
+      assert.equal(await confirm.count(), 0);
+      await fresh.click();
+      await ask('Chrina stylo b 42 DT');
+      await confirm.waitFor();
+      const otherTab = await browser.newPage({ locale: 'fr-FR', storageState: await page.context().storageState() });
+      try {
+        await otherTab.goto(baseURL + '/list/assistant', { waitUntil: 'networkidle' });
+        await otherTab.getByRole('button', { name: 'Historique', exact: true }).click();
+        await otherTab.getByRole('button', { name: /Chrina stylo b 42 DT/ }).click();
+        const outdated = otherTab.getByRole('button', { name: 'Confirmer', exact: true });
+        await outdated.waitFor();
+        await ask('Finalement 43 DT');
+        await latest.getByText('43 DT', { exact: true }).waitFor();
+        await outdated.click();
+        await otherTab.locator('textarea[aria-label="Message à Hnia"]:not([readonly])').waitFor();
+        await otherTab.getByRole('alert').filter({ hasText: /autre onglet/ }).waitFor();
+        await otherTab.getByText('43 DT', { exact: true }).waitFor();
+        const stored = await prisma.conversation.findFirst({ where: { userId: adminId, schoolId, title: 'Chrina stylo b 42 DT' } });
+        assert.equal(await prisma.expense.count({ where: { schoolId } }), 1, 'Only the earlier confirmed purchase should exist');
+        assert(JSON.stringify(stored?.messages).includes('Finalement 43 DT'), 'Stale card overwrote the corrected chat');
+        await ask('Finalement 44 DT');
+        const staleInput = otherTab.getByRole('textbox', { name: 'Message à Hnia', exact: true });
+        await staleInput.fill('Finalement 45 DT');
+        await staleInput.press('Enter');
+        await otherTab.getByText('44 DT', { exact: true }).waitFor();
+        assert.equal(await staleInput.inputValue(), 'Finalement 45 DT', 'A stale correction must remain an unsent draft');
+        assert.equal(await prisma.expense.count({ where: { schoolId } }), 1);
+      } finally { await otherTab.close(); }
+      await cancel.click();
+      await confirm.waitFor({ state: 'hidden' });
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

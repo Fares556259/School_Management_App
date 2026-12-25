@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 const messageSchema = z.object({
   message: z.string().max(8000),
+  thread: z.object({ id: z.string().min(1).max(128), updatedAt: z.date() }).optional(),
   pendingIds: z.array(z.string().min(1).max(128)).max(50).optional(),
   conversationId: z.string().max(128).optional(),
   imageBase64: z.string().max(8_000_000).optional(),
@@ -55,6 +56,17 @@ async function authorizedContext() {
 export async function sendHniaWebMessage(input: z.input<typeof messageSchema>) {
   const args = messageSchema.parse(input);
   const context = await authorizedContext();
+  // Avoid interpreting a stale follow-up against another tab's newer student or proposal.
+  if (args.thread) {
+    const where = { id: args.thread.id, schoolId: context.schoolId, userId: context.adminId };
+    const current = await prisma.conversation.findFirst({ where, select: { updatedAt: true } });
+    if (!current || current.updatedAt.getTime() !== args.thread.updatedAt.getTime()) {
+      const changed = current && await prisma.conversation.findFirst({
+        where, select: { id: true, updatedAt: true, title: true, messages: true },
+      });
+      return { changed, success: false as const, message: "Discussion indisponible. Rouvrez l’historique." };
+    }
+  }
   const result = await runHniaAgent({
     ...context, userMessage: args.message, conversationId: args.conversationId,
     newConversation: !args.conversationId, source: 'web', imageBase64: args.imageBase64, language: args.language,

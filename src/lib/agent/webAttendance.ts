@@ -1,3 +1,4 @@
+import { refinementClass } from "./webReadQueries";
 import { readWebTuition } from "./webBilling";
 import prisma from "@/lib/prisma";
 import type { ToolContext } from "@/lib/telegram/tools/readTools";
@@ -10,8 +11,8 @@ import { buildWebReport } from "./webReports";
 
 export function attendanceLookup(message: string, previous?: string) {
   const text = message.trim().replace(/[.!?؟]+$/u, "").trim();
-  const group = text.match(/^(?:classe\s+)?(\d+\s*[a-z])$/iu);
-  if (previous && group) return { query: previous, className: group[1].replace(/\s/g, "").toUpperCase() };
+  const className = previous && refinementClass(text);
+  if (previous && className) return { query: previous, className };
   const match = text.match(/^abs[ae]nce(?:s)?\s+(?:de\s+)?([\p{L}\p{M}’'-]+(?: +[\p{L}\p{M}’'-]+){0,4}?)(?:\s+(?:classe\s+)?(\d+[a-z]))?$/iu);
   if (!match || /^(du|de|la|pour|classe|ce|aujourd|hier|demain|par|en|semaine|mois)\b|\b(?:hier|aujourd|demain|semaine|mois)\b/iu.test(match[1])) return;
   return { query: match[1], className: match[2]?.toUpperCase() };
@@ -41,7 +42,7 @@ export async function webAttendanceTurn(message: string, conversationId: string,
   });
   if (!saved) return { success: false, conversationId, message: "La discussion a changé. Relancez la recherche." };
   return { success: true, conversationId, message: reply, executedTool: "absence_lookup",
-    webReport: possible ? { ...report, forAttendance: true } : undefined, followUpSuggestions: choices };
+    webReport: possible ? { ...report, title: "Absences", subtitle: [query, className].filter(Boolean).join(" · "), forAttendance: true } : undefined, followUpSuggestions: choices };
 }
 
 // A row may only act on a verified result from the same active, unexpired turn.

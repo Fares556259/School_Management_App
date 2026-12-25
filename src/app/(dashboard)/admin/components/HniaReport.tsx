@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, Clock3, ReceiptText, UserMinus, Wallet } from "lucide-react";
+import HniaTimetable from "./HniaTimetable";
+import { CalendarDays, Info, ArrowRight, ChevronDown, ChevronRight, ChevronUp, Clock3, ReceiptText, UserMinus, Wallet } from "lucide-react";
 import type { WebReport } from "@/lib/agent/webReports";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
@@ -18,6 +19,13 @@ export default function HniaReport({ report, active, busy, send, select }: {
   const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
   const [expanded, setExpanded] = useState(false);
   const { title, subtitle, highlight, rows, metrics, readId, kind, forAttendance } = report;
+  if (report.timetable) return <HniaTimetable timetable={report.timetable} rows={rows} active={active} busy={busy} send={send} />;
+  const roll = report.attendance;
+  const location = roll?.className ? " de la classe «" + roll.className + "»" : "";
+  const tuitionTone = report.tuitionState && {
+    paid: "bg-emerald-50 text-emerald-800", partial: "bg-amber-50 text-amber-900",
+    unpaid: "bg-rose-50 text-rose-800", unknown: "bg-ink-100 text-ink-700",
+  }[report.tuitionState];
   const limit = 6;
   const actionable = active && !!readId;
   const group = actionable && !report.forBilling && !forAttendance && report.rosterClass;
@@ -25,7 +33,7 @@ export default function HniaReport({ report, active, busy, send, select }: {
   const view = tr("Vérifier la scolarité", "Check tuition", "التحقق من الدفع");
   const collect = tr("Préparer un paiement", "Prepare payment", "إعداد دفعة");
   const count = report.total ?? rows.length;
-  const rowButton = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-brand-700 hover:bg-brand-100 disabled:opacity-50";
+  const rowButton = "inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:ring-2 focus-visible:ring-brand-500 disabled:opacity-50";
   const next = tr("Page suivante", "Next page", "الصفحة التالية");
   return (
     <section aria-label={title} className="overflow-hidden rounded-2xl border border-ink-200 bg-white text-ink-900 shadow-sm">
@@ -40,12 +48,22 @@ export default function HniaReport({ report, active, busy, send, select }: {
               : tr(count === 1 ? "élève" : "élèves", count === 1 ? "student" : "students", "تلاميذ")}
           </span>}
       </header>
-      {!!metrics?.length && <dl className="flex flex-wrap gap-x-4 gap-y-2 border-t border-ink-100 bg-ink-50/70 px-4 py-3 sm:px-5">
-        {metrics.map(metric => <div key={metric.label} className="flex-1">
-          <dt className="text-xs font-medium text-ink-500">{metric.label}</dt>
-          <dd className="mt-0.5 w-fit text-base font-semibold tabular-nums" dir="auto">{metric.value}</dd>
-        </div>)}
+      {!!metrics?.length && <dl className={"grid gap-x-3 gap-y-3 border-t border-ink-100 bg-ink-50/70 px-4 py-3 sm:px-5 " +
+        (metrics.length === 4 ? "grid-cols-2 sm:grid-cols-4" : metrics.length === 1 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3")}>
+        {metrics.map((metric, i) => {
+          const badge = i === 0 && tuitionTone;
+          return <div key={metric.label} className={i === 0 && metrics.length === 3 ? "col-span-2 sm:col-span-1" : ""}>
+            <dt className="text-xs font-medium text-ink-600">{metric.label}</dt>
+            <dd className={"mt-0.5 w-fit max-w-full font-semibold tabular-nums " + (badge ? "rounded-md px-2 py-0.5 text-sm " + badge : "text-base")} dir="auto">{metric.value}</dd>
+          </div>;
+        })}
       </dl>}
+      {roll && roll.missing > 0 && <p className="flex items-start gap-2 border-t border-ink-100 px-4 py-3 text-sm text-ink-700 sm:px-5">
+        <Info size={16} className="mt-0.5 shrink-0 text-amber-700"/>
+        {roll.missing === roll.enrolled
+          ? tr("Aucun appel enregistré pour cette date. La présence des élèves reste à vérifier.", "No roll call recorded for this date. Attendance is unverified.", "لم يتم تسجيل الحضور لهذا التاريخ. لا يمكن تأكيد حضور التلاميذ.")
+          : tr("Appel incomplet. Les totaux portent sur les élèves dont la présence a été relevée.", "Roll call is incomplete. Totals only cover recorded attendance.", "سجل الحضور غير مكتمل. تشمل الأعداد التلاميذ المسجّلين فقط.")}
+      </p>}
       {!rows.length && !metrics?.length && <p className="border-t border-ink-100 px-4 py-3 text-sm text-ink-600">
         {tr("Aucun résultat pour cette recherche.", "No results for this search.", "لا توجد نتائج لهذا البحث.")}
       </p>}
@@ -53,7 +71,7 @@ export default function HniaReport({ report, active, busy, send, select }: {
         {rows.slice(0, expanded ? rows.length : limit).map((row, index) => {
           const student = actionable && !!row.studentId;
           const link = student && kind === "students" && !forAttendance && !report.forBilling;
-          const name = <span className="block min-w-[7.5rem] flex-1 text-start">
+          const name = <span className="block min-w-0 flex-1 basis-32 text-start">
             <span className="block text-[15px] font-semibold leading-snug"><bdi>{row.label}</bdi></span>
             {row.detail && title !== "Classe " + row.detail && <span className="mt-0.5 block text-[13px] leading-snug text-ink-500"><bdi>{row.detail}</bdi></span>}
           </span>;
@@ -91,6 +109,16 @@ export default function HniaReport({ report, active, busy, send, select }: {
           </div>;
         })}
       </div>
+      {roll && !!report.total && report.total > rows.length &&
+        <p className="px-4 py-2 text-sm text-ink-600">{rows.length} / {report.total} {tr("séances affichées", "sessions shown", "حصص معروضة")}</p>}
+      {active && roll?.previous && <footer className="flex flex-wrap justify-center gap-1 border-t border-ink-100 px-2 py-1">
+        <button type="button" className={rowButton} disabled={busy} onClick={() => send("Absences du " + roll.previous + location)}>
+          <CalendarDays size={15}/>{tr("Jour précédent", "Previous day", "اليوم السابق")}
+        </button>
+        <button type="button" className={rowButton} disabled={busy} onClick={() => send("Absences aujourd’hui" + location)}>
+          {tr("Aujourd’hui", "Today", "اليوم")}
+        </button>
+      </footer>}
       {group && <footer className="flex flex-wrap gap-1 border-t border-ink-100 bg-ink-50/60 px-3 py-2">
         {[
           [tr("Impayés", "Unpaid tuition", "المستحقات"), "Impayés de la classe "],

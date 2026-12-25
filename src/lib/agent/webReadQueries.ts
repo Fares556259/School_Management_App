@@ -1,8 +1,9 @@
 import { continuationReply } from "./continuation";
+import { calendarDay } from "./schoolCalendar";
 import { schoolDate } from "./dataAccuracy";
 import { normalizeSpokenText } from "./semanticIntent";
 
-export type WebRead = { name: string; args: Record<string, unknown> };
+export type WebRead = { name: string; args: Record<string, unknown>; pickTimetable?: { day?: string } };
 
 const clean = (message: string) => normalizeSpokenText(message.trim()).replace(/’/g, "'")
   .replace(/\s+/g, " ").replace(/[\s.?!؟]+$/u, "").replace(/^(?:et |w |and |و )/u, "");
@@ -38,18 +39,72 @@ const statusWords = [
 ] as const;
 
 function classFilter(text: string) {
-  const code = text.match(/(?:^| )(?:(?:de|en|pour|dans|du|in|of|fi|في) )?(?:(?:la )?(?:classe|class|قسم) )?(\d{1,2} ?[a-z])$/u);
+  const code = text.match(/(?:^| )(?:(?:de|en|pour|dans|du|in|of|for|fi|في) )?(?:(?:la )?(?:classe|class|قسم) )?(\d{1,2} ?[a-z])$/u);
   if (code) return { text: text.slice(0, code.index), className: code[1].replace(" ", "").toUpperCase() };
   return { text, className: undefined };
+}
+
+export function refinementClass(message: string) {
+  const group = classFilter(clean(message));
+  return !group.text ? group.className : undefined;
+}
+
+const schedule = /^(?:(?:montre|affiche|donne)(?:-moi)? )?(?:emploi du temps|l'emploi du temps|planning|timetable|جدول الاوقات)$/u;
+const attendance = /^(?:absences?|les absents|absents|qui (?:est|etait) absent|chkoun ghayeb|شكون غايب|غيابات|absences du jour|attendance)$/u;
+const week = /^(?:toute la semaine|la semaine|semaine complete|full week|الاسبوع كامل)$/u;
+
+function calendarRead(message: string, current: string, previous?: WebRead): WebRead | undefined {
+  // Keep quoted class names intact, even when the name contains a weekday or spaces.
+  const quoted = message.trim().match(/^(.+?) de la classe «([^«»\r\n]{1,100})»[.?!؟]*$/iu);
+  const outer = quoted ? { text: clean(quoted[1]), className: quoted[2] } : classFilter(current);
+  const priorClass = typeof previous?.args.className === "string" ? previous.args.className : undefined;
+  const timetable = previous?.name === "get_class_timetable" || !!previous?.pickTimetable;
+  // Try the longest time phrase first. Only accept a complete request or a short
+  // follow-up to a verified calendar read, never part of a write or a person's name.
+  const tokens = outer.text.split(" ");
+  for (const n of [2, 1, 0]) {
+    if (n > tokens.length) continue;
+    const time = n ? calendarDay(tokens.slice(-n).join(" ")) : undefined;
+    if (n && !time) continue;
+    const base = tokens.slice(0, tokens.length - n).join(" ");
+    const words = time ? base.replace(/(?:^| )(?:de|du|le|pour|pour le|on|for|نهار|nhar)$/u, "") : base;
+    const inner = outer.className ? { text: words, className: outer.className } : classFilter(words);
+    const className = inner.className || priorClass;
+    const follow = !inner.text && !!time;
+    const fullWeek = !time && week.test(inner.text);
+    const pick = previous?.pickTimetable && !inner.text && inner.className;
+    if (schedule.test(inner.text) || (timetable && (follow || fullWeek || pick))) {
+      const day = time?.day || (pick ? previous?.pickTimetable?.day : undefined);
+      const filter = day ? { day } : {};
+      return className ? { name: "get_class_timetable", args: { className, ...filter } }
+        : { name: "get_classes", args: {}, pickTimetable: filter };
+    }
+    if ((attendance.test(inner.text) && (className || time)) || (follow && previous?.name === "get_attendance")) {
+      return { name: "get_attendance", args: { ...(className && { className }), ...(time && { date: time.date }) } };
+    }
+  }
+}
+
+// Do not look up a weekday as a student or let an invalid calendar date default to today.
+export function calendarClarification(message: string) {
+  const text = clean(message);
+  const iso = text.match(/(?:^| )(\d{4}-\d{2}-\d{2})(?: |$)/u)?.[1];
+  if (iso && !calendarDay(iso) && (text === iso || /^(?:absences?|planning|emploi du temps|attendance|timetable|غيابات|جدول الاوقات) /u.test(text))) {
+    return { invalid: true as const };
+  }
+  const time = calendarDay(text);
+  if (time) return { invalid: false as const, suggestions: ["Emploi du temps " + time.day, "Absences du " + time.date] };
 }
 
 // Only reuse a verified read's class and period, never a generated name or action.
 export function schoolFollowup(message: string, previous?: WebRead): WebRead | undefined {
   const current = clean(message);
-  if (/^(?:effectifs?(?: de l'ecole)?|statistiques de l'ecole|combien d'eleves(?: dans l'ecole)?|combien d'enseignants|combien de classes)$/u.test(current)) {
+  if (/^(?:effectifs?(?: de l'ecole)?|احصائيات المدرسة|statistiques de l'ecole|combien d'eleves(?: dans l'ecole)?|combien d'enseignants|combien de classes)$/u.test(current)) {
     return { name: "get_school_stats", args: {} };
   }
-  if (/^(?:impayes du mois|absences du jour|شكون غايب)$/u.test(current)) return;
+  if (/^(?:impayes du mois|absences du jour|غيابات اليوم|شكون غايب)$/u.test(current)) return;
+  const calendar = calendarRead(message, current, previous);
+  if (calendar) return calendar;
   const prior = previous?.args;
   const lastClass = typeof prior?.className === "string" ? prior.className : undefined;
   const lastPayments = previous?.name === "get_payments" && !prior?.studentName && !prior?.parentName;
@@ -76,12 +131,6 @@ export function schoolFollowup(message: string, previous?: WebRead): WebRead | u
   }
   if (!time.period && explicit && /^(?:combien d'eleves|combien des eleves|effectifs?|how many students|9adeh (?:men )?eleve|قداش من تلميذ)$/u.test(words)) {
     return { name: "get_students", args: { className: explicit, limit: 100, offset: 0 } };
-  }
-  if (!time.period && className && /^(?:emploi du temps|l'emploi du temps|planning|timetable|جدول الاوقات)$/u.test(words)) {
-    return { name: "get_class_timetable", args: { className } };
-  }
-  if (!time.period && className && /^(?:absences?|les absents|absents|qui est absent|chkoun ghayeb|شكون غايب|absences du jour)$/u.test(words)) {
-    return { name: "get_attendance", args: { className } };
   }
   const status = statusWords.find(([, pattern]) => pattern.test(words))?.[0];
   if (!status) return;

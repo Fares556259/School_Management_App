@@ -1,5 +1,5 @@
 import { previousWebRead, webBillingTurn } from "./webBilling";
-import { schoolFollowup, type WebRead } from "./webReadQueries";
+import { calendarClarification, schoolFollowup, type WebRead } from "./webReadQueries";
 import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
@@ -570,9 +570,23 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     const previous = await previousWebRead(conversationId, context, activeState);
     const billing = await webBillingTurn(intentMessage, conversationId, context, state, previous);
     if (billing) return billing;
-    const attendance = await webAttendanceTurn(intentMessage, conversationId, context, state);
-    if (attendance) return attendance;
     webRead = schoolFollowup(intentMessage, previous);
+    if (!webRead && (!activeState || activeState.intent === "read")) {
+      const clarification = calendarClarification(intentMessage);
+      if (clarification) {
+        if (clarification.invalid) return { success: false, conversationId, message: outputText(input.language,
+          "Date invalide. Indiquez une date au format AAAA-MM-JJ.", "Invalid date. Use YYYY-MM-DD.", "التاريخ غير صحيح. استخدم الصيغة YYYY-MM-DD.") };
+        const message = outputText(input.language, "Vous souhaitez consulter l’emploi du temps ou les absences ?",
+          "Would you like the timetable or attendance?", "هل تريد جدول الأوقات أم الغيابات؟");
+        await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message } });
+        return { success: true, conversationId, message, followUpSuggestions: clarification.suggestions };
+      }
+    }
+    // Resolve calendar requests before interpreting an absence query as a name.
+    if (webRead?.name !== "get_attendance") {
+      const attendance = await webAttendanceTurn(intentMessage, conversationId, context, state);
+      if (attendance) return attendance;
+    }
   }
   if (enrollmentContact && !input.refreshReadId) {
     const operation = activeState?.operation;
@@ -835,6 +849,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           classId: Array.isArray(fresh.output.classes) ? undefined : activeState?.classId,
           period: Number.isInteger(fresh.output.year) && Number.isInteger(fresh.output.month)
             ? `${fresh.output.year}-${String(fresh.output.month).padStart(2, '0')}` : activeState?.period,
+          ...(webRead?.pickTimetable && { operation: { name: "timetable_lookup", args: webRead.pickTimetable } }),
           ...entities }),
         readId: fresh.toolCallId,
         ...(candidatePage ? { selectionReadId: fresh.toolCallId } : {}),
@@ -943,7 +958,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     if (presentation.evidence?.total !== null && presentation.evidence?.total !== undefined) await input.onStatusUpdate?.({ step: `${presentation.evidence.total} résultat(s) vérifié(s)`, tool: exactRead.name });
     await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: message, toolCallId: fresh.toolCallId } });
     return { success: true, conversationId, message, transcription, executedTool: exactRead.name, ...presentation,
-      webReport: input.source === 'web' ? buildWebReport(exactRead.name, exactRead.args, fresh.output, fresh.toolCallId) : undefined, followUpSuggestions: [] };
+      webReport: input.source === 'web' ? buildWebReport(exactRead.name, exactRead.args, fresh.output, fresh.toolCallId, webRead?.pickTimetable) : undefined, followUpSuggestions: [] };
   }
 
   // School notes are retrieved with citations when requested, never loaded as system instructions.
