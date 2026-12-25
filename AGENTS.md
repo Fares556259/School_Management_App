@@ -143,4 +143,4 @@ These instructions govern this web repository. They do not automatically update 
 
 2026-12-25 — Hnia shares exact conversational reads, focused routing, reviewed payment splits and turn cost measurement across web and mobile API. [Workflow and trial guide](docs/agents/hnia-workflows.md). New model trials remain disabled.
 
-2026-12-25 — [Hnia paired comparison](docs/agents/hnia-benchmark.md) selected GPT-6.1 Terra locally for Horizon follow-up reads. Production has not changed.
+2026-12-25 — [GPT-6.1 Terra for Hnia](docs/agents/hnia-benchmark.md) is live on both web domains for eligible Horizon demo follow-ups only. See [release verification](docs/agents/change-log.md).

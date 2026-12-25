@@ -30,7 +30,7 @@ Usage returned for all 1,268 scored OpenAI calls implies about $0.365 in total a
 
 The selected provider processed four synthetic follow-ups through Hnia with an isolated local database. Web attendance, mobile API grades and mobile API transport billing passed. The first web timetable attempt lost its class after a successful lookup. Returning the verified class ID from the school-scoped timetable tool fixed the continuation. A clean four-scenario rerun passed, issued four planner requests and left the payment count unchanged. No real device was used.
 
-The local web configuration selects Terra only for the Horizon demo. The private OpenAI key is scoped to Hnia. No production model change occurred. Production secret provisioning requires explicit approval. Verify actual Horizon routing, read correctness and observed cost before any expansion.
+After approval, the production release enabled Terra for eligible follow-ups only on the Horizon demo. Both domains serve the same tested deployment. Five signed-out checks passed. In the signed-in web app, a weekly timetable lookup used rules. Two mixed-language follow-ups used Terra in 2,595 ms and 1,137 ms. Both returned the requested day for the original class and matched the demo database. Estimated planner cost for both was $0.001032. Other schools remain on their existing model settings. This check does not measure production performance at scale.
 
 ## Earlier Gemini pilot
 

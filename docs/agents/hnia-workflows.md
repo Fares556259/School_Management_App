@@ -24,7 +24,7 @@ All settings are server-only. The default uses the existing Gemini native chain.
 | HNIA_ESCALATION_MODEL | Optional gpt-6.1-terra after a malformed gpt-6-luna decision only. One attempt. No escalation for an explicit defer or provider outage. |
 | HNIA_VOICE_MODEL and HNIA_VOICE_SCHOOLS | Both required to trial gemini-transcribe-1 for selected school IDs. The current recorder order remains the fallback. Unset either to stop. |
 
-For OpenAI, use the server-only HNIA_OPENAI_API_KEY to isolate planner usage from other application features. OPENAI_API_KEY remains a fallback for existing setups. Other providers use GEMINI_API_KEY or GOOGLE_API_KEY, or ANTHROPIC_API_KEY. See [paired results](hnia-benchmark.md) for the local Horizon choice of gpt-6.1-terra. Keep the school list explicit and disable HNIA_EXPERIMENT_STRUCTURED_INTENT to turn off the planner. A provider key alone never opts a school into a new model.
+For OpenAI, use the server-only HNIA_OPENAI_API_KEY to isolate planner usage from other application features. OPENAI_API_KEY remains a fallback for existing setups. Other providers use GEMINI_API_KEY or GOOGLE_API_KEY, or ANTHROPIC_API_KEY. See [paired results](hnia-benchmark.md) for the Horizon-only deployment of gpt-6.1-terra. Keep the school list explicit and disable HNIA_EXPERIMENT_STRUCTURED_INTENT to turn off the planner. A provider key alone never opts a school into a new model.
 
 ## Evaluate before enabling
 
