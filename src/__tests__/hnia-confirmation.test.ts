@@ -126,6 +126,36 @@ async function main() {
     const loaded = await historyRes.json(); assert.equal(loaded.messages[0].pendingConfirmation.status, 'EXECUTED'); assert.equal(loaded.pendingConfirmations.length, 0);
     const malformed = await confirmRoute(new NextRequest('https://example.com/api/mobile/agent/confirm', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ toolCallId: {}, action: 'confirm', updatedArgs: [] }) }));
     assert.equal(malformed.status, 400);
+    // Invalid enrollment data must be fixable before either review or execution.
+    const identity = { name: 'Synthetic', surname: 'Example', sex: 'MALE' };
+    record = { ...fresh(), toolName: 'create_student', arguments: identity };
+    replace(prisma.student, 'findFirst', async ({ where }: any) => {
+      assert.equal(where.schoolId, admin.schoolId);
+      if (where.phone === '00000000') return { id: 'existing-phone' };
+      return where.nationalId === '00001' ? { id: 'already-enrolled' } : null;
+    });
+    for (const [updatedArgs, message] of [
+      [{ birthday: '9999-12-31' }, /in the future/],
+      [{ birthday: '2019-02-29' }, /valid birth date/],
+      [{ nationalId: '00001' }, /already in use/],
+      [{ customTuition: 1.0001 }, /three decimal/],
+      [{ phone: '00000000' }, /number cannot be used/],
+    ] as const) {
+      const invalid = await request({ updatedArgs, language: 'en' });
+      assert.equal(invalid.success, false);
+      assert.match(invalid.message, message);
+      assert.equal(record.status, 'PENDING');
+      assert.deepEqual(record.arguments, identity);
+      assert.equal(record.confirmedAt, undefined);
+    }
+    record.arguments = { ...identity, birthday: '9999-12-31' };
+    const legacy = await request({ language: 'en' });
+    assert.match(legacy.message, /in the future/);
+    assert.equal(record.status, 'PENDING');
+    const corrected = await request({ updatedArgs: { birthday: null }, language: 'en' });
+    assert('proposal' in corrected && corrected.proposal);
+    assert.equal(record.status, 'PENDING');
+    assert.deepEqual(record.arguments, identity);
     // Test pushes may not discover another tenant or choose an arbitrary parent.
     replace(prisma.admin, 'findFirst', async ({ where }: any) => { assert.equal(where.schoolId, 'school-a'); return { phone: '20000000' }; });
     for (const model of [prisma.parent, prisma.teacher]) replace(model, 'findFirst', async ({ where }: any) => { assert.equal(where.schoolId, 'school-a'); assert(where.OR); return null; });

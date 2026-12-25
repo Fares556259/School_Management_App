@@ -9,12 +9,12 @@ import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import type { ActionCardData } from "@/lib/agent/actionCards";
 import { upsertConversation } from "../actions/aiActions";
-import { sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
+import { correctHniaEnrollment, sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
 import HniaReport, { type RowTask } from "./HniaReport";
 import type { WebReport } from "@/lib/agent/webReports";
 import { unverifiedRoster, webText } from "@/lib/agent/webText";
 import HniaVoiceInput from "./HniaVoiceInput";
-import HniaActionCard, { type HniaEdits } from "./HniaActionCard";
+import HniaActionCard, { type HniaEdits, type EnrollmentIssue } from "./HniaActionCard";
 
 export interface Message {
   role: "user" | "assistant";
@@ -89,6 +89,8 @@ export default function SnapAssistant({
   const [image, setImage] = useState<string>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [recovered, setRecovered] = useState<string>();
+  const latestAction = messages.flatMap(actions).at(-1);
   const file = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const feed = useRef<HTMLDivElement>(null);
@@ -179,7 +181,19 @@ export default function SnapAssistant({
     }
   }
 
-  function decide(card: ActionCardData, action: "confirm" | "cancel", updatedArgs?: HniaEdits) {
+  function correctEnrollment(card: ActionCardData) {
+    const failure = tr("Fiche indisponible. Vérifiez l’historique et la liste des élèves.",
+      "This draft is unavailable. Check the chat history and student list.", "الملف غير متاح. راجع المحادثة وقائمة التلاميذ.");
+    void run(tr("Ouverture de la fiche…", "Opening draft…", "جارٍ فتح الملف…"), async () => {
+      const draft = await correctHniaEnrollment(card.toolCallId, locale);
+      if (!draft) return setError(failure);
+      setRecovered(draft.card.toolCallId);
+      await saveTurn([...messages, { role: "assistant", content: draft.message,
+        reviewedAction: draft.card, runtimeConversationId: draft.conversationId }]);
+    }, failure);
+  }
+
+  function decide(card: ActionCardData, action: "confirm" | "cancel", updatedArgs?: HniaEdits, validation?: (issue: EnrollmentIssue) => void) {
     void run(tr("Vérification…", "Checking…", "جارٍ التحقق…"), async () => {
       const result = await decideHniaWebAction({ toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action, updatedArgs, language: locale });
       const revised = "proposal" in result && result.proposal ? result.proposal : undefined;
@@ -190,9 +204,11 @@ export default function SnapAssistant({
           item.toolCallId !== card.toolCallId ? item : revised ?? { ...item, status: state ?? item.status }) };
       });
       if (state === "PENDING" && !revised && !result.success) {
-        setError(result.message);
+        if (validation && "field" in result && result.field) validation({ field: result.field, message: result.message });
+        else setError(result.message);
         return;
       }
+      if (card.toolCallId === recovered) setRecovered(undefined);
       if (revised) {
         await saveTurn(next.map(message => actions(message).some(item => item.toolCallId === card.toolCallId)
           ? { ...message, content: result.message, suggestions: undefined } : message));
@@ -270,11 +286,11 @@ export default function SnapAssistant({
         const enrollment = !Array.isArray(incoming) && incoming?.toolName === "create_student" ? incoming.arguments : undefined;
         let suggestions: Message["suggestions"];
         if (enrollment?.name && !enrollment.className && result.followUpSuggestions?.length) {
-          suggestions = suggestionsFor(result.followUpSuggestions);
+          suggestions = suggestionsFor(result.followUpSuggestions.map(text => text.replace(/^Classe /, tr("Classe ", "Class ", "القسم "))));
         } else if (enrollment?.name && enrollment.surname && enrollment.className && !enrollment.sex) {
           suggestions = [
-            { label: tr("Fille", "Girl", "بنت"), prompt: locale === "ar" ? "بنت" : "Fille" },
-            { label: tr("Garçon", "Boy", "ولد"), prompt: locale === "ar" ? "ولد" : "Garçon" },
+            { label: tr("Fille", "Girl", "بنت"), prompt: tr("Fille", "Girl", "بنت") },
+            { label: tr("Garçon", "Boy", "ولد"), prompt: tr("Garçon", "Boy", "ولد") },
           ];
         } else if (!incoming && !rows?.length && !report) {
           const suggested = suggestionsFor(result.followUpSuggestions ?? []);
@@ -371,7 +387,10 @@ export default function SnapAssistant({
                 </button>)}
               </div>}
               {actions(message).map(card => <HniaActionCard key={card.toolCallId + card.reviewFingerprint} card={card} busy={busy}
-                decide={(decision, edits) => decide(card, decision, edits)} />)}
+                startEditing={card.toolCallId === recovered}
+                recover={card === latestAction && card.status === "FAILED" && card.toolName === "create_student" && card.arguments?.birthday
+                  ? () => correctEnrollment(card) : undefined}
+                decide={(decision, edits, validation) => decide(card, decision, edits, validation)} />)}
               </div>
             </article>
             );

@@ -5,6 +5,13 @@ type Identifier = { nationalId?: string | null; studentId?: string };
 
 const duplicateMessage = "Cet identifiant unique est déjà utilisé dans cette école. Veuillez en saisir un autre. / المعرّف الوحيد مستخدم بالفعل في هذه المدرسة.";
 
+// Use only inside the enrollment transaction, before any write can commit.
+export class StudentFieldConflict extends Error {
+  constructor(readonly field: 'nationalId' | 'phone') {
+    super(field === 'nationalId' ? duplicateMessage : 'Ce numéro ne peut pas être utilisé.');
+  }
+}
+
 /** All application writes assigning nationalId must use this transaction.
  * A school-scoped PostgreSQL lock serializes checks and writes across server instances.
  * No schema migration or changes to existing student records are required.
@@ -16,7 +23,7 @@ export async function withUniqueStudentIdentifiers<T>(
 ): Promise<T> {
   const values = identifiers.filter(item => item.nationalId);
   const ids = values.map(item => item.nationalId!);
-  if (new Set(ids).size !== ids.length) throw new Error(duplicateMessage);
+  if (new Set(ids).size !== ids.length) throw new StudentFieldConflict('nationalId');
 
   return prisma.$transaction(async tx => {
     if (ids.length) {
@@ -27,7 +34,7 @@ export async function withUniqueStudentIdentifiers<T>(
       });
       const owners = new Map(values.map(item => [item.nationalId, item.studentId]));
       if (existing.some(student => owners.get(student.nationalId) !== student.id)) {
-        throw new Error(duplicateMessage);
+        throw new StudentFieldConflict('nationalId');
       }
     }
     return write(tx);

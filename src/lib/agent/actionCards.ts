@@ -1,3 +1,4 @@
+import { enrollmentFields } from './enrollmentFields';
 import { actionReviewFingerprint } from './actionReview';
 import type { ExpenseReviewDisplay } from './expenseReversal';
 
@@ -148,13 +149,7 @@ function buildActionCardContent(
       confirmText,
       status: "PENDING",
       arguments: args,
-      fields: [
-        { label: "Nom & Prénom", value: `${args.name || ""} ${args.surname || ""}`.trim() || "Nouvel élève" },
-        { label: "Classe", value: args.className || "Non assignée" },
-        { label: "Contact Parent", value: args.parentPhone || args.parentName || "Non renseigné" },
-        ...studentDetailFields(args),
-        { label: "Frais mensuels", value: args.customTuition != null ? `${args.customTuition} DT` : "Standard" },
-      ],
+      fields: enrollmentFields(args),
     };
   }
 

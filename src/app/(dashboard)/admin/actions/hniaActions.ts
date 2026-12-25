@@ -7,6 +7,11 @@ import { runHniaAgent, transcribeMobileAudio } from '@/lib/agent/mobileAgent';
 import { confirmMobileAction } from '@/lib/agent/mobileConfirmation';
 import { parseStudentSelection, selectStudent } from '@/lib/agent/studentSelection';
 import { selectWebReportRow } from "@/lib/agent/webAttendance";
+import { schoolDate } from '@/lib/agent/dataAccuracy';
+import { birthdayIssue } from '@/lib/agent/enrollmentValidation';
+import { outputText } from '@/lib/agent/outputLanguage';
+import { loadContinuation } from '@/lib/agent/continuation';
+import { prepareReviewedAction } from '@/lib/agent/actionContinuation';
 import { z } from 'zod';
 
 const messageSchema = z.object({
@@ -27,7 +32,8 @@ const decisionSchema = z.object({
     z.object({
       name: z.string().trim().min(1).max(100), surname: z.string().trim().min(1).max(100),
       sex: z.enum(['MALE', 'FEMALE']), className: z.string().min(1).max(100).nullable(),
-      nationalId: z.string().trim().min(1).max(64).nullable(), birthday: z.string().date().nullable(),
+      nationalId: z.string().trim().min(1).max(64).nullable(), birthday: z.string().max(32).nullable(),
+      phone: z.string().trim().max(40).nullable().optional(), address: z.string().trim().max(250).nullable().optional(),
       customTuition: z.number().finite().nonnegative().nullable(),
     }).strict(),
     z.object({ name: z.string().trim().min(1).max(100), capacity: z.number().int().positive() }).strict(),
@@ -112,6 +118,30 @@ export async function selectHniaWebStudent(input: unknown, language: string = 'f
   const selection = parseStudentSelection(input);
   if (!selection) return { success: false, message: 'Sélection non valide.' };
   return selectStudent(selection, { ...await authorizedContext(), web: true, adminName: 'Admin', language: z.enum(['fr', 'ar', 'en']).parse(language) });
+}
+
+// Only this historical failure is known to precede every write. Never retry a failed tool.
+export async function correctHniaEnrollment(id: string, locale: string) {
+  const toolCallId = z.string().min(1).max(128).parse(id);
+  const language = z.enum(['fr','en','ar']).parse(locale);
+  const context = await authorizedContext();
+  const failed = await prisma.aIToolCall.findFirst({
+    where: { id: toolCallId, status: 'FAILED', requiresConfirm: true, toolName: 'create_student', executedAt: null,
+      conversation: { adminId: context.adminId, status: 'ACTIVE', admin: { schoolId: context.schoolId, status: 'active' } } },
+    select: { conversationId: true, arguments: true, confirmedAt: true, result: true },
+  });
+  if (!failed?.confirmedAt || (failed.result as { error?: string } | null)?.error !== 'EXECUTION_FAILED') return null;
+  const args = failed.arguments as Record<string, unknown>;
+  if (typeof args?.birthday !== 'string' || birthdayIssue(args.birthday, schoolDate(failed.confirmedAt)) !== 'future') return null;
+  const state = await loadContinuation(failed.conversationId, context);
+  if (state?.phase !== 'failed' || state.proposalId !== toolCallId || state.operation?.name !== 'create_student') return null;
+  // The continuation transaction permits just one replacement, even across multiple tabs.
+  const result = await prepareReviewedAction(failed.conversationId, { ...context, language, adminName: 'Admin' },
+    state, 'create_student', args, outputText(language,
+      'La date de naissance était dans le futur. Vérifiez-la ou laissez le champ vide.',
+      'The birth date was in the future. Check it or leave it blank.',
+      'كان تاريخ الميلاد في المستقبل. تأكد منه أو اترك الحقل فارغًا.'));
+  return result.pendingConfirmation ? { card: result.pendingConfirmation, conversationId: result.conversationId, message: result.message } : null;
 }
 
 export async function getHniaWebClasses() {

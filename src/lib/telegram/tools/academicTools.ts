@@ -1,7 +1,8 @@
 import { rankEntityCandidates } from '@/lib/agent/entityResolution';
 import { exactPerson } from "@/lib/agent/paymentActions";
-import { normalizeStudentNationalId, withUniqueStudentIdentifiers } from "@/lib/studentIdentifier";
-import { schoolDate, schoolDayRange } from "@/lib/agent/dataAccuracy";
+import { Prisma } from '@prisma/client';
+import { normalizeStudentNationalId, StudentFieldConflict, withUniqueStudentIdentifiers } from "@/lib/studentIdentifier";
+import { birthdayIssue, birthdayMessage, validTuition } from "@/lib/agent/enrollmentValidation";
 import { randomUUID } from "node:crypto";
 import { tuitionBalance, roundMoney, schoolMonth } from "@/lib/agent/dataAccuracy";
 import { getHalfBoundaryMonths } from '@/lib/serverTuition';
@@ -27,20 +28,16 @@ type StudentRegistrationFields = {
 };
 
 function studentRegistrationFields(args: StudentRegistrationFields) {
-  const amountIsValid = (amount: number) => Number.isFinite(amount) && amount >= 0 &&
-    amount <= 1000000 && Math.abs(amount * 1000 - Math.round(amount * 1000)) < 0.00001;
   const periods = new Set<string>();
   for (const { period, amount } of args.tuitionOverrides ?? []) {
-    if (!/^\d{4}-(?:0[1-6]|09|1[0-2])$/.test(period) || !amountIsValid(amount) || periods.has(period))
+    if (!/^\d{4}-(?:0[1-6]|09|1[0-2])$/.test(period) || !validTuition(amount) || periods.has(period))
       throw new Error("Tarifs mensuels invalides ou répétés.");
     periods.add(period);
   }
-  if (args.customTuition !== undefined && !amountIsValid(args.customTuition))
+  if (args.customTuition !== undefined && !validTuition(args.customTuition))
     throw new Error("Tarif de scolarité invalide.");
-  if (args.birthday) {
-    schoolDayRange(args.birthday);
-    if (args.birthday > schoolDate()) throw new Error("Date de naissance future.");
-  }
+  const issue = birthdayIssue(args.birthday);
+  if (issue) throw new Error(birthdayMessage(issue));
   return {
     ...(args.nationalId !== undefined && { nationalId: normalizeStudentNationalId(args.nationalId) ?? null }),
     ...(args.birthday !== undefined && { birthday: args.birthday ? new Date(`${args.birthday}T00:00:00Z`) : null }),
@@ -780,6 +777,13 @@ export async function createStudentTool(
         bloodType: "",
         schoolId: context.schoolId,
       },
+    }).catch(error => {
+      // Student.phone has a global unique index. Never query another school's students.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' &&
+          Array.isArray(error.meta?.target) && error.meta.target.includes('phone')) {
+        throw new StudentFieldConflict('phone');
+      }
+      throw error;
     });
 
     await tx.auditLog.create({

@@ -2,6 +2,7 @@ import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { runRegisteredTool, ToolFailure } from "./toolRegistry";
 import { traceStage, traceTurn } from "./tracing";
 import { PAYMENT_ACTIONS, preparePaymentAction } from "./paymentActions";
+import { StudentFieldConflict } from '@/lib/studentIdentifier';
 import prisma from "@/lib/prisma";
 import type { Prisma } from '@prisma/client';
 import { TOOLS } from "@/lib/telegram/tools";
@@ -10,10 +11,25 @@ import { cleanTelegramFormattingForMobile } from "./mobileFormatting";
 import { prepareConfirmedArguments, isActionExpired, requiresActionConfirmation } from "./actionPolicy";
 import { actionReviewFingerprint, sameActionArguments } from './actionReview';
 import { buildActionCardMetadata } from './actionCards';
+import { birthdayIssue, birthdayMessage, validTuition } from './enrollmentValidation';
 import { outputText } from './outputLanguage';
 import { prepareExpenseReversal } from './expenseReversal';
 
 type ActionStatus = "PENDING" | "EXECUTING" | "EXECUTED" | "REJECTED" | "FAILED" | "EXPIRED";
+
+function invalid(message: string, field: string) {
+  return { success: false, message, field, actionStatus: 'PENDING' as const, proposal: undefined, reviewRequired: false };
+}
+
+function enrollmentConflict(field: StudentFieldConflict['field'], language: string) {
+  return invalid(field === 'nationalId' ? outputText(language,
+    'Cet identifiant est déjà utilisé dans cette école. Vérifiez la fiche existante ou corrigez l’identifiant.',
+    'This student ID is already in use at this school. Check the existing record or correct the ID.',
+    'هذا المعرّف مستخدم في هذه المدرسة. راجع ملف التلميذ أو صحّح المعرّف.') : outputText(language,
+    'Ce numéro ne peut pas être utilisé. Vérifiez le téléphone de l’élève ou laissez le champ vide.',
+    'This number cannot be used. Check the student phone or leave it blank.',
+    'لا يمكن استخدام هذا الرقم. راجع هاتف التلميذ أو اترك الحقل فارغًا.'), field);
+}
 
 /** The only mobile entry point allowed to execute a proposed change. */
 async function confirmAction(params: {
@@ -91,18 +107,31 @@ async function confirmAction(params: {
   }
 
   if (toolCall.toolName === 'create_student') {
-    const invalid = (message: string) => ({ success: false, message, actionStatus: 'PENDING' as const, proposal: undefined, reviewRequired: false });
-    if (!args.name.trim() || !args.surname.trim()) return invalid('Indiquez le prénom et le nom de famille.');
+    if (!args.name.trim() || !args.surname.trim()) return invalid(outputText(language, 'Indiquez le prénom et le nom de famille.',
+      'Enter the first and last name.', 'أدخل الاسم واللقب.'), !args.name.trim() ? 'name' : 'surname');
+    // Check before saving a review AND before claiming it. A bad field is still editable.
+    const issue = birthdayIssue(args.birthday);
+    if (issue) return invalid(birthdayMessage(issue, language), 'birthday');
+    if (args.customTuition !== undefined && !validTuition(args.customTuition)) return invalid(outputText(language,
+      'Indiquez un tarif entre 0 et 1 000 000 DT avec trois décimales au maximum.',
+      'Enter tuition from 0 to 1,000,000 DT with up to three decimal places.',
+      'أدخل معلومًا بين 0 و1,000,000 دينار بثلاث منازل عشرية على الأكثر.'), 'customTuition');
+    if (args.nationalId?.trim() && await prisma.student.findFirst({
+      where: { schoolId, nationalId: args.nationalId.trim() }, select: { id: true },
+    })) return enrollmentConflict('nationalId', language);
+    if (args.phone?.trim() && await prisma.student.findFirst({
+      where: { schoolId, phone: args.phone.trim() }, select: { id: true },
+    })) return enrollmentConflict('phone', language);
     if (args.className && !await resolveClassByName(schoolId, args.className))
-      return invalid('Choisissez une classe de votre établissement.');
+      return invalid(outputText(language, 'Choisissez une classe de votre établissement.', 'Select a class at this school.', 'اختر قسمًا من هذه المدرسة.'), 'className');
     if (updatedArgs?.parentNameOrPhone && !await prisma.parent.findFirst({
       where: { id: args.parentNameOrPhone, schoolId }, select: { id: true },
-    })) return invalid('Choisissez un parent de votre établissement.');
+    })) return invalid(outputText(language, 'Choisissez un parent de votre établissement.', 'Select a parent at this school.', 'اختر وليًّا من هذه المدرسة.'), 'parentNameOrPhone');
     if (updatedArgs?.img) {
       const origin = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
       const prefix = `${origin}/storage/v1/object/public/uploads/mobile/${schoolId}/admin/${adminId}/enrollment-photo/`;
       const objectName = origin && args.img.startsWith(prefix) ? args.img.slice(prefix.length) : '';
-      if (!/^[a-z0-9._-]+$/i.test(objectName)) return invalid('Ajoutez la photo depuis la fiche.');
+      if (!/^[a-z0-9._-]+$/i.test(objectName)) return invalid(outputText(language, 'Ajoutez la photo depuis la fiche.', 'Add the photo from the profile.', 'أضف الصورة من الملف.'), 'img');
     }
   }
 
@@ -112,7 +141,10 @@ async function confirmAction(params: {
 
   const review = (message: string, reviewedArgs = toolCall.arguments as Record<string, any>, display: any = (toolCall.result as any)?.proposalDisplay) => ({
     success: false, actionStatus: 'PENDING' as ActionStatus, reviewRequired: true,
-    message: outputText(language, message, 'Review the updated details, then press Confirm again. No action has been executed.', 'يرجى مراجعة التفاصيل المحدّثة ثم الضغط على «تأكيد» مجدداً. لم تُنفَّذ أي عملية بعد.'),
+    message: toolCall.toolName === 'create_student' ? outputText(language,
+      'Vérifiez la fiche. L’élève sera inscrit après confirmation.',
+      'Check the details. The student will be enrolled when you press Confirm.',
+      'راجع الملف. سيتم تسجيل التلميذ عند الضغط على تأكيد.') : outputText(language, message, 'Review the updated details, then press Confirm again. No action has been executed.', 'يرجى مراجعة التفاصيل المحدّثة ثم الضغط على «تأكيد» مجدداً. لم تُنفَّذ أي عملية بعد.'),
     proposal: buildActionCardMetadata(toolCall.id, toolCall.toolName, reviewedArgs, outputText(language, message, 'Review the updated details before confirming.', 'يرجى مراجعة التفاصيل المحدّثة قبل التأكيد.'), display || undefined),
   });
   if (toolCall.toolName === 'void_expense') {
@@ -184,6 +216,15 @@ async function confirmAction(params: {
     await prisma.aIMessage.create({ data: { conversationId: toolCall.conversationId, role: "assistant", content: message } }).catch(error => console.warn("[MobileAgent] Action history unavailable", error));
     return resultFor(failed ? "FAILED" : "EXECUTED", message, result);
   } catch (error: any) {
+    // Only a known student transaction rollback can reopen a claimed proposal.
+    if (!executionFinished && toolCall.toolName === 'create_student' && error instanceof StudentFieldConflict) {
+      const reopened = await prisma.aIToolCall.updateMany({
+        where: { id: toolCallId, status: 'EXECUTING', executedAt: null, arguments: { equals: args }, ...ownership },
+        data: { status: 'PENDING', confirmedAt: null },
+      });
+      if (reopened.count) return enrollmentConflict(error.field, language);
+      return resultFor('EXECUTING', 'Vérifiez le statut de cette fiche avant de continuer.');
+    }
     console.warn("[Hnia] Confirmation could not be verified", { type: error?.name, code: error instanceof ToolFailure ? error.code : undefined });
     if (executionFinished || (error instanceof ToolFailure && error.code === 'UNVERIFIED_RESULT')) return resultFor("EXECUTING", "L'action a été traitée mais sa vérification est indisponible. Vérifiez les données avant toute nouvelle demande.");
     await prisma.aIToolCall.update({ where: { id: toolCallId }, data: { status: "FAILED", result: { error: "EXECUTION_FAILED" } } }).catch(() => null);

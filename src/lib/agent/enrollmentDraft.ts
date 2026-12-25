@@ -1,13 +1,15 @@
+import { outputText } from './outputLanguage';
+
 type EnrollmentDraft = { name?: string; surname?: string; className?: string; sex?: 'MALE' | 'FEMALE' };
 
 const personName = /^[\p{L}\p{M}][\p{L}\p{M}’'-]*(?: +[\p{L}\p{M}][\p{L}\p{M}’'-]*){0,4}$/u;
-const classAnswer = /^(?:classe\s+)?(\d+\s*[a-z])$/iu;
+const classAnswer = /^(?:(?:classe?|القسم)\s+)?(\d+\s*[a-z])$/iu;
 
 export function startEnrollment(message: string): EnrollmentDraft | null {
   if (/[?؟]\s*$/u.test(message)) return null;
   const text = message.trim().replace(/[.!]$/, '').replace(/^(?:aslema|ahla|salut|bonjour)[,\s]+/iu, '');
   const french = text.match(/^(?:inscris|inscrire|ajoute|ajouter)\s+(?:un|une)\s+(?:nouvelle?\s+|nouvel\s+)?[ée]l[èe]ve(?:\s+(.*))?$/iu);
-  const derja = text.match(/^(?:(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed\s+(?:un\s+|une\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?|(?:famma\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+nheb\s+n[9q]aydou)\s+esm(?:ou|ha)\s+(.+)$/iu);
+  const derja = text.match(/^(?:(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed\s+(?:un\s+|une\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?|(?:famma\s+)?(?:[ée]l[eè]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+nheb\s+n[9q]aydou)(?:\s+esm(?:ou|ha)\s+(.+))?$/iu);
   const short = text.match(/^(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?ed(?:\s+(.*))?$/iu);
   // Tunisian administrators also start with “there's a new student”, without a name.
   const informal = text.match(/^(?:fa?mma\s+)?(?:[ée]l[èe]ve|t[ae]?lmid(?:ha)?)\s+jdid(?:a)?\s+(?:b(?:e)?ch|nheb)\s+n[9q]ay(?:y)?[ei]?d(?:ou|o|ha)?(?:\s+esm(?:ou|ha)\s+(.+))?$/iu);
@@ -24,11 +26,12 @@ export function startEnrollment(message: string): EnrollmentDraft | null {
     ...(requestedClass && { className: requestedClass[1].replace(/\s/g, '').toUpperCase() }) };
 }
 
-export function enrollmentQuestion(draft: EnrollmentDraft) {
-  if (!draft.name) return 'Quel est le prénom de l’élève ?';
-  if (!draft.className) return 'Dans quelle classe souhaitez-vous inscrire cet élève ?';
-  if (!draft.surname) return 'Quel est son nom de famille ?';
-  if (!draft.sex) return 'Quel sexe faut-il renseigner dans sa fiche ? Répondez « garçon » ou « fille ».';
+export function enrollmentQuestion(draft: EnrollmentDraft, language?: string) {
+  if (!draft.name) return outputText(language, 'Quel est le prénom de l’élève ?', 'What is the student’s first name?', 'ما اسم التلميذ؟');
+  if (!draft.className && !draft.sex) return outputText(language, 'Dans quelle classe souhaitez-vous inscrire cet élève ?', 'Which class should the student join?', 'في أي قسم تريد تسجيل التلميذ؟');
+  if (!draft.surname) return outputText(language, 'Quel est son nom de famille ?', 'What is the student’s last name?', 'ما لقب التلميذ؟');
+  if (!draft.sex) return outputText(language, 'Quel sexe faut-il renseigner dans sa fiche ? Répondez « garçon » ou « fille ».',
+    'Which sex should I enter on the form? Choose boy or girl.', 'ما الجنس المطلوب في الملف؟ اختر ولدًا أو بنتًا.');
   return null;
 }
 
@@ -48,8 +51,8 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
     // A bare surname is accepted. A multi-word response needs an explicit field label.
     return surname || !text.includes(' ') ? { ...draft, surname: value } : null;
   }
-  if (/^(?:gar[çc]on|masculin|male|ولد|ذكر)$/iu.test(text)) return { ...draft, sex: 'MALE' };
-  if (/^(?:fille|f[ée]minin|female|بنت|أنثى)$/iu.test(text)) return { ...draft, sex: 'FEMALE' };
+  if (/^(?:gar[çc]on|masculin|male|boy|ولد|ذكر)$/iu.test(text)) return { ...draft, sex: 'MALE' };
+  if (/^(?:fille|f[ée]minin|female|girl|بنت|أنثى)$/iu.test(text)) return { ...draft, sex: 'FEMALE' };
   return null;
 }
 

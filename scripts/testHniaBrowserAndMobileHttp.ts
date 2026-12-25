@@ -466,6 +466,102 @@ async function main() {
       } finally { await otherTab.close(); }
       await cancel.click();
       await confirm.waitFor({ state: 'hidden' });
+      // English web enrollment, starting with a name-free Tunisian request.
+      await page.context().addCookies([{ url: baseURL, name: 'NEXT_LOCALE', value: 'en' }]);
+      await page.reload({ waitUntil: 'networkidle' });
+      const english = page.getByRole('textbox', { name: 'Message Hnia', exact: true });
+      const idle = page.locator('textarea[aria-label="Message Hnia"]:not([readonly])');
+      const enrollmentPrompt = 'bech n9Ayed eleve jdid';
+      await page.getByRole('button', { name: 'New chat', exact: true }).click();
+      await english.fill(enrollmentPrompt);
+      await english.press('Enter');
+      await log.getByText('What is the student’s first name?', { exact: true }).waitFor();
+      await log.getByRole('button', { name: 'Complete details' }).click();
+      const field = (name: string) => log.locator('[name="' + name + '"]');
+      assert.equal(await field('name').inputValue(), '');
+      assert.equal(await field('surname').inputValue(), '');
+      await field('name').fill('Synthetic');
+      await field('surname').fill('Enrollment');
+      await field('className').selectOption('1B');
+      await field('sex').selectOption('MALE');
+      await field('nationalId').fill('000370');
+      await field('customTuition').fill('12');
+      const usedPhone = '00' + parseInt(suffix.slice(0, 8), 16).toString().padStart(10, '0');
+      await field('phone').fill(usedPhone);
+      const tomorrow = new Date(Date.parse(schoolDate()) + 86400000).toISOString().slice(0, 10);
+      const review = log.getByRole('button', { name: 'Review changes', exact: true });
+      const approve = log.getByRole('button', { name: 'Confirm', exact: true });
+      await field('birthday').fill(tomorrow);
+      await log.getByRole('alert').filter({ hasText: /in the future/ }).waitFor();
+      assert(await review.isDisabled());
+      assert.equal(await approve.count(), 0);
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert(await log.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Enrollment overflows the chat');
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await field('birthday').fill('');
+      await review.click();
+      await approve.waitFor();
+      await idle.waitFor();
+      assert.match(await log.innerText(), /Monthly tuition/);
+      assert.doesNotMatch(await log.innerText(), /MALE|Naissance|Non renseigné|Nom & Prénom/);
+      const registrations = () => prisma.student.findMany({ where: { schoolId, surname: 'Enrollment' },
+        select: { name: true, sex: true, classId: true, birthday: true, nationalId: true, customTuition: true, phone: true } });
+      assert.deepEqual(await registrations(), []);
+
+      // Reproduce the pre-fix failure without running the write. The original record must stay terminal.
+      const thread = await prisma.conversation.findFirstOrThrow({ where: { schoolId, userId: adminId, title: enrollmentPrompt } });
+      const history = JSON.parse(JSON.stringify(thread.messages));
+      const failedCard = history.at(-1).reviewedAction[0];
+      failedCard.status = 'FAILED';
+      failedCard.arguments.birthday = tomorrow;
+      await prisma.aIToolCall.update({ where: { id: failedCard.toolCallId }, data: { status: 'FAILED',
+        confirmedAt: new Date(), result: { error: 'EXECUTION_FAILED' }, arguments: failedCard.arguments } });
+      await prisma.conversation.update({ where: { id: thread.id }, data: { messages: history } });
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: 'History', exact: true }).click();
+      await page.getByRole('button', { name: /bech n9Ayed eleve jdid/ }).click();
+      const recover = log.getByRole('button', { name: 'Correct details' });
+      await recover.click();
+      await field('birthday').waitFor();
+      assert.equal(await field('birthday').inputValue(), tomorrow);
+      assert.equal(await field('nationalId').inputValue(), '000370');
+      assert.equal(await recover.count(), 0);
+      assert.deepEqual(await registrations(), []);
+      // A duplicate ID must not lose any other edits or consume the replacement.
+      await prisma.student.update({ where: { id: pupil.id }, data: { nationalId: '000369' } });
+      await field('nationalId').fill('000369');
+      await field('birthday').fill('2016-02-29');
+      await review.click();
+      await log.getByRole('alert').filter({ hasText: /already in use/ }).waitFor();
+      assert.equal(await field('birthday').inputValue(), '2016-02-29');
+      assert.equal(await field('customTuition').inputValue(), '12');
+      assert.equal(await field('className').inputValue(), '1B');
+      await field('nationalId').fill('000370');
+      await review.click();
+      await approve.waitFor();
+      assert.deepEqual(await registrations(), []);
+      // Simulate the global phone constraint being claimed after review.
+      const otherLevel = await prisma.level.create({ data: { schoolId: another, level: 1, tuitionFee: 0 } });
+      await prisma.student.create({ data: { id: randomUUID(), username: randomUUID(), schoolId: another, levelId: otherLevel.id,
+        name: 'Foreign', surname: 'Private', sex: 'FEMALE', phone: usedPhone, bloodType: '', address: '' } });
+      await approve.click();
+      await log.getByRole('alert').filter({ hasText: /number cannot be used/ }).waitFor();
+      assert.doesNotMatch(await log.innerText(), /Foreign|Private/);
+      assert.deepEqual(await registrations(), []);
+      assert.equal(await field('nationalId').inputValue(), '000370');
+      assert.equal(await field('birthday').inputValue(), '2016-02-29');
+      await field('phone').fill('');
+      await review.click();
+      await approve.waitFor();
+      assert.deepEqual(await registrations(), []);
+      await approve.click();
+      await approve.waitFor({ state: 'hidden' });
+      await idle.waitFor();
+      assert.deepEqual(await registrations(), [{ name: 'Synthetic', sex: 'MALE', classId: parallel.id,
+        birthday: new Date('2016-02-29T00:00:00Z'), nationalId: '000370', customTuition: 12, phone: null }]);
+      assert.equal((await prisma.aIToolCall.findUniqueOrThrow({ where: { id: failedCard.toolCallId } })).status, 'FAILED');
+      assert.equal(await recover.count(), 0);
+      console.log(JSON.stringify({ check: 'enrollment_validation_recovery_and_confirmation', result: 'passed' }));
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

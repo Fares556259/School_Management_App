@@ -1,8 +1,40 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { enrollmentQuestion, startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft';
+import { birthdayIssue, birthdayMessage, validTuition } from '../lib/agent/enrollmentValidation';
+import { enrollmentFields } from '../lib/agent/enrollmentFields';
+import { schoolDate } from '../lib/agent/dataAccuracy';
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
 import { getNamedPaymentDraft } from '../lib/agent/paymentDraft';
+
+test('opening a new enrollment in Derja never guesses a student name', () => {
+  for (const phrase of ['bech n9Ayed eleve jdid', 'nheb nqayyed une élève jdida', 'Bch n9ayed tlmid jdid']) {
+    assert.deepEqual(startEnrollment(phrase), {});
+  }
+  assert.equal(enrollmentQuestion({}, 'en'), 'What is the student’s first name?');
+  const student = updateEnrollment({ name: 'Test', surname: 'Synthetic' }, 'Class 1B')!;
+  assert.equal(updateEnrollment(student, 'Boy')?.sex, 'MALE');
+  assert.equal(updateEnrollment(student, 'Girl')?.sex, 'FEMALE');
+  assert.equal(updateEnrollment(student, 'القسم 1A')?.className, '1A');
+});
+
+test('enrollment uses Tunis calendar days, optional birthday, valid tuition and localized details', () => {
+  const today = schoolDate(new Date('2026-12-24T23:30:00Z'));
+  assert.equal(today, '2026-12-25');
+  assert.equal(birthdayIssue('2026-12-26', today), 'future');
+  assert.equal(birthdayIssue(today, today), null);
+  assert.equal(birthdayIssue(null, today), null);
+  assert.equal(birthdayIssue('2025-02-29', today), 'invalid');
+  assert.equal(birthdayIssue('2024-02-29', today), null);
+  assert.match(birthdayMessage('future', 'ar'), /المستقبل/);
+  for (const n of [0, 12.345, 1000000]) assert(validTuition(n));
+  for (const n of [NaN, Infinity, 0.0001, -1, 1000001]) assert(!validTuition(n));
+  const rows = enrollmentFields({ name: 'Test', surname: 'Student', sex: 'MALE', customTuition: 0, nationalId: '00012' }, 'en');
+  assert.equal(rows.find(r => r.label === 'Student ID')?.value, '00012');
+  assert.equal(rows.find(r => r.label === 'Monthly tuition')?.value, '0 DT');
+  assert.equal(rows.find(r => r.label === 'Sex')?.value, 'Male');
+  assert.equal(rows.find(r => r.label === 'Class')?.value, 'Unassigned');
+});
 
 test('enrollment collects class, surname and declared sex before review', () => {
   const draft = startEnrollment('Famma eleve jdid nheb n9aydou esmou Sami')!;

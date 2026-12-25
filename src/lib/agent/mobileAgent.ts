@@ -649,7 +649,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       const details = draft ?? enrollment ?? {};
       const group = typeof details.className === 'string' ? await resolveClassByName(context.schoolId, details.className) : null;
       const verified = { ...details, className: group?.name };
-      const question = enrollmentQuestion(verified);
+      const question = enrollmentQuestion(verified, context.language);
       if (!cancelled && draft) {
         return prepareReviewedAction(conversationId, context, state, 'create_student', verified)
           .catch(() => ({ success: false, conversationId, message: 'Impossible de préparer l’inscription. Vérifiez les renseignements.' }));
