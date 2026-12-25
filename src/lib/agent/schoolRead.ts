@@ -1,3 +1,4 @@
+import { quickSchoolRead } from './decisionRouter';
 import { rosterClassName } from './rosterQuery';
 import { isConversationalTurn, isNextPage, isVerificationFollowup } from './dataAccuracy';
 import { namedBillingStatus } from './paymentDraft';
@@ -10,6 +11,8 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
   if (isConversationalTurn(text) || isNextPage(text) || isVerificationFollowup(text)) return null;
+  const quick = quickSchoolRead(text);
+  if (quick) return quick;
   const className = rosterClassName(text);
   if (className) return { name: 'get_students', args: { className, limit: 100, offset: 0 } };
   if (/^(?:d[ée]penses du mois|expenses this month|مصروفات الشهر)$/iu.test(text)) return { name: 'get_expenses', args: {} };

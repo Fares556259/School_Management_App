@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { measuredCall } from "../agent/usage";
 import { createClient } from "@supabase/supabase-js";
 
 export interface DocumentAnalysisResult {
@@ -244,7 +245,7 @@ RÉPONDS UNIQUEMENT AVEC UN OBJET JSON STRICT respectant cette structure (sans b
         generationConfig: { responseMimeType: "application/json" },
       });
 
-      const result = await model.generateContent([
+      const result = await measuredCall(modelName, "image", () => model.generateContent([
         {
           inlineData: {
             data: base64Photo,
@@ -252,7 +253,7 @@ RÉPONDS UNIQUEMENT AVEC UN OBJET JSON STRICT respectant cette structure (sans b
           },
         },
         { text: prompt },
-      ]);
+      ], { timeout: 12000 }), result => result.response.usageMetadata);
 
       const rawText = result.response.text().trim();
       const cleanJson = rawText.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();

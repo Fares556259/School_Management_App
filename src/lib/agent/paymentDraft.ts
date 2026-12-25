@@ -1,3 +1,4 @@
+import { parseTuitionTransport } from './paymentSplit';
 import prisma from '@/lib/prisma';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
 import { normalizeSpokenText } from './semanticIntent';
@@ -69,7 +70,7 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   if (verbFirst && /\p{L}/u.test(verbFirst[2])) message = [verbFirst[2], verbFirst[1], verbFirst[3]].filter(Boolean).join(' ');
   const command = message.trim().replace(/[.!]\s*$/, '').match(PAYMENT_COMMAND);
   let commandTarget = command?.[2] ?? '';
-  const method = commandTarget.match(COMMAND_METHOD);
+  const method = (command ? commandTarget : message.replace(/[.!]$/, '')).match(COMMAND_METHOD);
   if (method) commandTarget = commandTarget.slice(0, method.index);
   const requestedPeriod = commandTarget.match(COMMAND_PERIOD);
   const requestedMonth = requestedPeriod && monthNumber(requestedPeriod[1]);
@@ -78,8 +79,12 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
     ? [command[0], commandTarget, 'a payé', command[1] ? ` ${command[1]}` : '']
     : message.match(NAMED_PAYMENT);
   if (!match) return null;
-  // Multi-service instructions need the typed payment tool, not tuition-only allocation.
-  if (/(?:bus|transport|garde|inscription|registration|service|حضانة|نقل|تسجيل)/i.test(match[3])) return null;
+  const split = parseTuitionTransport(method ? match[3].replace(/[.!]$/, '').replace(COMMAND_METHOD, '') : match[3]);
+  if (split?.invalid) return { clarification: outputText(context.language,
+    'Vérifiez le total et les deux montants, par exemple « 200 DT, 150 scolarité et 50 transport ». Aucun paiement enregistré.',
+    'Check the total and both amounts, for example “200 TND, 150 tuition and 50 transport”. No payment recorded.',
+    'تحقّق من المجموع والمبلغين، مثلا «200 دينار، 150 دراسة و50 نقل». لم يتم تسجيل أي دفعة.') };
+  if (!split && /(?:bus|transport|garde|inscription|registration|service|حضانة|نقل|تسجيل)/i.test(match[3])) return null;
   let query = match[1].trim();
   const paidByGuardian = /\s+son\s+(?:parent|parznt)$/iu.test(query);
   if (paidByGuardian) query = query.replace(/\s+son\s+(?:parent|parznt)$/iu, "");
@@ -88,7 +93,7 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   const classSuffix = query.match(/\s+(?:classe|class)\s+([\p{L}\p{N}-]+)$/iu);
   const className = classSuffix?.[1];
   if (classSuffix) query = query.slice(0, classSuffix.index).trim();
-  const amounts = explicitCurrencyAmounts(normalizeSpokenText(match[3]));
+  const amounts = split ? [split.total] : explicitCurrencyAmounts(normalizeSpokenText(match[3]));
   const remainder = normalizeSpokenText(match[3]).replace(/\b(?:lyouma|lyoum|youma|today|aujourd'hui)\b|اليوم/gi, '').trim();
   if (!amounts.length && /^(?:b\s*)?-?\d+(?:[.,]\d+)?$/.test(remainder)) amounts.push(Number(remainder.replace(/^b\s*/, '').replace(',', '.')));
   if (amounts.length > 1 || (amounts.length === 1 && (!Number.isFinite(amounts[0]) || amounts[0] <= 0))) return { clarification: outputText(context.language, 'Précisez un seul montant reçu, strictement positif, en DT.', 'Specify one positive amount received in TND.', 'يرجى تحديد مبلغ مستلم واحد موجب بالدينار.') };
@@ -122,7 +127,7 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
   });
   const period = schoolMonth(requestedMonth || undefined, requestedMonth && requestedPeriod?.[2] ? Number(requestedPeriod[2]) : undefined);
   if (candidates.length !== 1) return {
-    pending: { query, className, role: requestedRole ?? (candidates.every(person => person.role === 'student') ? 'student' : undefined),
+    pending: split ? undefined : { query, className, role: requestedRole ?? (candidates.every(person => person.role === 'student') ? 'student' : undefined),
       month: period.month, year: period.year, amount: amounts[0], paymentMethod: method ? paymentMethods[method[1].toLowerCase()] : undefined },
     suggestions: choices
     .filter(choice => choices.filter(other => other.target.toLowerCase() === choice.target.toLowerCase()).length === 1)
@@ -131,8 +136,12 @@ export async function getNamedPaymentDraft(message: string, context: ToolContext
     ? outputText(context.language, 'Plusieurs personnes correspondent. Reformulez par exemple : « Élève Prénom Nom classe 1A a payé 50 DT » ou « Parent Prénom Nom a payé 50 DT ». Si le nom reste ambigu, utilisez l’identifiant exact.', 'Several people match. Try “Student First Last class 1A paid 50 TND” or “Parent First Last paid 50 TND”. If the name is still ambiguous, use the exact identifier.', 'توجد عدة نتائج مطابقة. أعد كتابة الطلب مع تحديد «تلميذ» أو «ولي» قبل الاسم الكامل، وأضف معرّف الشخص عند الحاجة.')
     : outputText(context.language, 'Aucun élève ou parent ne correspond à ce nom exact dans votre école. Précisez son nom complet ou son identifiant.', 'No student or parent matches that exact name in your school. Provide the full name or identifier.', 'لم يُعثر على تلميذ أو ولي مطابق لهذا الاسم في مدرستكم. يرجى ذكر الاسم الكامل أو المعرّف.') };
   const person = candidates[0];
+  if (split && person.role !== 'student') return { clarification: outputText(context.language,
+    'Pour répartir le paiement, précisez le nom complet de l’élève.',
+    'To split this payment, specify the student’s full name.', 'لتوزيع المبلغ، حدّد الاسم الكامل للتلميذ.') };
+  const label = String(period.year) + '-' + String(period.month).padStart(2, '0');
   return { toolName: person.role === 'student' ? 'record_payment' : 'record_parent_payment',
-    args: { [person.role === 'student' ? 'studentNameOrId' : 'parentNameOrId']: person.id, ...(amounts.length ? { amount: amounts[0] } : {}), month: period.month, year: period.year, ...(method ? { paymentMethod: paymentMethods[method[1].toLowerCase()] } : {}) },
+    args: { ...(split ? { items: split.lines.map(line => ({ ...line, period: label })) } : {}), [person.role === 'student' ? 'studentNameOrId' : 'parentNameOrId']: person.id, ...(amounts.length ? { amount: amounts[0] } : {}), month: period.month, year: period.year, ...(method ? { paymentMethod: paymentMethods[method[1].toLowerCase()] } : {}) },
     beneficiary: `${person.name} ${person.surname}`.trim() + ('class' in person && (person as any).class?.name ? ` · ${(person as any).class.name}` : ''),
   };
 }

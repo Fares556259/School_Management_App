@@ -37,6 +37,42 @@ test('roster selection resumes typed payment across turns and prevents stale wri
     } });
   }));
 
+  const yesterday = await runMobileAgent({ ...context, source: 'web', newConversation: true, userMessage: 'caisse hier' });
+  assert.equal(yesterday.executedTool, 'get_daily_caisse');
+  assert.equal(yesterday.webReport?.cashDate, schoolDate(new Date(Date.now() - 86400000)));
+  const unpaid = await runMobileAgent({ ...context, source: 'web', newConversation: true, userMessage: 'Chkoun ma khallasch fi 1a' });
+  assert.equal(unpaid.executedTool, 'get_payments');
+  assert.equal(unpaid.webReport?.rows.length, 2, unpaid.message);
+  const transport = await prisma.studentCharge.create({ data: {
+    schoolId: context.schoolId, studentId: student.id, kind: 'TRANSPORT',
+    academicYear: `${startYear}-${startYear + 1}`, period: schoolDate().slice(0,7), amount: 60, dueDate: new Date(),
+  } });
+  for (const source of ['web', 'mobile'] as const) {
+    const split = await runMobileAgent({ ...context, source, newConversation: true,
+      userMessage: 'Adem First khalasni 200 dinars, 150 scolarité w 50 transport par chèque' });
+    const follow = (userMessage: string) => runMobileAgent({ ...context, source, conversationId: split.conversationId, userMessage });
+    const current = () => loadContinuation(split.conversationId, context);
+    const initial = await current();
+    assert.equal(initial?.amount, 200, split.message);
+    assert.equal(initial?.paymentMethod, 'Chèque');
+    assert.ok(initial?.proposalId);
+    await follow('Lé transport 99 bark.');
+    assert.equal((await current())?.proposalId, initial.proposalId);
+    const corrected = await follow('Lé transport 40 bark.');
+    const revised = await current();
+    assert.equal(revised?.amount, 190, corrected.message);
+    assert.equal(revised?.paymentMethod, 'Chèque');
+    assert.equal(revised?.studentId, student.id);
+    assert.equal(revised?.phase, 'awaiting_confirmation');
+    assert.deepEqual(revised?.items?.map(i => [i.kind, i.amount]), [['TUITION', 150], ['TRANSPORT', 40]]);
+    assert.notEqual(revised?.proposalId, initial.proposalId);
+    assert.equal((await prisma.aIToolCall.findUniqueOrThrow({ where: { id: initial.proposalId } })).status, 'REJECTED');
+    await follow('annule');
+    assert.equal((await current())?.phase, 'cancelled');
+  }
+  assert.equal((await prisma.studentCharge.findUniqueOrThrow({ where: { id: transport.id } })).paidAmount, 0);
+  await prisma.studentCharge.delete({ where: { id: transport.id } });
+
   const enrollment = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Bch n9ayed tlmid jdid esmou Sami ya9ra 1a' });
   const enroll = (userMessage: string) => runMobileAgent({ ...context, conversationId: enrollment.conversationId, userMessage });
   assert.match((await enroll('1a')).message, /nom de famille/);
@@ -198,6 +234,7 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   const originalFlag = process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT;
   process.env.GEMINI_API_KEY = 'synthetic-model-fixture';
   try {
+
     process.env.HNIA_EXPERIMENT_STRUCTURED_INTENT = '1';
     let nativeCalls = 0;
     let structuredCalls = 0;
@@ -218,6 +255,8 @@ test('roster selection resumes typed payment across turns and prevents stale wri
         ] } };
       } }) };
     }) as unknown as typeof originalModel;
+    assert.equal((await sendNext('Et ses notes du deuxième trimestre ?')).executedTool, 'get_student_grades');
+    assert.equal(nativeCalls + structuredCalls, 0);
     assert.equal((await sendNext('Affiche ses notes du trimestre')).executedTool, 'get_student_grades');
     assert.equal(structuredCalls, 1);
     assert.equal(nativeCalls, 0);

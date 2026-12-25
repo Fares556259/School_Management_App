@@ -1,9 +1,10 @@
+import { parseLineCorrection } from './paymentSplit';
 import prisma from '@/lib/prisma';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
 import { buildActionCardMetadata } from './actionCards';
 import { continuationReply, paymentContinuation, studentContext, transitionContinuation, type Continuation } from './continuation';
 import { schoolMonth } from './dataAccuracy';
-import { proposalMessage } from './outputLanguage';
+import { proposalMessage, outputText } from './outputLanguage';
 import { exactPerson, preparePaymentAction } from './paymentActions';
 
 export async function prepareContinuationPayment(
@@ -49,7 +50,8 @@ export async function handlePaymentContinuation(
   message: string, conversationId: string, context: ToolContext, state: Continuation | null,
 ) {
   const reply = continuationReply(message);
-  if (reply.kind === 'other') return null;
+  const correction = parseLineCorrection(message);
+  if (reply.kind === 'other' && !correction) return null;
   const respond = async (content: string) => {
     await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content } });
     return { success: true, conversationId, message: content };
@@ -60,6 +62,25 @@ export async function handlePaymentContinuation(
   const proposal = state.proposalId && await prisma.aIToolCall.findFirst({
     where: { id: state.proposalId, conversationId, status: 'PENDING' },
   });
+  if (correction) {
+    if (!proposal || proposal.toolName !== 'record_payment' || state.phase !== 'awaiting_confirmation' ||
+        state.intent !== 'payment' || !state.studentId || !correction.amount ||
+        state.items?.filter(line => line.kind === correction.kind).length !== 1) {
+      return respond(outputText(context.language, 'Vérifiez le mois et le montant dans la carte. Aucun changement.',
+        'Check the month and amount on the card. Nothing changed.', 'تحقق من الشهر والمبلغ في البطاقة. لم يتغير شيء.'));
+    }
+    const [year, month] = (state.period ?? '').split('-').map(Number);
+    try {
+      return await prepareContinuationPayment(conversationId, context, state, 'record_payment', {
+        studentNameOrId: state.studentId, paymentMethod: state.paymentMethod, paidOn: state.paidOn,
+        ...(year && month ? { year, month } : {}),
+        items: state.items.map(line => line.kind === correction.kind ? { ...line, amount: correction.amount } : line),
+      }, true);
+    } catch {
+      return respond(outputText(context.language, 'Correction refusée. Vérifiez les soldes et modifiez la carte initiale.',
+        'Correction rejected. Check the balances and edit the original card.', 'تعذّر التصحيح. راجع الأرصدة وعدّل البطاقة الأصلية.'));
+    }
+  }
   if (reply.kind === 'cancel') {
     if (state.intent !== 'payment' || (state.proposalId && !proposal)) return respond('Aucune proposition active à annuler.');
     const cancelled = await transitionContinuation(conversationId, context, state, async () => ({

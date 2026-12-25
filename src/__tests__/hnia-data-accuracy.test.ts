@@ -119,7 +119,11 @@ async function main() {
   assert.equal(getMobileDeclarations('Chnwa esmk enti').length,0,'Tunisian identity questions do not ship school tools');
   const derjaTeachers=getMobileDeclarations('9adeh 3ana mn mou3alem fl ecole');assert(derjaTeachers.some(tool=>tool.name==='get_teachers'));assert(derjaTeachers.length<40);
   const fallback=getMobileDeclarations('chneya rayek fel school');assert(fallback.length>0&&fallback.length<20);assert(fallback.every(tool=>!TOOLS[tool.name]?.requiresConfirmation),'Unclassified fallback stays read-only');
-  assert.equal(getExactSchoolRead('revenus septembre 2025'),null);assert.equal(getExactSchoolRead('impayés classe 1A'),null);assert.equal(getExactSchoolRead('caisse hier'),null);
+  assert.equal(getExactSchoolRead('revenus septembre 2025'),null);
+  assert.deepEqual(getExactSchoolRead('impayés classe 1A'), { name: 'get_payments', args: { status: 'UNPAID', className: '1A' } });
+  assert.deepEqual(getExactSchoolRead('caisse hier'), { name: 'get_daily_caisse', args: { date: 'yesterday' } });
+  assert.equal(getExactSchoolRead('impayés classe 1A mars 2024'), null);
+  assert.equal(getExactSchoolRead('caisse hier et avant-hier'), null);
   assert.deepEqual(getExactSchoolRead('Adem'),{name:'get_students',args:{query:'Adem',limit:50,offset:0}});
   const search = buildReadPresentation('get_students', {query:'Adem'}, {total:2, students:[
     {id:'student-one',fullName:'Adem Test',class:'1A'},

@@ -140,3 +140,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Hnia now uses the shared student profile dialog and monthly tuition grid. See [the change log](docs/agents/change-log.md) for confirmation behavior and verification.
 
 2026-12-25 — Hnia now prints original student receipts and daily cash registers on the web. See the [change log](docs/agents/change-log.md) for older chats and browser checks.
+
+2026-12-25 — Hnia shares exact conversational reads, focused routing, reviewed payment splits and turn cost measurement across web and mobile API. [Workflow and trial guide](docs/agents/hnia-workflows.md). New model trials remain disabled.

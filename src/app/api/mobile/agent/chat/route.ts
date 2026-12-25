@@ -1,3 +1,4 @@
+import { measureTurn } from "@/lib/agent/usage";
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateMobileRequest, checkRateLimit } from "@/lib/mobileAuth";
 import { runMobileAgent } from "@/lib/agent/mobileAgent";
@@ -56,7 +57,8 @@ export async function POST(request: NextRequest) {
     if (body.prepareExpenseReversalId !== undefined && (!Number.isInteger(body.prepareExpenseReversalId) || body.prepareExpenseReversalId <= 0)) return NextResponse.json({ success: false, error: 'Invalid expense selection' }, { status: 400 });
     if (body.transcribeOnly === true) {
       if (typeof body.audioBase64 !== 'string' || !body.audioBase64 || body.audioBase64.length > 12_000_000) return NextResponse.json({ success: false, error: 'Invalid audio' }, { status: 400 });
-      const transcription = await withinDeadline(signal, () => transcribeMobileAudio(body.audioBase64, body.audioMimeType, signal));
+      const transcription = await measureTurn(schoolId, 'mobile', 'voice',
+        () => withinDeadline(signal, () => transcribeMobileAudio(body.audioBase64, body.audioMimeType, signal, undefined, schoolId)));
       return NextResponse.json({ success: Boolean(transcription), transcription }, { headers: { 'Cache-Control': 'no-store' } });
     }
     const wantsStream =

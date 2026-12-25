@@ -5,7 +5,10 @@ import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
 import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
-import { extractStructuredIntent, resolveStructuredPlan, structuredIntentEnabled } from './structuredIntent';
+import { planContextualRead } from './structuredIntent';
+import { boundedHistory, contextTypes, focusedPrompt, focusTools } from './decisionRouter';
+import { transcriptionTrialEnabled, trialTranscript } from './voiceProvider';
+import { measuredCall, measureTurn, routeUsage } from './usage';
 import { explicitReceivedAmount, resolveSemanticIntent } from './semanticIntent';
 import { prepareReviewedAction, prepareReviewedBatch, reviewPendingAction } from './actionContinuation';
 import { bindVerifiedContext, contextReferenceInstruction } from './conversationRuntime';
@@ -30,6 +33,7 @@ import prisma from "@/lib/prisma";
 import { continuationReply, isExplicitReviewRequest, loadContinuation, studentContext, transitionContinuation } from './continuation';
 import { normalizeEntityName } from './entityResolution';
 import { selectStudent } from './studentSelection';
+import { supportedPaymentLines } from './paymentSplit';
 import { handlePaymentContinuation, prepareContinuationPayment } from './paymentContinuation';
 import { TOOLS, getGeminiFunctionDeclarations, getPrunedGeminiDeclarations } from "@/lib/telegram/tools";
 import { ToolContext } from "@/lib/telegram/tools/readTools";
@@ -133,7 +137,10 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
     /(?:khles|5las|flous|madakhil|دفع|خلاص|تسديد|وصل|إيصال|مصروف|مصاريف|راتب|الصندوق)/iu.test(msg) || PAYMENT_WORDS.test(msg) ? "paiement finance" : "",
     /(?:mou3alem|m3alem)/i.test(msg) ? "enseignant" : "",
     /(?:talm|tlem|ya9raw|9esm)/i.test(msg) ? "élève classe" : "",
-    /(?:8yeb|ghyeb)/i.test(msg) ? "absence" : "",
+    /(?:8yeb|ghyeb|غياب|تأخير)/iu.test(msg) ? "absence" : "",
+    /(?:planning|توقيت|جدول)/iu.test(msg) ? "emploi du temps" : "",
+    /(?:revenus?|مداخيل|الكاسة)/iu.test(msg) ? "recette" : "",
+    /(?:اعداد|أعداد|نتائج|معدل)/iu.test(msg) ? "notes" : "",
   ].filter(Boolean).join(" ");
   const declarations = getPrunedGeminiDeclarations(`${msg} ${derjaHints}`.trim());
   if (declarations.length <= 40) return declarations;
@@ -146,7 +153,7 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
   // Unclassified mobile questions should not ship the full 100+ tool schema.
   // Keep the fallback read-only; mutation tools are exposed only when a clear
   // domain above is detected and still require an explicit confirmation card.
-  const schoolIntent = /(?:[ée]l[èée]ve|[ée]tudiant|students?|تلاميذ|écol|school|madr|mader|talm|tlem|ya9raw|9esm|classe|parent|weli|mou3alem|m3alem|prof|enseign|flous|caisse|khles|5las|paiement|absence|8yeb|planning|emploi)/i.test(msgLower);
+  const schoolIntent = /(?:[ée]l[èée]ve|[ée]tudiant|students?|تلاميذ|écol|school|madr|mader|talm|tlem|ya9raw|9esm|classe|parent|weli|mou3alem|m3alem|prof|enseign|flous|caisse|khles|5las|paiement|absence|8yeb|planning|emploi|timetable|توقيت|جدول|أعداد|نتائج|غياب)/i.test(msgLower);
   if (!schoolIntent) return [];
   const fallbackNames = new Set([
     "query_school_records", "get_school_stats", "get_morning_briefing",
@@ -154,6 +161,14 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
     "get_attendance", "get_payments", "get_financial_summary",
     "get_incomes", "get_expenses", "get_daily_caisse",
   ]);
+  // A compound domain (for example "planning de la classe") can overflow
+  // the pruner. Preserve the corresponding read tools without granting writes.
+  if (/planning|emploi du temps|timetable|توقيت|جدول/iu.test(msg)) {
+    fallbackNames.add('get_class_timetable');
+    fallbackNames.add('get_teacher_timetable');
+  }
+  if (/notes?|grades?|أعداد|نتائج/iu.test(msg)) fallbackNames.add('get_student_grades');
+  if (/absen|attendance|8yeb|غياب/iu.test(msg)) fallbackNames.add('get_student_attendance_history');
   return getGeminiFunctionDeclarations().filter((declaration) => fallbackNames.has(declaration.name));
 }
 
@@ -170,6 +185,7 @@ export async function transcribeMobileAudio(
   mimeType: string = "audio/m4a",
   signal?: AbortSignal,
   webLocale?: string,
+  schoolId?: string,
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey) throw new Error("Clé GEMINI_API_KEY manquante");
@@ -211,6 +227,15 @@ RULES:
 
   console.log(`[Mobile Voice] Starting transcription with ${base64Audio?.length || 0} base64 chars, mime: ${normalizedMime}`);
 
+  if (transcriptionTrialEnabled(schoolId)) {
+    try {
+      return await trialTranscript(base64Audio, normalizedMime, apiKey, signal);
+    } catch {
+      if (signal?.aborted) return "";
+      // Fall back within the existing per-turn call limit.
+    }
+  }
+
   // Short French school phrases benefit from the instruction-following model.
   // Keep the native recorder's default model order and the same failover path.
   const candidateModels = getAvailableModels(webLocale === "fr"
@@ -225,7 +250,7 @@ RULES:
           maxOutputTokens: 256,
         },
       });
-      const result = await model.generateContent([
+      const result = await measuredCall(modelName, "voice", () => model.generateContent([
         {
           inlineData: {
             data: base64Audio,
@@ -233,12 +258,12 @@ RULES:
           },
         },
         { text: prompt },
-      ], { timeout: getHniaModelTimeoutMs(), signal });
+      ], { timeout: getHniaModelTimeoutMs(), signal }), result => result.response.usageMetadata);
       let text = "";
       try {
         text = result.response.text().trim();
       } catch (extractErr: any) {
-        console.warn(`[Mobile Voice] Failed to extract text with ${modelName}:`, extractErr.message);
+        console.warn(`[Mobile Voice] Failed to extract text with ${modelName}:`, extractErr.name);
       }
       if (text) {
         // Clean any timestamp artifacts or subtitle tags
@@ -351,7 +376,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       include: { School: true },
     }),
     input.audioBase64
-      ? transcribeMobileAudio(input.audioBase64, input.audioMimeType, input.signal).catch((audioErr) => {
+      ? transcribeMobileAudio(input.audioBase64, input.audioMimeType, input.signal, undefined, input.schoolId).catch((audioErr) => {
           console.warn("[MobileAgent] Audio transcription failed", { type: audioErr?.name });
           return "";
         })
@@ -938,6 +963,21 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       return { success: true, conversationId, message };
     }
   }
+  const turnDeadlineMs = getHniaModelTimeoutMs();
+  const modelBudget = createModelBudget(turnDeadlineMs, input.signal);
+  const candidateModels = getAvailableModels(getMobileHniaModels());
+  // Select tools from the actual request, never from vision output or assistant prose.
+  const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
+  const allowed = exactRead ? [] : getMobileDeclarations(intentMessage, previousUserMessage);
+  const { tools: declarations, domain } = plainTurn && process.env.HNIA_DISABLE_FOCUSED_TOOLS !== "1"
+    ? focusTools(intentMessage, allowed) : { tools: allowed, domain: "general" };
+  const permittedToolNames = new Set<string>(declarations.map(tool => tool.name));
+  if (!exactRead && plainTurn && !input.audioBase64 && activeState) {
+    const permitted = new Set<string>(declarations.filter(tool => !requiresActionConfirmation(tool.name, TOOLS[tool.name])).map(tool => tool.name));
+    const plan = await planContextualRead({ message: intentMessage, state: activeState, context, permitted, domain,
+      fallback: candidateModels[0], budget: modelBudget, timeout: turnDeadlineMs }).catch(() => null);
+    if (plan) exactRead = { name: plan.tool, args: plan.args };
+  }
   if (exactRead) {
     await input.onStatusUpdate?.({ step: verifying ? "Nouvelle vérification en base..." : "Consultation des données...", tool: exactRead.name });
     const fresh = await executeFreshSchoolRead(exactRead.name, exactRead.args, context, conversationId);
@@ -962,27 +1002,16 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       webReport: input.source === 'web' ? buildWebReport(exactRead.name, exactRead.args, fresh.output, fresh.toolCallId, webRead?.pickTimetable) : undefined, followUpSuggestions: [] };
   }
 
-  // School notes are retrieved with citations when requested, never loaded as system instructions.
-  const realClassNamesPromise = prisma.class.findMany({
-    where: { schoolId: input.schoolId },
-    select: { name: true },
-    orderBy: { name: "asc" },
-    take: 15,
-  }).then((classes) => classes.map((item) => item.name)).catch(() => [] as string[]);
-  const realClassNames = await realClassNamesPromise;
-
-  const systemInstruction = buildMobileHniaSystemInstruction({
-    schoolName,
-    adminName,
-    classNames: realClassNames,
-  }) + '\n' + outputLanguageInstruction(input.language) + '\n' + contextReferenceInstruction;
-
   // 9. Build History
   const rawTurns: { role: "user" | "model"; text: string }[] = [];
   for (const m of historyMessages) {
     if (!m.content?.trim()) continue;
     // Old conversations can contain model-generated names without a school read.
-    if (m.role === "assistant" && !m.toolCallId && looksLikeRoster(m.content)) continue;
+    // Never replay database result bodies, rosters or document payloads to a model.
+    if (m.toolCallId || (m.role === "assistant" && looksLikeRoster(m.content)) || m.content.length > 1200) {
+      rawTurns.length = 0;
+      continue;
+    }
     rawTurns.push({
       role: m.role === "assistant" ? "model" : "user",
       text: m.content.trim(),
@@ -1011,24 +1040,17 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     normalizedTurns.pop();
   }
 
-  const historyContents = normalizedTurns.map((t) => ({
+  const historyContents = boundedHistory(normalizedTurns).map((t) => ({
     role: t.role,
     parts: [{ text: t.text }],
   }));
 
-  if (!apiKey) {
-    return { success: false, conversationId, message: "Clé GEMINI_API_KEY non configurée sur le serveur.", error: "MISSING_API_KEY" };
-  }
-  const genAI = new GoogleGenerativeAI(apiKey);
-  // Tool selection is based on the user's intent, never the vocabulary injected by vision.
-  const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
-  const declarations = getMobileDeclarations(intentMessage, previousUserMessage);
-  const permittedToolNames = new Set(declarations.map(tool => tool.name));
   const typedAmounts = explicitCurrencyAmounts(intentMessage);
   const receivedAmount = explicitReceivedAmount(intentMessage);
   const proposalArgs = (name: string, args: Record<string, any>) => {
     const value = { ...args };
-    if (['record_payment', 'record_parent_payment'].includes(name) && !Array.isArray(value.items)) {
+    if (['record_payment', 'record_parent_payment'].includes(name) && !value.items?.length) {
+      delete value.items;
       if (receivedAmount !== undefined) value.amount = receivedAmount;
       else delete value.amount;
     } else if (name === 'add_expense' && typedAmounts.length === 1) value.amount = typedAmounts[0];
@@ -1039,37 +1061,24 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     return freezeMobileActionArguments(name, value);
   };
   const mayProposeAction = declarations.some(tool => requiresActionConfirmation(tool.name, TOOLS[tool.name]));
-  const turnDeadlineMs = getHniaModelTimeoutMs();
-  const modelBudget = createModelBudget(turnDeadlineMs, input.signal);
-  const candidateModels = getAvailableModels(getMobileHniaModels());
-
-  if (structuredIntentEnabled() && plainTurn && !input.audioBase64 && !input.imageBase64 &&
-      state?.intent === 'read' && state.phase === 'ready' && state.expiresAt > Date.now() &&
-      declarations.some(tool => !requiresActionConfirmation(tool.name, TOOLS[tool.name])) && candidateModels[0] && (state.studentId || state.parentId || state.classId || state.period)) {
-    let experimentalPlan: Awaited<ReturnType<typeof resolveStructuredPlan>> = null;
-    try {
-      const verified = [state.studentId && 'student', state.parentId && 'parent', state.classId && 'class', state.period && 'period']
-        .filter((value): value is string => Boolean(value));
-      const extracted = await traceStage('model', () => modelBudget.run(
-        options => extractStructuredIntent(genAI, candidateModels[0], intentMessage, verified, options),
-        Math.min(3_500, Math.floor(turnDeadlineMs / 3)),
-      ), 'structured_intent');
-      experimentalPlan = await resolveStructuredPlan(extracted, intentMessage, state, context, permittedToolNames);
-    } catch {
-      // Classifier failures happen before a tool runs and share the native turn deadline.
-    }
-    if (experimentalPlan) {
-      const fresh = await executeFreshSchoolRead(experimentalPlan.tool, experimentalPlan.args, context, conversationId);
-      await rememberRead(fresh);
-      const presentation = buildReadPresentation(experimentalPlan.tool, experimentalPlan.args, fresh.output,
-        { schoolId: context.schoolId, schoolName }, fresh.toolCallId);
-      await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: fresh.message, toolCallId: fresh.toolCallId } });
-      return { success: fresh.success, conversationId, message: fresh.message, executedTool: experimentalPlan.tool, ...presentation,
-        webReport: input.source === "web" ? buildWebReport(experimentalPlan.tool, experimentalPlan.args, fresh.output, fresh.toolCallId) : undefined };
-    }
+  if (!apiKey) {
+    return { success: false, conversationId, message: "Clé GEMINI_API_KEY non configurée sur le serveur.", error: "MISSING_API_KEY" };
   }
-
-  let executedToolResults: Map<string, any> = new Map();
+  const genAI = new GoogleGenerativeAI(apiKey);
+  // The focused paths need no extra class lookup and never put the admin name into the prompt.
+  const prompt = domain !== 'general' ? focusedPrompt(domain) : buildMobileHniaSystemInstruction({
+    schoolName, adminName,
+    classNames: await prisma.class.findMany({
+      where: { schoolId: input.schoolId }, select: { name: true }, orderBy: { name: "asc" }, take: 12,
+    }).then(classes => classes.map(item => item.name)).catch(() => [] as string[]),
+  });
+  const references = activeState?.intent === "read" && activeState.phase === "ready" ? contextTypes(activeState) : [];
+  const systemInstruction = [prompt, outputLanguageInstruction(input.language), contextReferenceInstruction,
+    "Verified reference types: " + (references.join(", ") || "none")].join("\n");
+  routeUsage('native', domain, declarations.length, systemInstruction.length + JSON.stringify(declarations).length +
+    JSON.stringify(historyContents).length + effectiveUserMessage.length);
+  let toolStarted = false;
+  const executedToolResults: Map<string, any> = new Map();
 
   for (let modelIndex = 0; modelIndex < candidateModels.length && modelBudget.available(); modelIndex++) {
     const modelName = candidateModels[modelIndex];
@@ -1097,14 +1106,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           : {}),
         generationConfig: {
           temperature: 0.15,
-          maxOutputTokens: 2048,
+          maxOutputTokens: domain === "general" ? 2048 : 768,
         },
       });
 
       const chat = model.startChat({ history: historyContents });
       await input.onStatusUpdate?.({ step: "Recherche en cours..." });
       
-      const sendMessage = (parts: Parameters<typeof chat.sendMessage>[0]) => traceStage('model', () => modelBudget.run(async requestOptions => {
+      const sendMessage = (parts: Parameters<typeof chat.sendMessage>[0]) => traceStage('model', () => measuredCall(modelName, 'chat', () => modelBudget.run(async requestOptions => {
         if (!input.onTokenDelta) return chat.sendMessage(parts, requestOptions);
         const streamed = await chat.sendMessageStream(parts, requestOptions);
         for await (const chunk of streamed.stream) {
@@ -1115,7 +1124,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           }
         }
         return { response: await streamed.response };
-      }, attemptLimitMs), 'generate');
+      }, attemptLimitMs), result => result.response.usageMetadata), 'generate');
       let response = await sendMessage([{ text: effectiveUserMessage }]);
       let candidate = response.response;
 
@@ -1154,7 +1163,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
 
       while (functionCalls && functionCalls.length > 0 && iterations < MAX_TOOL_ITERATIONS) {
         iterations++;
-        if (functionCalls.some(call => !permittedToolNames.has(call.name))) {
+        if (functionCalls.length > 10 || functionCalls.some(call => !permittedToolNames.has(call.name))) {
           finalReply = "Je n'ai pas pu relier cette réponse à votre demande. Précisez l'opération souhaitée. Aucune modification effectuée.";
           break;
         }
@@ -1216,7 +1225,24 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         const stepLabel = toolLabels[toolName] || `Exécution : ${toolName}...`;
         await input.onStatusUpdate?.({ step: stepLabel, tool: toolName });
 
+        toolStarted = true;
         if (functionCalls.some(call => requiresActionConfirmation(call.name, TOOLS[call.name]))) {
+          const payments = functionCalls.filter(call => ['record_payment', 'record_parent_payment'].includes(call.name));
+          if (payments.length && (payments.length > 1 || /[?؟]/u.test(intentMessage) ||
+              !supportedPaymentLines(intentMessage, (payments[0].args as Record<string,unknown>)?.items))) {
+            finalReply = outputText(input.language,
+              "Précisez un élève et le montant reçu pour chaque service en DT. Aucun paiement enregistré.",
+              "Specify one student and the amount received for each service in TND. No payment recorded.",
+              "حدّد تلميذا واحدا والمبلغ المستلم لكل خدمة بالدينار. لم يتم تسجيل أي دفعة.");
+            break;
+          }
+          // Mixed payment requests must be resolved separately. For independent
+          // operations the existing batch stages only writes and executes no reads.
+          if (payments.length && functionCalls.some(call => !requiresActionConfirmation(call.name, TOOLS[call.name]))) {
+            finalReply = outputText(input.language, "Je peux d’abord vérifier les données, puis préparer la modification. Que dois-je vérifier ?",
+              "I can check the records first, then prepare the change. What should I verify?", "يمكنني التحقق أولاً ثم إعداد التغيير. ماذا أتحقق منه؟");
+            break;
+          }
           if (functionCalls.length !== 1) {
             return await prepareReviewedBatch(conversationId, context, state, functionCalls
               .filter(call => requiresActionConfirmation(call.name, TOOLS[call.name]))
@@ -1331,40 +1357,10 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         try {
           const rawText = candidate.text() || "Désolé, une erreur s'est produite. Pourriez-vous reformuler votre demande ?";
 
-          // Safety interceptor: If the model generated raw JSON for an action instead of calling a tool natively
-          const jsonActionMatch =
-            rawText.match(/```(?:json)?\s*(\{[\s\S]*?"action"\s*:\s*"([a-zA-Z0-9_]+)"[\s\S]*?\})\s*```/) ||
-            rawText.match(/(\{[\s\S]*?"action"\s*:\s*"([a-zA-Z0-9_]+)"\s*,\s*"payload"\s*:\s*\{[\s\S]*?\}\s*\})/);
-
-          if (jsonActionMatch) {
-            try {
-              const parsed = JSON.parse(jsonActionMatch[1]);
-              const toolName = parsed.action;
-              const payload = parsed.payload || {};
-
-              let toolArgs: Record<string, any> = proposalArgs(toolName, await bindVerifiedContext(toolName, payload, state, context));
-              if (payload.first_name && !toolArgs.name) toolArgs.name = payload.first_name;
-              if (payload.last_name && !toolArgs.surname) toolArgs.surname = payload.last_name;
-              if (payload.class_name && !toolArgs.className) toolArgs.className = payload.class_name;
-              if (payload.parent_phone && !toolArgs.parentPhone) toolArgs.parentPhone = payload.parent_phone;
-              if (payload.parent_name && !toolArgs.parentName) toolArgs.parentName = payload.parent_name;
-
-              const toolDef = TOOLS[toolName];
-              if (toolDef && permittedToolNames.has(toolName) && requiresActionConfirmation(toolName, toolDef)) {
-                if (toolName === 'record_payment' || toolName === 'record_parent_payment') {
-                  return await prepareContinuationPayment(conversationId, context, state, toolName, toolArgs);
-                }
-                return await prepareReviewedAction(conversationId, context, state, toolName, toolArgs);
-              } else {
-                finalReply = cleanTelegramFormattingForMobile(rawText.replace(jsonActionMatch[0], "").trim() || rawText);
-              }
-            } catch (jsonErr) {
-              console.warn("[MobileAgent] JSON action parsing failed", { type: jsonErr instanceof Error ? jsonErr.name : "unknown" });
-              finalReply = cleanTelegramFormattingForMobile(rawText);
-            }
-          } else {
-            finalReply = cleanTelegramFormattingForMobile(rawText);
-          }
+          // Only a typed, authorized function call can create an action card.
+          finalReply = /"action"\s*:/.test(rawText)
+            ? outputText(input.language, "Précisez l’opération à préparer. Aucune action effectuée.", "Which operation should I prepare? No action taken.", "ما العملية المطلوبة؟ لم يتم تنفيذ أي إجراء.")
+            : cleanTelegramFormattingForMobile(rawText);
         } catch {
           finalReply = "Désolé, une erreur s'est produite. Pourriez-vous reformuler votre demande ?";
         }
@@ -1422,7 +1418,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         retryable,
         durationMs: Date.now() - modelStartedAt,
       });
-      if (!retryable || streamedAnyToken || modelIndex === candidateModels.length - 1) break;
+      if (toolStarted || !retryable || streamedAnyToken || modelIndex === candidateModels.length - 1) break;
     }
   }
 
@@ -1434,7 +1430,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
 }
 
 export function runHniaAgent(input: MobileAgentInput): Promise<MobileAgentResponse> {
-  return traceTurn(() => traceStage("response", () => runConversationTurn(input)));
+  return traceTurn(() => measureTurn(input.schoolId, input.source ?? "mobile", "chat",
+    () => traceStage("response", () => runConversationTurn(input))));
 }
 
 export const runMobileAgent = runHniaAgent;

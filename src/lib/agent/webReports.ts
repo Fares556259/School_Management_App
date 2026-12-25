@@ -64,7 +64,7 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       rows: [{ label: "Enseignants", value: String(data.teachers) }, { label: "Personnel", value: String(data.staff) }] };
   }
   if (tool === 'get_daily_caisse' && data.summary) {
-    return { kind: "cash", title: "Caisse du jour", subtitle: data.date, cashDate: data.cashDate,
+    return { kind: "cash", title: args.date === "yesterday" ? "Caisse d’hier" : "Caisse du jour", subtitle: data.date, cashDate: data.cashDate,
       highlight: dt(summary.netCashBalance),
       metrics: metrics(["Recettes", dt(summary.totalIncomes)], ["Dépenses", dt(summary.totalExpenses)], ["Paiements", summary.paymentsCount]),
       rows: [...(data.incomesDetail || []).map((r: RecordData) => ({

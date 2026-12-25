@@ -1,5 +1,6 @@
 "use server";
 
+import { measureTurn } from "@/lib/agent/usage";
 import { getStudentAdminSchool } from '@/lib/studentProfile';
 import { getAuthenticatedUser } from '@/utils/supabase/server';
 import prisma from "@/lib/prisma";
@@ -106,14 +107,14 @@ export async function sendHniaWebMessage(input: z.input<typeof messageSchema>) {
 }
 
 export async function transcribeHniaWebNote(form: FormData) {
-  await authorizedContext();
+  const { schoolId } = await authorizedContext();
   const audio = form.get('audio');
   if (!(audio instanceof File) || !audio.size || audio.size > 3_000_000) return null;
   const mime = audio.type.split(';')[0].toLowerCase();
   if (!['audio/webm', 'audio/ogg', 'audio/mp4'].includes(mime)) return null;
   const base64 = Buffer.from(await audio.arrayBuffer()).toString('base64');
   const locale = z.enum(['fr', 'en', 'ar']).safeParse(form.get('language'));
-  const text = await transcribeMobileAudio(base64, mime, AbortSignal.timeout(40_000), locale.data);
+  const text = await measureTurn(schoolId, 'web', 'voice', () => transcribeMobileAudio(base64, mime, AbortSignal.timeout(40_000), locale.data, schoolId));
   return text.trim() || null;
 }
 
