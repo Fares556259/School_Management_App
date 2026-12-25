@@ -40,6 +40,15 @@ export function isParentAccessStatus(value: string): boolean {
   return ALLOWED_STATUSES.includes(value as (typeof ALLOWED_STATUSES)[number]);
 }
 
+// The navigation badge, status totals and visible rows must agree on school ownership.
+function inboxScope(schoolId: string) {
+  return { schoolId, parent: { schoolId }, student: { schoolId } };
+}
+
+export function countPendingParentRequests(schoolId: string) {
+  return prisma.parentAccessRequest.count({ where: { ...inboxScope(schoolId), status: 'PENDING' } });
+}
+
 export async function getParentAccessInboxData(
   schoolId: string,
   filters: InboxFilters = {},
@@ -50,11 +59,11 @@ export async function getParentAccessInboxData(
     const search = (filters.search || '').trim().slice(0, 100);
     const page = Math.max(1, Math.min(10_000, Math.floor(filters.page || 1)));
     const includeMeta = filters.includeMeta !== false;
+    const scope = inboxScope(schoolId);
     const where = {
-      schoolId,
+      ...scope,
       status,
-      parent: { schoolId },
-      student: { schoolId, ...(classId ? { classId } : {}) },
+      student: { ...scope.student, ...(classId ? { classId } : {}) },
       ...(search ? {
         OR: [
           { parent: { name: { contains: search, mode: 'insensitive' as const } } },
@@ -95,7 +104,7 @@ export async function getParentAccessInboxData(
       }),
       prisma.parentAccessRequest.count({ where }),
       includeMeta
-        ? prisma.parentAccessRequest.groupBy({ by: ['status'], where: { schoolId }, _count: true })
+        ? prisma.parentAccessRequest.groupBy({ by: ['status'], where: scope, _count: true })
         : Promise.resolve([]),
       includeMeta
         ? prisma.class.findMany({ where: { schoolId }, select: { id: true, name: true }, orderBy: { name: 'asc' } })

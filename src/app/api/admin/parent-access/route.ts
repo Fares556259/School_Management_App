@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
 import { isParentAccessSchemaError } from '@/lib/parentAccessSchema';
 import { getParentAccessAdmin } from '@/lib/parentAccessAdmin';
 import { ParentAccessError, reviewAccessRequest } from '@/lib/parentAccess';
 import { flushAccessNotifications } from '@/lib/parentAccessNotifications';
 import { invalidateTenantTags } from '@/lib/cache';
 import { waitUntil } from '@vercel/functions';
-import { getParentAccessInboxData, isParentAccessStatus } from '@/lib/parentAccessInbox';
+import { countPendingParentRequests, getParentAccessInboxData, isParentAccessStatus } from '@/lib/parentAccessInbox';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -24,7 +23,10 @@ export async function GET(request: Request) {
   if (!admin) return response!;
   try {
     const url = new URL(request.url);
-    if (url.searchParams.get('summary') === '1') return NextResponse.json({ pending: await prisma.parentAccessRequest.count({ where: { schoolId: admin.schoolId, status: 'PENDING' } }) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    if (url.searchParams.get('summary') === '1') {
+      const pending = await countPendingParentRequests(admin.schoolId);
+      return NextResponse.json({ pending }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const status = url.searchParams.get('status') || 'PENDING';
     if (!isParentAccessStatus(status)) return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
     const classId = Number(url.searchParams.get('classId')) || undefined;
@@ -37,10 +39,7 @@ export async function GET(request: Request) {
       page,
       includeMeta: url.searchParams.get('meta') !== '0',
     });
-    if (!data.unavailable && url.searchParams.get('meta') !== '0') {
-      const deliveryRetry = flushAccessNotifications().catch(error => console.error('[Activation retry]', error));
-      try { waitUntil(deliveryRetry); } catch { void deliveryRetry; }
-    }
+    // Inbox reads never send pushes. Decisions, device registration and cron handle delivery.
     return NextResponse.json(data, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     if (isParentAccessSchemaError(error)) return NextResponse.json({ code: 'SCHEMA_REQUIRED' }, { status: 503 });

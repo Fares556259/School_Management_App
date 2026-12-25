@@ -1,6 +1,6 @@
 # Parent child-link requests
 
-Updated: 2026-11-20. Current approach: schools import students and shared guardian records, then prepare phone/code access through [class slips](class-parent-access-slips.md). An existing parent can request another child from the mobile app. This inbox reviews the link; it does not create a student or a second family account.
+Updated 2026-12-25. Schools import students and shared guardian records, then prepare phone/code access through [class slips](class-parent-access-slips.md). An existing parent can request another child from the mobile app. This inbox reviews the link; it does not create a student or a second family account.
 
 ## Current workflow
 
@@ -18,17 +18,17 @@ Students not yet registered must be added through school administration first. T
 
 Decisions, link changes, audit entries, an in-app notification and the durable push outbox are written transactionally. Approval notifications now describe a child link, not replacement credentials. No SMS verification is claimed; administrators verify identity and guardianship using school records.
 
-Push uses the existing Expo integration. Retries and registered-device handling remain unchanged. A failed transaction must not leave a child linked without its decision. Existing children stay accessible when a request for another child is refused. Revoking the last approved child still follows the existing access-removal policy; it is distinct from refusing an additional link.
+Push uses the existing Expo integration. Decisions trigger delivery, with retries from the cron and parent-device flows. Opening or refreshing the administrator inbox only reads data. A failed transaction must not leave a child linked without its decision. Existing children stay accessible when a request for another child is refused. Revoking the last approved child still follows the existing access-removal policy; it is distinct from refusing an additional link.
 
 ## Missing database tables
 
 The earlier production handoff recorded missing ParentAccessRequest. The inbox now explicitly renders `SCHEMA_REQUIRED` rather than crashing or presenting missing tables as zero requests. Other database failures are not converted into a successful empty inbox. The mobile submission endpoint returns a JSON 503 for this known schema gap; administrator decisions fail without committing links when the required tables are unavailable.
 
-Prepared repair: [20261120110000_repair_parent_child_link_requests](../prisma/migrations/20261120110000_repair_parent_child_link_requests/migration.sql).
+Applied repair on 2026-12-25 — [20261120110000_repair_parent_child_link_requests](../prisma/migrations/20261120110000_repair_parent_child_link_requests/migration.sql).
 
 This additive transaction creates missing request/outbox tables, indexes and foreign keys, preserves existing parent columns and records, enables RLS, and revokes direct anon/authenticated REST access. It deliberately does not modify students, guardian links or passwords. It does not reconcile every possible partially installed schema.
 
-For deployment, inspect the target schema and migration history first. The original `20261016120000_parent_access_approval` also adds parent columns and MobileRateLimit; parts were previously repaired manually. Do not blindly rerun that SQL or mark it applied without checking every statement. A maintainer must reconcile the history and apply the relevant reviewed repair to the intended database. This change prepares the repair; it does not establish that production received it.
+Production already had the parent columns and MobileRateLimit. The original approval migration was marked applied even though both child-link tables were missing. After rehearsing the repair locally, we applied the targeted migration through Supabase, verified the tables and permissions, and recorded the repair with Prisma. No other migrations ran. Check the actual schema and history before repairing another environment.
 
 ## Code map
 
@@ -40,8 +40,7 @@ For deployment, inspect the target schema and migration history first. The origi
 - Parent submission: `src/app/api/mobile/students/route.ts`.
 - Notifications: `src/lib/parentAccessNotifications.ts`.
 
-## Verification boundary
+## Verification on 2026-12-25
 
-The 2026-11-20 change received TypeScript and targeted static review. No test suite, browser/mobile live flow, production migration, account activation or notification delivery was run for this change, following the user's preference to perform testing themselves. Existing mocked test expectations were maintained for the guarded account update and new notification wording; they were not executed.
-
-Historical test reports for the earlier self-registration flow are not acceptance evidence for this revised inbox. Live acceptance and schema application remain separate release steps.
+- On a disposable database, the same repair restored a missing inbox and preserved a pending request on reapplication. Local tests covered the complete review lifecycle, a second school and a linked sibling.
+- Horizon had an empty pending queue. Its dashboard badge, inbox, filters, history and search worked after the repair. Live approvals, revocations and push delivery were deliberately excluded.

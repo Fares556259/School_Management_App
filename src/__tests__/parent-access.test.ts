@@ -7,6 +7,7 @@ import { POST as adminDecision } from '../app/api/admin/parent-access/route';
 import { authenticateMobileRequest, generateToken, generateStudentClaimToken } from '../lib/mobileAuth';
 import { reviewAccessRequest, submitAccessRequest, ParentAccessError } from '../lib/parentAccess';
 import { getParentAccessAdmin } from '../lib/parentAccessAdmin';
+import { countPendingParentRequests, getParentAccessInboxData } from '../lib/parentAccessInbox';
 import { flushAccessNotifications } from '../lib/parentAccessNotifications';
 import { checkPersistentRateLimit } from '../lib/mobileRateLimit';
 import { POST as signup } from '../app/api/mobile/auth/route';
@@ -167,6 +168,39 @@ async function main() {
     assert.equal(await getParentAccessAdmin(async () => null), null);
     assert.equal(await getParentAccessAdmin(async () => ({ id: 'teacher-a' })), null);
     assert.equal((await getParentAccessAdmin(async () => ({ id: 'admin-a' })))?.schoolId, 'school-a');
+
+    // Simulate the partially migrated database and a refresh after the repair.
+    const scope = { schoolId: 'school-a', parent: { schoolId: 'school-a' }, student: { schoolId: 'school-a' } };
+    let failure: unknown = { code: 'P2021', meta: { table: 'public.ParentAccessRequest' } };
+    replace(prisma.parentAccessRequest, 'count', async ({ where }: any) => {
+      assert.deepEqual(where, { ...scope, status: 'PENDING' });
+      if (failure) throw failure;
+      return 0;
+    });
+    replace(prisma.parentAccessRequest, 'findMany', async ({ where }: any) => {
+      assert.deepEqual(where, { ...scope, status: 'PENDING' });
+      return [];
+    });
+    replace(prisma.parentAccessRequest, 'groupBy', async ({ where }: any) => {
+      assert.deepEqual(where, scope);
+      return [];
+    });
+    replace(prisma.class, 'findMany', async ({ where }: any) => {
+      assert.deepEqual(where, { schoolId: 'school-a' });
+      return [{ id: 1, name: '1A' }];
+    });
+    assert.equal((await getParentAccessInboxData('school-a')).unavailable, 'SCHEMA_REQUIRED');
+    await assert.rejects(async () => countPendingParentRequests('school-a'), { code: 'P2021' });
+    failure = { code: 'P2022', meta: { column: 'ParentAccessRequest.status' } };
+    assert.equal((await getParentAccessInboxData('school-a')).unavailable, 'SCHEMA_REQUIRED');
+    failure = { code: 'P2021', meta: { table: 'public.UnrelatedTable' } };
+    await assert.rejects(getParentAccessInboxData('school-a'), { code: 'P2021' });
+    failure = null;
+    const restored = await getParentAccessInboxData('school-a');
+    assert.equal(restored.unavailable, undefined);
+    assert.equal(restored.total, 0);
+    assert.equal(restored.total, await countPendingParentRequests('school-a'));
+    assert.deepEqual(restored.classes, [{ id: 1, name: '1A' }]);
 
     // Even an active parent cannot ask for another child’s targeted announcements.
     parentStatus = 'ACTIVE';

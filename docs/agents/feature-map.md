@@ -14,7 +14,7 @@ Paths are relative to the web repository root. Follow actual imports before edit
 | Parent slips | `src/app/(dashboard)/list/classes/[id]/parent-access/` | `src/lib/parentSlipCode.ts`; admin-only generation; private code handling |
 | Parent account directory | `src/app/(dashboard)/list/parents/` | Shared parent ID links all siblings |
 | Phone lookup / sign-in | `src/app/api/mobile/login/route.ts`, `auth/route.ts` | `src/lib/parentAccess.ts`, `mobileAuth.ts`, `mobileRateLimit.ts` |
-| Parent child-link review | `src/lib/parentAccessAdmin.ts`, `parentAccessInbox.ts`, `parentAccess.ts` | Existing-child links; sibling context; parentAccessSchema.ts; request/outbox repair migration pending |
+| Parent child-link review | `src/lib/parentAccessAdmin.ts`, `parentAccessInbox.ts`, `parentAccess.ts` | Existing-child links; sibling context; parentAccessSchema.ts; request/outbox repair applied on 2026-12-25, shared badge and list scope in parentAccessInbox.ts |
 | Data authorization | `src/lib/studentProfile.ts`, `school.ts`, `role.ts` | Server-owned active admin + school membership |
 | Database evolution | `prisma/schema.prisma`, `prisma/migrations/` | Generate Client and apply migrations are separate operations |
 | Student billing / payment window | `src/lib/studentBilling.ts`, `src/app/api/admin/student-billing/route.ts`, student `StudentBillingModal.tsx` | Five billing tables restored in production 2026-11-22; see docs/student-billing-repair.md; Prisma history still needs reconciliation |

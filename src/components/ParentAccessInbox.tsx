@@ -39,7 +39,6 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
   }, [saving]);
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(false);
-  const dataCache = useRef(new Map<string, Inbox>([['PENDING|||1', initialData]]));
   const unavailableRef = useRef(initialData.unavailable);
   unavailableRef.current = data.unavailable;
   const pendingCountRef = useRef(initialData.counts.PENDING || 0);
@@ -50,32 +49,28 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
   const load = useCallback(async (quiet = false, includeMeta = false) => {
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
-    const key = `${status}|${classId}|${query}|${page}`;
-    const cached = dataCache.current.get(key);
-    if (!quiet && cached) {
-      setData(previous => ({ ...cached, counts: previous.counts, classes: previous.classes }));
-      setRefreshing(true);
-    } else if (quiet) setRefreshing(true);
-    else setLoading(true);
+    if (quiet) setRefreshing(true);
+    else {
+      // A previous tab's rows must never acquire the next tab's review actions.
+      setLoading(true);
+      setSelected([]);
+      setData(previous => ({ ...previous, requests: [], total: 0 }));
+    }
     try {
       const params = new URLSearchParams({ status, classId, q: query, page: String(page), meta: includeMeta ? '1' : '0' });
       const response = await fetch(`/api/admin/parent-access?${params}`, { signal: abort.signal, cache: 'no-store' });
       if (response.redirected || response.status === 401) { setSessionRequired(true); throw new Error('session'); }
       if (!response.ok) throw new Error('load');
       const next: Inbox = await response.json();
-      setData(previous => {
-        const merged = {
-          ...next,
-          counts: Object.keys(next.counts).length ? next.counts : previous.counts,
-          classes: next.classes.length ? next.classes : previous.classes,
-        };
-        dataCache.current.set(key, merged);
-        return merged;
-      });
+      if (abort.signal.aborted) return;
+      // Empty metadata on a full refresh means zero requests or classes. Only
+      // the lightweight filter response deliberately omits these values.
+      setData(previous => includeMeta || next.unavailable ? next
+        : { ...next, counts: previous.counts, classes: previous.classes });
       setLastUpdatedAt(new Date(next.fetchedAt)); setError(''); setSessionRequired(false);
       setSelected(prev => prev.filter(id => next.requests.some(r => r.id === id && !r.conflicting && r.status === 'PENDING')));
     } catch (e) { if (!abort.signal.aborted) setError(e instanceof Error && e.message === 'session' ? c.sessionExpired : c.loadError); }
-    finally { if (!abort.signal.aborted) { setLoading(false); setRefreshing(false); } }
+    finally { if (controller.current === abort) { controller.current = null; setLoading(false); setRefreshing(false); } }
   }, [status, classId, query, page, c.loadError, c.sessionExpired]);
   useEffect(() => {
     if (mounted.current) void load();
@@ -84,13 +79,14 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
     // Poll only the inexpensive pending counter. A full inbox refresh performs
     // several joined queries and used to run every 30 seconds even while an
     // administrator was reading an already processed tab.
+    let active = true;
     const poll = async () => {
-      if (document.hidden || controller.current?.signal.aborted || unavailableRef.current) return;
+      if (document.hidden || controller.current || unavailableRef.current) return;
       try {
         const response = await fetch('/api/admin/parent-access?summary=1', { cache: 'no-store' });
         if (!response.ok) return;
         const summary: { pending?: number } = await response.json();
-        if (!Number.isFinite(summary.pending)) return;
+        if (!active || controller.current || !Number.isFinite(summary.pending)) return;
         const pending = Number(summary.pending);
         const changed = pending !== pendingCountRef.current;
         if (changed && status === 'PENDING') void load(true, true);
@@ -100,7 +96,7 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
       }
     };
     const timer = setInterval(() => void poll(), 60_000);
-    return () => { clearInterval(timer); controller.current?.abort(); };
+    return () => { active = false; clearInterval(timer); controller.current?.abort(); };
   }, [load, status]);
   const openDecision = (action: Decision['action'], entries: Entry[]) => { setDetails(null); setDecision({ action, entries }); setReason(''); setConfirmed(false); setSaveError(''); };
   const save = async () => {
@@ -121,7 +117,6 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
       const succeeded = result.results.filter((item: { success: boolean }) => item.success);
       const succeededIds = new Set(succeeded.map((item: { requestId: string }) => item.requestId));
       const destination = decision.action === 'APPROVE' ? 'APPROVED' : decision.action === 'REJECT' ? 'REJECTED' : 'REVOKED';
-      dataCache.current.clear();
       setData(previous => {
         const counts = { ...previous.counts };
         decision.entries.forEach(entry => {
@@ -146,7 +141,7 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
   const primary = `${button} bg-brand-600 text-white hover:bg-brand-700`;
   const address = (value: string) => value.trim() && value.trim() !== 'Non renseignée' ? value.trim() : c.addressMissing;
   const person = (r: Entry) => `${r.parent.name} ${r.parent.surname}`;
-  const updatedLabel = `${c.updated} ${new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : locale, { hour: '2-digit', minute: '2-digit' }).format(lastUpdatedAt)}`;
+  const updatedLabel = `${c.updated} ${new Intl.DateTimeFormat(locale === 'ar' ? 'ar-TN' : locale, { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Tunis' }).format(lastUpdatedAt)}`;
   return <main dir={locale === 'ar' ? 'rtl' : 'ltr'} className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6 lg:p-8">
     <header className="flex flex-wrap items-start justify-between gap-4">
       <div><p className="text-xs font-bold tracking-[.16em] text-brand-600">{c.eyebrow}</p><h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink-900">{c.title}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-ink-500">{c.intro}</p></div>
@@ -175,7 +170,7 @@ export default function ParentAccessInbox({ initialData }: { initialData: Inbox 
         {selected.length > 0 && <button className={primary} onClick={() => openDecision('APPROVE', data.requests.filter(r => selected.includes(r.id)))}><Check size={17} />{c.batch} ({selected.length})</button>}
       </div>}
       {error && <div role="alert" className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-rose-50 p-4 text-sm text-rose-800"><span>{error}</span>{sessionRequired && <a href="/sign-in" target="_blank" rel="noopener noreferrer" className={secondary}>{c.signInAgain}</a>}<button onClick={() => void load()} className={secondary}>{c.retry}</button></div>}
-      {!data.requests.length && !error ? <div className="px-6 py-16 text-center"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-brand-50 text-brand-600"><Users size={28} /></span><h2 className="mt-5 text-xl font-semibold text-ink-900">{!search && !classId && status === 'PENDING' ? c.empty : c.noResults}</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-ink-500">{!search && !classId && status === 'PENDING' ? c.emptyBody : c.noResultsBody}</p></div> : <div className={`divide-y divide-ink-100 transition-opacity ${loading ? 'opacity-60' : ''}`}>
+      {!data.requests.length && !error && !loading ? <div className="px-6 py-16 text-center"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-brand-50 text-brand-600"><Users size={28} /></span><h2 className="mt-5 text-xl font-semibold text-ink-900">{!search && !classId && status === 'PENDING' ? c.empty : c.noResults}</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-ink-500">{!search && !classId && status === 'PENDING' ? c.emptyBody : c.noResultsBody}</p></div> : <div className={`divide-y divide-ink-100 transition-opacity ${loading ? 'opacity-60' : ''}`}>
         {data.requests.map(r => <article key={r.id} className="p-4 sm:p-5">
           <div className="flex items-start gap-3">
             {status === 'PENDING' && <input aria-label={`${c.parent}: ${person(r)}`} type="checkbox" className="mt-4 h-4 w-4 shrink-0 accent-blue-600" disabled={r.conflicting} checked={selected.includes(r.id)} onChange={e => setSelected(prev => e.target.checked ? [...prev, r.id] : prev.filter(id => id !== r.id))} />}

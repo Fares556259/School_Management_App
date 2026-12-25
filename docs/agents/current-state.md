@@ -50,7 +50,7 @@ Still unverified: real parent credential preparation/login, user password change
 
 The administrator inbox at `/admin/parent-requests` now presents child-link requests for existing registered students, consistent with school-provisioned phone/code accounts. It shows the requesting parent's already linked children/classes. Submission remains pending until school approval and does not create student/parent records or transfer another parent's child. Approval preserves credentials and rejects activation of unavailable/suspended accounts. Refusing an additional-child request preserves ACTIVE account status; revoking the last approved child retains the previous access-removal policy.
 
-Missing ParentAccessRequest schema now produces an explicit unavailable state rather than a Server Component crash or misleading empty inbox. Added repair `20261120110000_repair_parent_child_link_requests` for request/outbox tables; prepared only, not applied. TypeScript/static checks performed; no test suite or live testing for this change. See [rollout notes](../parent-access-rollout.md).
+The request and delivery tables were restored in production on 2026-12-25. The inbox, badge and history now return data on the Horizon demo. A missing table still produces an explicit unavailable state. See [rollout notes](../parent-access-rollout.md).
 
 ## Production schema drift — important
 
@@ -66,7 +66,7 @@ Applied and verified in Supabase during this session:
 Schema findings and repair status (historical failures are not all still open):
 
 - StudentServiceAssignment: previously missing, restored with the 2026-11-22 billing repair. The student-list compatibility fallback remains in code.
-- ParentAccessRequest: child-link inbox displays a schema-required state until the corresponding schema is restored; the prepared repair is not confirmed applied.
+- ParentAccessRequest and ParentAccessDelivery were restored with the targeted November repair on 2026-12-25. Supabase schema checks and the Prisma migration record were verified.
 - StudentChargeCategory and Payment.overtimeHours: restored with the 2026-11-22 billing repair, together with StudentCharge, StudentChargePayment, StudentBillingReceipt and Payment.overtimeRate. See the billing section below.
 - Payment.overtimeFixedAmount: read-only checks on 2026-12-05 confirmed the missing production column blocks the partial tuition collection action before its write. Migration `20261106140000_teacher_overtime_fixed_amount` exists and remains unapplied in the verified database.
 
@@ -128,7 +128,7 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 
 2026-12-25 — The published web dashboard includes an admin-only Hnia launcher, a navigation link and a shared chat view at /list/assistant. The panel retains its draft when dismissed. History is scoped to this admin, school and month. Web decisions use the same server proposal and review flow as mobile. Dashboard sign-in, the panel, the class shortcut and a saved conversation were checked in the isolated demo.
 
-2026-12-25 — The follow-up web release adds reviewed voice drafts, suggested replies, actionable rosters and editable finance, class and enrollment proposals. Explicit confirmation stays server-side. Verified both production domains and the Horizon demo with a synthetic French voice note, suggestions, payment, expense and enrollment edits and cancellations. The short French voice follow-up needs a repeat check after promotion. The unrelated parent-access summary reported SCHEMA_REQUIRED. No schema, school-year or native binary changes.
+2026-12-25 — The follow-up web release adds reviewed voice drafts, suggested replies, actionable rosters and editable finance, class and enrollment proposals. Explicit confirmation stays server-side. Verified both production domains and the Horizon demo with a synthetic French voice note, suggestions, payment, expense and enrollment edits and cancellations. The short French voice follow-up needs a repeat check after promotion. The parent-access summary reported SCHEMA_REQUIRED before the subsequent inbox repair. No schema, school-year or native binary changes.
 
 2026-12-25 — The Hnia web page and panel now share a conversation view with history on demand. Class lists, cash, balances and attendance use structured reports. A monthly balance offers a reviewed payment for that exact period. A named payment without an amount still asks for the amount. Actions use the signed-in administrator’s latest verified read. Earlier text-only replies have presentation cleanup without retroactive controls. Check release status in the change log.
 
