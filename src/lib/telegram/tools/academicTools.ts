@@ -725,7 +725,10 @@ export async function createStudentTool(
     return { success: false, message: "Prénom, nom et sexe sont obligatoires.", summary: "Identité incomplète" };
   }
   const existingParent = args.parentNameOrPhone
-    ? await resolveParentByName(context.schoolId, args.parentNameOrPhone) : null;
+    ? context.actionId
+      ? await prisma.parent.findFirst({ where: { schoolId: context.schoolId, id: args.parentNameOrPhone }, select: { id: true } })
+      : await resolveParentByName(context.schoolId, args.parentNameOrPhone)
+    : null;
   if (args.parentNameOrPhone && !existingParent) {
     return { success: false, message: "Parent introuvable ou ambigu.", summary: "Parent introuvable" };
   }

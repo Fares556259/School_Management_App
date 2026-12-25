@@ -12,6 +12,11 @@ import { birthdayIssue } from '@/lib/agent/enrollmentValidation';
 import { outputText } from '@/lib/agent/outputLanguage';
 import { loadContinuation } from '@/lib/agent/continuation';
 import { prepareReviewedAction } from '@/lib/agent/actionContinuation';
+import { actionReviewFingerprint } from '@/lib/agent/actionReview';
+import { isActionExpired } from '@/lib/agent/actionPolicy';
+import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import { z } from 'zod';
 
 const messageSchema = z.object({
@@ -35,6 +40,9 @@ const decisionSchema = z.object({
       nationalId: z.string().trim().min(1).max(64).nullable(), birthday: z.string().max(32).nullable(),
       phone: z.string().trim().max(40).nullable().optional(), address: z.string().trim().max(250).nullable().optional(),
       customTuition: z.number().finite().nonnegative().nullable(),
+      tuitionOverrides: z.array(z.object({ period: z.string().max(16), amount: z.number().finite() }).strict()).max(10).optional(),
+      parentNameOrPhone: z.string().trim().min(1).max(160).nullable().optional(),
+      img: z.string().url().max(2048).nullable().optional(),
     }).strict(),
     z.object({ name: z.string().trim().min(1).max(100), capacity: z.number().int().positive() }).strict(),
     z.object({
@@ -144,8 +152,53 @@ export async function correctHniaEnrollment(id: string, locale: string) {
   return result.pendingConfirmation ? { card: result.pendingConfirmation, conversationId: result.conversationId, message: result.message } : null;
 }
 
-export async function getHniaWebClasses() {
+export async function searchHniaWebParents(search: string) {
+  const { schoolId } = await authorizedContext();
+  const text = z.string().trim().max(100).parse(search);
+  if (text.length < 2) return [];
+  const terms = text.split(/\s+/);
+  const parents = await prisma.parent.findMany({
+    where: { schoolId, AND: terms.map(term => ({ OR: [
+      { name: { contains: term, mode: 'insensitive' as const } },
+      { surname: { contains: term, mode: 'insensitive' as const } },
+      { phone: { contains: term } },
+    ] })) },
+    orderBy: [{ surname: 'asc' }, { name: 'asc' }], take: 10,
+    select: { id: true, name: true, surname: true, phone: true },
+  });
+  return parents.map(p => ({ id: p.id, label: [p.name, p.surname].join(' ').trim(), phone: p.phone }));
+}
+
+// Only accept photos for an owned, pending enrollment. Decode and strip metadata before storage.
+export async function uploadHniaEnrollmentPhoto(id: string, fingerprint: string, form: FormData) {
+  const { schoolId, adminId } = await authorizedContext();
+  const file = form.get('photo');
+  if (!(file instanceof File) || file.size < 1 || file.size > 4_000_000 ||
+      !['image/jpeg','image/png','image/webp'].includes(file.type)) return null;
+  const call = await prisma.aIToolCall.findFirst({
+    where: { id: z.string().max(128).parse(id), toolName: 'create_student', requiresConfirm: true, status: 'PENDING',
+      conversation: { adminId, status: 'ACTIVE', admin: { schoolId } } },
+    select: { arguments: true, createdAt: true },
+  });
+  if (!call || isActionExpired(call.createdAt) || actionReviewFingerprint(id, 'create_student', call.arguments) !== fingerprint) return null;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 40_000_000 });
+  const metadata = await image.metadata();
+  if (!['jpeg', 'png', 'webp'].includes(metadata.format)) return null;
+  const bytes = await image.rotate().resize(640, 640, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+  const bucket = createClient(url, key, { auth: { persistSession: false } }).storage.from('uploads');
+  const path = 'mobile/' + schoolId + '/admin/' + adminId + '/enrollment-photo/' + randomUUID() + '.jpg';
+  const { error } = await bucket.upload(path, bytes, { contentType: 'image/jpeg', upsert: false });
+  return error ? null : bucket.getPublicUrl(path).data.publicUrl;
+}
+
+export async function getHniaWebEnrollment(parentId?: string) {
   const { schoolId } = await authorizedContext();
   const classes = await prisma.class.findMany({ where: { schoolId }, orderBy: { name: 'asc' }, select: { name: true } });
-  return classes.map(row => row.name);
+  const parent = parentId ? await prisma.parent.findFirst({
+    where: { id: z.string().max(160).parse(parentId), schoolId }, select: { name: true, surname: true },
+  }) : null;
+  return { classes: classes.map(row => row.name), parent: parent ? [parent.name, parent.surname].join(' ').trim() : null };
 }

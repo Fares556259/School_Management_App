@@ -7,6 +7,9 @@ import jwt from 'jsonwebtoken';
 import { chromium, request } from 'playwright';
 import prisma from '../src/lib/prisma';
 import { generateToken } from '../src/lib/mobileAuth';
+import sharp from 'sharp';
+import { enrollmentPeriods } from '../src/lib/studentTuitionSchedule';
+import { studentTuitionForMonth } from '../src/lib/tuitionPolicy';
 import { schoolDate } from '../src/lib/agent/dataAccuracy';
 
 const database = new URL(process.env.DATABASE_URL ?? 'postgresql://invalid/invalid');
@@ -42,9 +45,16 @@ async function main() {
   const accessToken = jwt.sign({ sub: adminId, aud: 'authenticated', app_metadata: metadata }, randomBytes(32), { expiresIn: '1h' });
   const session = `base64-${Buffer.from(JSON.stringify({ access_token: accessToken, refresh_token: 'synthetic',
     expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: 'bearer', user })).toString('base64url')}`;
+  let uploads = 0;
+  const photoPath = '/storage/v1/object/uploads/mobile/' + schoolId + '/admin/' + adminId + '/enrollment-photo/';
   const auth = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/auth/v1/user' && req.headers.authorization === `Bearer ${accessToken}`) res.end(JSON.stringify(user));
+    if (req.method === 'POST' && req.url?.startsWith(photoPath) && req.url.endsWith('.jpg') &&
+        req.headers['content-type'] === 'image/jpeg' && req.headers.authorization === 'Bearer synthetic-storage') {
+      uploads++;
+      req.resume();
+      res.end(JSON.stringify({ Key: req.url }));
+    } else if (req.url === '/auth/v1/user' && req.headers.authorization === `Bearer ${accessToken}`) res.end(JSON.stringify(user));
     else { res.statusCode = 401; res.end(JSON.stringify({ message: 'Invalid synthetic session' })); }
   });
   await new Promise<void>(resolve => auth.listen(process.env.HNIA_BUILT_TEST === '1' ? 34981 : 0, '127.0.0.1', resolve));
@@ -53,7 +63,7 @@ async function main() {
   const server = spawn(process.execPath, ['./node_modules/next/dist/bin/next', process.env.HNIA_BUILT_TEST === '1' ? 'start' : 'dev', '-H', '127.0.0.1', '-p', String(port)], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${address.port}`,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic-key', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-key',
-      SUPABASE_SERVICE_ROLE_KEY: '', GEMINI_API_KEY: '', GOOGLE_API_KEY: '', OPENAI_API_KEY: '',
+      SUPABASE_SERVICE_ROLE_KEY: 'synthetic-storage', GEMINI_API_KEY: '', GOOGLE_API_KEY: '', OPENAI_API_KEY: '',
       ANTHROPIC_API_KEY: '', TELEGRAM_BOT_TOKEN: '', NEXT_TELEMETRY_DISABLED: '1' },
     stdio: ['ignore', 'inherit', 'inherit'],
   });
@@ -153,6 +163,18 @@ async function main() {
       await panel.getByRole('button', { name: 'Annuler', exact: true }).click();
       await panel.getByText('Annulée', { exact: true }).waitFor();
       assert.equal(await prisma.payment.count({ where: { schoolId } }), 1, 'Edited and cancelled payment must not write');
+      await panel.getByRole('button', {name:'Nouveau Chat',exact:true}).click();
+      await draft.fill("nheb n9ayed eleve jdid");
+      await draft.press("Enter");
+      await panel.getByRole('button', {name:'Compléter la fiche'}).click();
+      const formDialog = page.getByRole('dialog', { name: /Ajouter Élève/ });
+      await formDialog.getByRole('textbox', { name: 'Prénom', exact: true }).fill('Test');
+      assert.equal(await formDialog.getByRole('region', {name:'Tarifs par mois'}).getByRole('checkbox').count(), 10);
+      await formDialog.getByRole('button', {name:'Retour',exact:true}).click();
+      await formDialog.waitFor({state:"hidden"});
+      await panel.getByRole('button', {name:'Annuler',exact:true}).click();
+      await panel.getByText('Annulée', {exact:true}).waitFor();
+      console.log('Panel enrollment and return passed');
       await page.keyboard.press('Escape');
       await page.getByRole('link', { name: 'Hnia', exact: true }).click();
       await page.waitForURL('**/list/assistant');
@@ -203,8 +225,8 @@ async function main() {
       await confirm.waitFor();
       await page.getByRole('button', { name: 'Modifier', exact: true }).click();
       assert.equal(await confirm.count(), 0, 'Cannot confirm while editing');
-      assert.equal(await page.getByLabel('Prénom', { exact: true }).inputValue(), 'Sami');
-      await page.getByLabel('Nom de famille', { exact: true }).fill('Synthetic');
+      assert.equal(await page.getByRole('textbox', { name: 'Prénom', exact: true }).inputValue(), 'Sami');
+      await page.getByRole('textbox', { name: 'Nom de famille', exact: true }).fill('Synthetic');
       await page.getByRole('combobox', { name: 'Sexe', exact: true }).selectOption('MALE');
       await page.getByRole('combobox', { name: 'Classe', exact: true }).selectOption(group.name);
       await page.getByLabel('Identifiant unique', { exact: true }).fill('00123000');
@@ -477,7 +499,8 @@ async function main() {
       await english.press('Enter');
       await log.getByText('What is the student’s first name?', { exact: true }).waitFor();
       await log.getByRole('button', { name: 'Complete details' }).click();
-      const field = (name: string) => log.locator('[name="' + name + '"]');
+      const editor = page.getByRole('dialog', { name: /Add.*Student/i });
+      const field = (name: string) => editor.locator('[name="' + name + '"]');
       assert.equal(await field('name').inputValue(), '');
       assert.equal(await field('surname').inputValue(), '');
       await field('name').fill('Synthetic');
@@ -485,24 +508,72 @@ async function main() {
       await field('className').selectOption('1B');
       await field('sex').selectOption('MALE');
       await field('nationalId').fill('000370');
+      assert(await field('customTuition').isDisabled());
+      const special = editor.getByRole('checkbox', { name: 'Special Tuition Rate' });
+      await special.check();
       await field('customTuition').fill('12');
+      const guardianId = randomUUID();
+      for (const [tenant, surname, id] of [[schoolId, 'Local', guardianId], [another, 'Foreign', randomUUID()]]) {
+        await prisma.parent.create({ data: { id, schoolId: tenant, name: 'Guardian', surname,
+          username: id, phone: id, address: '' } });
+      }
+      await field('parentSearch').fill('Guardian');
+      const parentChoice = editor.getByRole('button', { name: /Guardian Local/ });
+      await parentChoice.waitFor();
+      assert.doesNotMatch(await editor.innerText(), /Guardian Foreign/);
+      await parentChoice.click();
+      const photo = await sharp({ create: { width: 48, height: 48, channels: 3, background: '#246' } }).png().toBuffer();
+      await field('img').setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: photo });
+      await editor.getByRole('button', { name: 'Remove photo' }).waitFor();
+      const months = editor.getByRole('region', { name: 'Monthly tuition' }).getByRole('checkbox');
+      const periods = enrollmentPeriods();
+      assert.equal(await months.count(), 10);
+      await months.first().check();
+      await field('fee-' + periods[0]).fill('0');
+      await months.nth(1).check();
+      await field('fee-' + periods[1]).fill('25');
+      await months.last().check();
+      await field('fee-' + periods[9]).fill('42,125');
       const usedPhone = '00' + parseInt(suffix.slice(0, 8), 16).toString().padStart(10, '0');
       await field('phone').fill(usedPhone);
       const tomorrow = new Date(Date.parse(schoolDate()) + 86400000).toISOString().slice(0, 10);
-      const review = log.getByRole('button', { name: 'Review changes', exact: true });
+      const review = editor.getByRole('button', { name: 'Review changes', exact: true });
       const approve = log.getByRole('button', { name: 'Confirm', exact: true });
       await field('birthday').fill(tomorrow);
-      await log.getByRole('alert').filter({ hasText: /in the future/ }).waitFor();
+      await editor.getByRole('alert').filter({ hasText: /in the future/ }).waitFor();
       assert(await review.isDisabled());
       assert.equal(await approve.count(), 0);
       await page.setViewportSize({ width: 390, height: 844 });
-      assert(await log.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Enrollment overflows the chat');
+      assert(await editor.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'Enrollment overflows the dialog');
       await page.setViewportSize({ width: 1440, height: 900 });
       await field('birthday').fill('');
+      await field('fee-' + periods[9]).fill('42.1234');
+      await review.click();
+      await editor.getByRole('alert').filter({ hasText: /three decimal/ }).waitFor();
+      assert.equal(uploads, 0);
+      await field('fee-' + periods[9]).fill('42,125');
       await review.click();
       await approve.waitFor();
       await idle.waitFor();
       assert.match(await log.innerText(), /Monthly tuition/);
+      assert.equal(uploads, 1);
+      assert.match(await log.innerText(), /Guardian Local/);
+      assert(!((await log.innerText()).includes(guardianId)));
+      await log.getByText('0 DT', { exact: true }).waitFor();
+      await log.getByText('42.125 DT', { exact: true }).waitFor();
+      await log.getByRole('button', { name: 'Edit', exact: true }).click();
+      assert(await special.isChecked());
+      assert(await months.first().isChecked());
+      assert.equal(await field('fee-' + periods[9]).inputValue(), '42.125');
+      await special.uncheck();
+      await months.nth(1).uncheck();
+      await review.click();
+      await approve.waitFor();
+      await idle.waitFor();
+      assert.equal(await log.getByText('25 DT', { exact: true }).count(), 0);
+      assert.equal(await log.getByText('12 DT', { exact: true }).count(), 0);
+      await log.getByText('Default', { exact: true }).waitFor();
+      await log.getByText('0 DT', { exact: true }).waitFor();
       assert.doesNotMatch(await log.innerText(), /MALE|Naissance|Non renseigné|Nom & Prénom/);
       const registrations = () => prisma.student.findMany({ where: { schoolId, surname: 'Enrollment' },
         select: { name: true, sex: true, classId: true, birthday: true, nationalId: true, customTuition: true, phone: true } });
@@ -532,9 +603,12 @@ async function main() {
       await field('nationalId').fill('000369');
       await field('birthday').fill('2016-02-29');
       await review.click();
-      await log.getByRole('alert').filter({ hasText: /already in use/ }).waitFor();
+      await editor.getByRole('alert').filter({ hasText: /already in use/ }).waitFor();
       assert.equal(await field('birthday').inputValue(), '2016-02-29');
-      assert.equal(await field('customTuition').inputValue(), '12');
+      assert(await field('customTuition').isDisabled());
+      await special.check();
+      await field('customTuition').fill('12');
+      assert.equal(await field('fee-' + periods[0]).inputValue(), '0');
       assert.equal(await field('className').inputValue(), '1B');
       await field('nationalId').fill('000370');
       await review.click();
@@ -545,8 +619,9 @@ async function main() {
       await prisma.student.create({ data: { id: randomUUID(), username: randomUUID(), schoolId: another, levelId: otherLevel.id,
         name: 'Foreign', surname: 'Private', sex: 'FEMALE', phone: usedPhone, bloodType: '', address: '' } });
       await approve.click();
-      await log.getByRole('alert').filter({ hasText: /number cannot be used/ }).waitFor();
-      assert.doesNotMatch(await log.innerText(), /Foreign|Private/);
+      await editor.getByRole('alert').filter({ hasText: /number cannot be used/ }).waitFor();
+      assert.doesNotMatch(await editor.innerText(), /Foreign|Private/);
+      assert.doesNotMatch(await page.locator('[role="log"]').innerText(), /Foreign|Private/);
       assert.deepEqual(await registrations(), []);
       assert.equal(await field('nationalId').inputValue(), '000370');
       assert.equal(await field('birthday').inputValue(), '2016-02-29');
@@ -559,9 +634,29 @@ async function main() {
       await idle.waitFor();
       assert.deepEqual(await registrations(), [{ name: 'Synthetic', sex: 'MALE', classId: parallel.id,
         birthday: new Date('2016-02-29T00:00:00Z'), nationalId: '000370', customTuition: 12, phone: null }]);
+      const enrolled = await prisma.student.findFirstOrThrow({ where: { schoolId, surname: 'Enrollment' } });
+      assert.equal(enrolled.parentId, guardianId);
+      assert(enrolled.img?.includes('/enrollment-photo/') && enrolled.img.endsWith('.jpg'));
+      assert.equal(uploads, 1);
+      assert.deepEqual(enrolled.tuitionOverrides, { [periods[0]]: 0, [periods[9]]: 42.125 });
+      assert.equal(studentTuitionForMonth(enrolled, 9, Number(periods[0].slice(0, 4)), true), 0);
+      assert.equal(studentTuitionForMonth(enrolled, 10, Number(periods[1].slice(0, 4))), 12);
+      assert.equal(studentTuitionForMonth(enrolled, 6, Number(periods[9].slice(0, 4)), true), 42.125);
       assert.equal((await prisma.aIToolCall.findUniqueOrThrow({ where: { id: failedCard.toolCallId } })).status, 'FAILED');
       assert.equal(await recover.count(), 0);
       console.log(JSON.stringify({ check: 'enrollment_validation_recovery_and_confirmation', result: 'passed' }));
+      await page.goto(baseURL + '/list/students', {waitUntil:'networkidle'});
+      await page.getByRole('button', {name:/Add New Student/i}).first().click();
+      const add = page.getByRole('dialog', {name:/Add New Student/i});
+      const rateChecks = add.getByRole('region', {name:'Monthly tuition'}).getByRole('checkbox');
+      await rateChecks.first().waitFor();
+      assert.equal(await rateChecks.count(),10);
+      await rateChecks.first().check();
+      await add.locator('[name="fee-'+periods[0]+'"]').fill('0');
+      await rateChecks.first().uncheck();
+      await page.keyboard.press('Escape');
+      await add.waitFor({state:'hidden'});
+      console.log('Regular student modal shared monthly fee controls passed');
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

@@ -11,6 +11,7 @@ import { cleanTelegramFormattingForMobile } from "./mobileFormatting";
 import { prepareConfirmedArguments, isActionExpired, requiresActionConfirmation } from "./actionPolicy";
 import { actionReviewFingerprint, sameActionArguments } from './actionReview';
 import { buildActionCardMetadata } from './actionCards';
+import { validEnrollmentSchedule } from '../studentTuitionSchedule';
 import { birthdayIssue, birthdayMessage, validTuition } from './enrollmentValidation';
 import { outputText } from './outputLanguage';
 import { prepareExpenseReversal } from './expenseReversal';
@@ -116,6 +117,10 @@ async function confirmAction(params: {
       'Indiquez un tarif entre 0 et 1 000 000 DT avec trois décimales au maximum.',
       'Enter tuition from 0 to 1,000,000 DT with up to three decimal places.',
       'أدخل معلومًا بين 0 و1,000,000 دينار بثلاث منازل عشرية على الأكثر.'), 'customTuition');
+    if (args.tuitionOverrides !== undefined && !validEnrollmentSchedule(args.tuitionOverrides)) return invalid(outputText(language,
+      'Vérifiez les mois et leurs tarifs. Chaque mois de l’année scolaire ne peut apparaître qu’une fois.',
+      'Check the amounts and select each month of this school year only once.',
+      'راجع المبالغ واختر كل شهر من السنة الدراسية مرة واحدة فقط.'), 'tuitionOverrides');
     if (args.nationalId?.trim() && await prisma.student.findFirst({
       where: { schoolId, nationalId: args.nationalId.trim() }, select: { id: true },
     })) return enrollmentConflict('nationalId', language);
@@ -124,9 +129,18 @@ async function confirmAction(params: {
     })) return enrollmentConflict('phone', language);
     if (args.className && !await resolveClassByName(schoolId, args.className))
       return invalid(outputText(language, 'Choisissez une classe de votre établissement.', 'Select a class at this school.', 'اختر قسمًا من هذه المدرسة.'), 'className');
-    if (updatedArgs?.parentNameOrPhone && !await prisma.parent.findFirst({
-      where: { id: args.parentNameOrPhone, schoolId }, select: { id: true },
-    })) return invalid(outputText(language, 'Choisissez un parent de votre établissement.', 'Select a parent at this school.', 'اختر وليًّا من هذه المدرسة.'), 'parentNameOrPhone');
+    if (updatedArgs && Object.hasOwn(updatedArgs, 'parentNameOrPhone')) {
+      // Replacing or removing a guardian must never create one from an obsolete phone.
+      delete args.parentPhone;
+      delete args.parentName;
+    }
+    if (args.parentNameOrPhone) {
+      const parent = await prisma.parent.findFirst({
+        where: { id: args.parentNameOrPhone, schoolId }, select: { name: true, surname: true },
+      });
+      if (!parent) return invalid(outputText(language, 'Choisissez un parent de votre établissement.', 'Select a parent at this school.', 'اختر وليًّا من هذه المدرسة.'), 'parentNameOrPhone');
+      args.parentName = [parent.name, parent.surname].join(' ').trim();
+    }
     if (updatedArgs?.img) {
       const origin = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, '');
       const prefix = `${origin}/storage/v1/object/public/uploads/mobile/${schoolId}/admin/${adminId}/enrollment-photo/`;

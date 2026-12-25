@@ -195,7 +195,12 @@ export default function SnapAssistant({
 
   function decide(card: ActionCardData, action: "confirm" | "cancel", updatedArgs?: HniaEdits, validation?: (issue: EnrollmentIssue) => void) {
     void run(tr("Vérification…", "Checking…", "جارٍ التحقق…"), async () => {
-      const result = await decideHniaWebAction({ toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action, updatedArgs, language: locale });
+      const result = await decideHniaWebAction({ toolCallId: card.toolCallId, reviewFingerprint: card.reviewFingerprint, action, updatedArgs, language: locale }).catch(error => {
+        if (!updatedArgs || !validation) throw error;
+        validation({ field: "form", message: tr("Vérification impossible. Réessayez.", "Review unavailable. Please retry.", "تعذرت المراجعة. أعد المحاولة.") });
+        return null;
+      });
+      if (!result) return;
       const revised = "proposal" in result && result.proposal ? result.proposal : undefined;
       const state = "actionStatus" in result ? result.actionStatus : undefined;
       const next = messages.map(message => {
@@ -204,7 +209,7 @@ export default function SnapAssistant({
           item.toolCallId !== card.toolCallId ? item : revised ?? { ...item, status: state ?? item.status }) };
       });
       if (state === "PENDING" && !revised && !result.success) {
-        if (validation && "field" in result && result.field) validation({ field: result.field, message: result.message });
+        if (validation) validation({ field: "field" in result && result.field || "form", message: result.message });
         else setError(result.message);
         return;
       }

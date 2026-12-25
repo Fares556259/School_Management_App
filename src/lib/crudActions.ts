@@ -17,7 +17,7 @@ import { getStudentAdminSchool, normalizeStudentNationalId } from "./studentProf
 import bcrypt from "bcryptjs";
 import { generateTemporaryParentPassword } from "./temporaryPassword";
 import {ensureAnnualRegistration,syncStudentCharges} from './studentCharges';
-import { getSchoolYearMonths, MONTHS } from './dateUtils';
+import { validEnrollmentSchedule } from './studentTuitionSchedule';
 
 // Runtime allowlists prevent caller-supplied tenant IDs and nested Prisma writes.
 function editableFields(data: any, keys: string[]): any {
@@ -297,15 +297,10 @@ export const createStudent = async (data: {
   try {
     const schoolId = await getStudentAdminSchool();
     const nationalId = normalizeStudentNationalId(data.nationalId) ?? null;
-    const allowedPeriods = new Set(getSchoolYearMonths().map((label) => {
-      const [name, year] = label.split(' ');
-      return `${year}-${String(MONTHS.indexOf(name) + 1).padStart(2, '0')}`;
-    }));
     const tuitionOverrides = data.tuitionOverrides ?? {};
-    if (Object.entries(tuitionOverrides).some(([period, amount]) =>
-      !allowedPeriods.has(period) || typeof amount !== 'number' || !Number.isFinite(amount) ||
-      amount < 0 || amount > 1000000 || Math.abs(amount * 1000 - Math.round(amount * 1000)) > 0.00001
-    )) throw new Error('Invalid monthly tuition schedule.');
+    if (!validEnrollmentSchedule(Object.entries(tuitionOverrides).map(([period, amount]) => ({ period, amount })))) {
+      throw new Error('Invalid monthly tuition schedule.');
+    }
     const id = crypto.randomUUID();
 
     // Auto-fetch levelId from class or resolve DB level PK

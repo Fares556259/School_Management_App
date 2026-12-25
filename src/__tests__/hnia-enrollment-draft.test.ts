@@ -2,10 +2,29 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { enrollmentQuestion, startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft';
 import { birthdayIssue, birthdayMessage, validTuition } from '../lib/agent/enrollmentValidation';
+import { enrollmentPeriods, parseTuition, validEnrollmentSchedule } from '../lib/studentTuitionSchedule';
 import { enrollmentFields } from '../lib/agent/enrollmentFields';
 import { schoolDate } from '../lib/agent/dataAccuracy';
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
 import { getNamedPaymentDraft } from '../lib/agent/paymentDraft';
+
+test('school-year tuition retains free months, decimal dinars and only one rate per period', () => {
+  const old = enrollmentPeriods(new Date('2026-06-30T22:59:00Z'));
+  const next = enrollmentPeriods(new Date('2026-06-30T23:00:00Z'));
+  assert.equal(old.at(-1), '2026-06');
+  assert.equal(next[0], '2026-09');
+  assert.equal(next.at(-1), '2027-06');
+  assert.equal(parseTuition('0'), 0);
+  assert.equal(parseTuition(' 130,125 '), 130.125);
+  for (const raw of ['', ' ', '-0.1', '0.0001', '1e3', '1000001', '2,3,4']) assert.equal(parseTuition(raw), null);
+  const period = enrollmentPeriods()[0];
+  const free = { period, amount: 0 };
+  assert(validEnrollmentSchedule([free]));
+  assert(!validEnrollmentSchedule([free, free]));
+  assert(!validEnrollmentSchedule([{ period: '2001-09', amount: 40 }]));
+  assert(!validEnrollmentSchedule([{ period, amount: -1 }]));
+  assert.deepEqual(enrollmentFields({ tuitionOverrides: [free] }, 'fr').at(-1), { label: 'Tarif septembre ' + period.slice(0, 4), value: '0 DT' });
+});
 
 test('opening a new enrollment in Derja never guesses a student name', () => {
   for (const phrase of ['bech n9Ayed eleve jdid', 'nheb nqayyed une élève jdida', 'Bch n9ayed tlmid jdid']) {

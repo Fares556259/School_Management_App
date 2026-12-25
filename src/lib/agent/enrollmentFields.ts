@@ -1,3 +1,4 @@
+import { tuitionMonthLabel } from '../studentTuitionSchedule';
 import { outputText } from './outputLanguage';
 
 export function enrollmentFields(args: Record<string, any>, language?: string) {
@@ -15,7 +16,7 @@ export function enrollmentFields(args: Record<string, any>, language?: string) {
   add(tr('Classe', 'Class', 'القسم'), args.className || tr('Non assignée', 'Unassigned', 'بدون قسم'));
   add(tr('Niveau', 'Level', 'المستوى'), args.levelNumber);
   add(tr('Parent', 'Parent', 'الوليّ'), args.parentName);
-  if (args.parentNameOrPhone !== args.parentName) add(tr('Parent lié', 'Linked parent', 'الوليّ المرتبط'), args.parentNameOrPhone);
+  if (!args.parentName && args.parentNameOrPhone) add(tr('Parent lié', 'Linked parent', 'الوليّ المرتبط'), args.parentNameOrPhone);
   add(tr('Téléphone du parent', 'Parent phone', 'هاتف الوليّ'), args.parentPhone);
   add(tr('Téléphone élève', 'Student phone', 'هاتف التلميذ'), args.phone);
   add(tr('Adresse', 'Address', 'العنوان'), args.address);
@@ -23,7 +24,7 @@ export function enrollmentFields(args: Record<string, any>, language?: string) {
   add(tr('Frais mensuels', 'Monthly tuition', 'المعلوم الشهري'), args.customTuition != null
     ? args.customTuition + ' DT' : tr('Standard', 'Default', 'عادي'));
   for (const row of args.tuitionOverrides ?? []) {
-    add(tr('Tarif', 'Tuition', 'المعلوم') + ' ' + row.period, row.amount + ' DT');
+    add(tr('Tarif', 'Tuition', 'المعلوم') + ' ' + tuitionMonthLabel(row.period, language), row.amount + ' DT');
   }
   return rows;
 }

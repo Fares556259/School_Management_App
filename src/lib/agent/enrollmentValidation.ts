@@ -18,7 +18,4 @@ export function birthdayMessage(issue: 'future' | 'invalid', language?: string) 
       'Enter a valid birth date or leave it blank.', 'أدخل تاريخ ميلاد صحيحًا أو اترك الحقل فارغًا.');
 }
 
-export function validTuition(amount: number) {
-  return Number.isFinite(amount) && amount >= 0 && amount <= 1_000_000 &&
-    Math.abs(amount * 1000 - Math.round(amount * 1000)) < 0.00001;
-}
+export { validTuition } from '../studentTuitionSchedule';

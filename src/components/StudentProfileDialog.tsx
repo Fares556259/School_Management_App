@@ -5,7 +5,8 @@ import { UserRound, GraduationCap, Phone, Wallet, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
-export function StudentProfileDialog({ open, onOpenChange, mode, busy, restoreFocus, children }: {
+export function StudentProfileDialog({ open, onOpenChange, mode, busy, restoreFocus, children, container }: {
+  container?: HTMLElement | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: "create" | "update";
@@ -16,7 +17,7 @@ export function StudentProfileDialog({ open, onOpenChange, mode, busy, restoreFo
   const { t, locale } = useLanguage();
   return (
     <Dialog.Root open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <Dialog.Portal>
+      <Dialog.Portal container={container}>
         <Dialog.Overlay className="fixed inset-0 z-[100] bg-ink-950/45 backdrop-blur-[2px]" />
         <Dialog.Content onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }} dir={locale === "ar" ? "rtl" : "ltr"} className="ss-dialog fixed left-1/2 top-1/2 z-[101] flex max-h-[90dvh] w-[calc(100%-24px)] max-w-[760px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden focus:outline-none">
           <header className="flex shrink-0 items-start gap-3 border-b border-ink-200 px-5 py-5 sm:px-7">

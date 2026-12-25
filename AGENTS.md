@@ -136,3 +136,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Hnia web calendar cards, typed class refinements and multi-tab chat recovery. See [the change log](docs/agents/change-log.md) for release checks.
 
 2026-12-25 — Hnia student enrollment validation and safe draft correction. See [the change log](docs/agents/change-log.md) for verification and recovery limits.
+
+2026-12-25 — Hnia now uses the shared student profile dialog and monthly tuition grid. See [the change log](docs/agents/change-log.md) for confirmation behavior and verification.

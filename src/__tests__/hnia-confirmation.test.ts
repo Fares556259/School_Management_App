@@ -11,6 +11,7 @@ import { GET as history } from '../app/api/mobile/agent/history/route';
 import { POST as confirmRoute } from '../app/api/mobile/agent/confirm/route';
 import { generateToken } from '../lib/mobileAuth';
 import { NextRequest } from 'next/server';
+import { enrollmentPeriods } from '../lib/studentTuitionSchedule';
 import { actionReviewFingerprint } from '../lib/agent/actionReview';
 
 async function main() {
@@ -134,11 +135,21 @@ async function main() {
       if (where.phone === '00000000') return { id: 'existing-phone' };
       return where.nationalId === '00001' ? { id: 'already-enrolled' } : null;
     });
+    replace(prisma.parent, 'findFirst', async ({ where }: any) => {
+      assert.equal(where.schoolId, admin.schoolId);
+      return where.id === 'local' ? { name: 'Test', surname: 'Guardian' } : null;
+    });
+    const period = enrollmentPeriods()[0];
     for (const [updatedArgs, message] of [
       [{ birthday: '9999-12-31' }, /in the future/],
       [{ birthday: '2019-02-29' }, /valid birth date/],
       [{ nationalId: '00001' }, /already in use/],
       [{ customTuition: 1.0001 }, /three decimal/],
+      [{ tuitionOverrides: [{ period, amount: 0 }, { period, amount: 20 }] }, /each month/],
+      [{ tuitionOverrides: [{ period: '2001-10', amount: 1 }] }, /each month/],
+      [{ tuitionOverrides: [{ period, amount: 1.1234 }] }, /each month/],
+      [{ parentNameOrPhone: 'foreign' }, /at this school/],
+      [{ img: 'https://example.invalid/photo.jpg' }, /from the profile/],
       [{ phone: '00000000' }, /number cannot be used/],
     ] as const) {
       const invalid = await request({ updatedArgs, language: 'en' });
@@ -156,6 +167,14 @@ async function main() {
     assert('proposal' in corrected && corrected.proposal);
     assert.equal(record.status, 'PENDING');
     assert.deepEqual(record.arguments, identity);
+    record.arguments = { ...identity, parentName: 'Old', parentPhone: '1234' };
+    const withParent = await request({ updatedArgs: { parentNameOrPhone: 'local', customTuition: 0, tuitionOverrides: [{ period, amount: 0 }] } });
+    assert('proposal' in withParent && withParent.proposal);
+    assert.deepEqual(record.arguments, { ...identity, parentNameOrPhone: 'local', parentName: 'Test Guardian',
+      customTuition: 0, tuitionOverrides: [{ period, amount: 0 }] });
+    await request({ updatedArgs: { parentNameOrPhone: null, customTuition: null, tuitionOverrides: [] } });
+    assert.deepEqual(record.arguments, { ...identity, tuitionOverrides: [] });
+    assert.equal(record.status, 'PENDING');
     // Test pushes may not discover another tenant or choose an arbitrary parent.
     replace(prisma.admin, 'findFirst', async ({ where }: any) => { assert.equal(where.schoolId, 'school-a'); return { phone: '20000000' }; });
     for (const model of [prisma.parent, prisma.teacher]) replace(model, 'findFirst', async ({ where }: any) => { assert.equal(where.schoolId, 'school-a'); assert(where.OR); return null; });
