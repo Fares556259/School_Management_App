@@ -1,6 +1,6 @@
 /** Whitelist the display values we keep in a web thread. Never render a raw tool object. */
 export type WebReport = {
-  kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable";
+  kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable" | "stats";
   title: string;
   subtitle?: string;
   total?: number;
@@ -12,6 +12,7 @@ export type WebReport = {
   forAttendance?: boolean;
   forBilling?: boolean;
   settled?: boolean;
+  rosterClass?: string;
 };
 
 type RecordData = Record<string, any>;
@@ -30,6 +31,11 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
   const summary = data.summary || {};
   const records: RecordData[] = Array.isArray(data.records) ? data.records : [];
   const group = args.className || data.filters?.className;
+  if (tool === "get_school_stats") {
+    return { kind: "stats", title: "Effectifs de l’école", metrics: metrics(["Élèves", data.students],
+      ["Classes", data.classes], ["Parents", data.parents]),
+      rows: [{ label: "Enseignants", value: String(data.teachers) }, { label: "Personnel", value: String(data.staff) }] };
+  }
   if (tool === 'get_daily_caisse' && data.summary) {
     return { kind: "cash", title: "Caisse du jour", subtitle: data.date,
       highlight: dt(summary.netCashBalance),
@@ -45,7 +51,7 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
     const paid = args.status === "PAID";
     const overview = data.overview || {};
     return { kind: "payments", readId, title: paid ? "Scolarités payées" : args.status === "PARTIAL" ? "Paiements partiels" : "Impayés du mois",
-      subtitle: [data.feePeriodFrench, group].filter(Boolean).join(" · "),
+      subtitle: [data.feePeriodFrench, group ? "Classe " + group : args.studentName || args.parentName || "Toute l’école"].filter(Boolean).join(" · "),
       highlight: dt(paid ? records.reduce((sum, row) => sum + Number(row.paidAmount), 0) : args.status === "PARTIAL" ? overview.partialRemainingAmount : data.totalOutstanding),
       metrics: metrics(["À jour",overview.paidCount], ["Partiels",overview.partialCount], ["Impayés",overview.unpaidCount]),
       rows: records.map(r => ({ label: r.studentName, detail: [r.class, r.paidAmount > 0 && !paid ? "Partiel" : ""].filter(Boolean).join(" · "),
@@ -89,6 +95,7 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
     const students: RecordData[] = tool === "get_students" ? data.students : records;
     if (!Array.isArray(students)) return;
     return { kind: "students", readId, title: group ? "Classe " + group : "Élèves", subtitle: args.query,
+      rosterClass: tool === "get_students" && !args.query && !args.paymentStatus && /^\d{1,2} ?[a-z]$/i.test(group) ? group : undefined,
       more: data.hasMore && typeof data.nextOffset === "number", total: data.total, rows: students.map(r => ({
         label: r.fullName || [label(r.name),label(r.surname)].filter(Boolean).join(" "),
         detail: label(r.class?.name) || label(r.class), studentId: tool === "get_students" ? r.id : undefined,
@@ -108,7 +115,8 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       rows: records.map(r => ({ label: r.title, detail: [r.category, r.date].filter(Boolean).join(" · "), value: dt(r.amount) })) };
   }
   if (tool === "get_class_timetable" && Array.isArray(data.schedule)) return {
-    kind: "timetable", title: "Emploi du temps", subtitle: data.class,
+    kind: "timetable", title: "Emploi du temps",
+    subtitle: [data.class, args.day, data.schedule.some((r: RecordData) => r.isDraft) && "Brouillon non publié"].filter(Boolean).join(" · "),
     rows: data.schedule.map((r: RecordData) => ({ label: r.subject, detail: [r.teacher, r.room].filter(Boolean).join(" · "), value: [r.day,r.time].join(" · ") })),
   };
 }

@@ -20,6 +20,7 @@ export default function HniaReport({ report, active, busy, send, select }: {
   const { title, subtitle, highlight, rows, metrics, readId, kind, forAttendance } = report;
   const limit = 6;
   const actionable = active && !!readId;
+  const group = actionable && !report.forBilling && !forAttendance && report.rosterClass;
   const canCollect = actionable && (kind === "profile" || (kind === "billing" && !report.settled));
   const view = tr("Vérifier la scolarité", "Check tuition", "التحقق من الدفع");
   const collect = tr("Préparer un paiement", "Prepare payment", "إعداد دفعة");
@@ -90,6 +91,16 @@ export default function HniaReport({ report, active, busy, send, select }: {
           </div>;
         })}
       </div>
+      {group && <footer className="flex flex-wrap gap-1 border-t border-ink-100 bg-ink-50/60 px-3 py-2">
+        {[
+          [tr("Impayés", "Unpaid tuition", "المستحقات"), "Impayés de la classe "],
+          [tr("Absences", "Absences", "الغيابات"), "Absences de la classe "],
+          [tr("Emploi du temps", "Timetable", "جدول الأوقات"), "Emploi du temps de la classe "],
+        ].map(([label, prefix]) => <button type="button" key={prefix} className={rowButton}
+          disabled={busy} aria-label={label + " · " + group} onClick={() => send(prefix + group)}>
+          {label}<ArrowRight size={14} className="rtl:rotate-180" />
+        </button>)}
+      </footer>}
       {(rows.length > limit || (active && report.more) || canCollect) &&
         <footer className="flex flex-wrap justify-center gap-1 border-t border-ink-100 px-3 py-2">
           {rows.length > limit && <button className={rowButton} type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

@@ -1,4 +1,5 @@
-import { webBillingTurn } from "./webBilling";
+import { previousWebRead, webBillingTurn } from "./webBilling";
+import { schoolFollowup, type WebRead } from "./webReadQueries";
 import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
@@ -564,11 +565,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
+  let webRead: WebRead | undefined;
   if (input.source === "web" && plainTurn) {
-    const billing = await webBillingTurn(intentMessage, conversationId, context, state);
+    const previous = await previousWebRead(conversationId, context, activeState);
+    const billing = await webBillingTurn(intentMessage, conversationId, context, state, previous);
     if (billing) return billing;
     const attendance = await webAttendanceTurn(intentMessage, conversationId, context, state);
     if (attendance) return attendance;
+    webRead = schoolFollowup(intentMessage, previous);
   }
   if (enrollmentContact && !input.refreshReadId) {
     const operation = activeState?.operation;
@@ -691,7 +695,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       return { success: true, conversationId, message, ...buildReadPresentation(read.toolName, read.arguments as Record<string, unknown>, read.result, context, read.id) };
     }
   }
-  if ((plainTurn || explicitReview) && !guardianRead && !studentRead) {
+  if ((plainTurn || explicitReview) && !guardianRead && !studentRead && !webRead) {
     const continuation = await handlePaymentContinuation(intentMessage, conversationId, context, state);
     if (continuation) return continuation;
   }
@@ -760,7 +764,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       }
     }
   }
-  const paymentDraft = billingRead || guardianRead || studentRead ? null : await getNamedPaymentDraft(contextualPayment || intentMessage, context);
+  const paymentDraft = webRead || billingRead || guardianRead || studentRead ? null : await getNamedPaymentDraft(contextualPayment || intentMessage, context);
   if (paymentDraft?.args && paymentDraft.toolName) {
     try {
       return await prepareContinuationPayment(conversationId, context, state, paymentDraft.toolName, paymentDraft.args);
@@ -826,8 +830,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     await transitionContinuation(conversationId, context, state, async () => ({
       state: {
         ...(pending ?? { intent: 'read', phase: 'ready',
-          studentId: Array.isArray(fresh.output.students) ? undefined : activeState?.studentId,
-          parentId: Array.isArray(fresh.output.parents) ? undefined : activeState?.parentId,
+          studentId: input.source === 'web' || Array.isArray(fresh.output.students) ? undefined : activeState?.studentId,
+          parentId: input.source === 'web' || Array.isArray(fresh.output.parents) ? undefined : activeState?.parentId,
           classId: Array.isArray(fresh.output.classes) ? undefined : activeState?.classId,
           period: Number.isInteger(fresh.output.year) && Number.isInteger(fresh.output.month)
             ? `${fresh.output.year}-${String(fresh.output.month).padStart(2, '0')}` : activeState?.period,
@@ -874,7 +878,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
 
   // Only exact, unambiguous shortcuts may bypass model parsing. Scoped questions use native tool arguments.
-  let exactRead = billingRead ?? guardianRead ?? studentRead ?? getExactSchoolRead(intentMessage);
+  let exactRead = billingRead ?? guardianRead ?? studentRead ?? webRead ?? getExactSchoolRead(intentMessage);
   if (input.refreshReadId) {
     const previous = await prisma.aIToolCall.findFirst({ where: { id: input.refreshReadId, conversationId, status: 'EXECUTED', requiresConfirm: false, toolName: { in: [...READ_ONLY_ACTIONS] } } });
     if (!previous) return { success: false, conversationId, message: 'Cette consultation ne peut pas être actualisée.', error: 'READ_NOT_FOUND' };
@@ -921,6 +925,18 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   if (exactRead) {
     await input.onStatusUpdate?.({ step: verifying ? "Nouvelle vérification en base..." : "Consultation des données...", tool: exactRead.name });
     const fresh = await executeFreshSchoolRead(exactRead.name, exactRead.args, context, conversationId);
+    const requestedClass = 'className' in exactRead.args ? exactRead.args.className : undefined;
+    if (input.source === "web" && !fresh.success && typeof requestedClass === "string" &&
+        !await resolveClassByName(context.schoolId, requestedClass)) {
+      const message = outputText(input.language,
+        "Je ne trouve pas de classe unique pour « " + requestedClass + " ». Choisissez une classe dans la liste.",
+        "I couldn’t identify that class. Choose a class from the list.", "لم أجد قسماً مطابقاً. اختر قسماً من القائمة.");
+      const saved = await transitionContinuation(conversationId, context, state, async tx => {
+        await tx.aIMessage.create({ data: { conversationId, role: "assistant", content: message, toolCallId: fresh.toolCallId } });
+        return { state: { intent: "read", phase: "ready", readId: fresh.toolCallId }, value: true };
+      });
+      return { success: Boolean(saved), conversationId, message, followUpSuggestions: ["Liste des classes"] };
+    }
     await rememberRead(fresh);
     const message = (verifying && fresh.success ? "**Nouvelle vérification en base effectuée.**\n\n" : "") + fresh.message;
     const presentation = buildReadPresentation(exactRead.name, exactRead.args, fresh.output, { schoolId: input.schoolId, schoolName }, fresh.toolCallId);

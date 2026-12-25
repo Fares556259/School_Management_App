@@ -4,7 +4,8 @@ import { startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft'
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
 import { attendanceLookup } from '../lib/agent/webAttendance';
 import { buildWebReport } from '../lib/agent/webReports';
-import { paymentQuestion } from '../lib/agent/webBilling';
+import { schoolFollowup, tuitionPeriod } from '../lib/agent/webReadQueries';
+import { paymentQuestion, tuitionQuestion } from '../lib/agent/webBilling';
 import { needsFreshSchoolData } from '../lib/agent/dataAccuracy';
 import { unverifiedRoster, webText } from '../lib/agent/webText';
 
@@ -69,7 +70,7 @@ test('a named status question is a read while a payment statement remains a prop
     assert.equal(paymentQuestion(q), 'Sami Test', q);
   }
   assert.equal(paymentQuestion('يوسف Exemple 6 a paye?'), 'يوسف Exemple 6');
-  for (const text of ['Qui a payé ?', 'Sami Test a payé', 'Sami Test a payé 50 DT', 'Sami Test khalesni', 'Sami a payé en mars ?']) {
+  for (const text of ['Qui a payé ?', 'Sami Test a payé', 'Sami Test a payé 50 DT', 'Sami Test khalesni', 'Sami a payé 20 DT en mars ?']) {
     assert.equal(paymentQuestion(text), undefined, text);
   }
 });
@@ -85,4 +86,57 @@ test('current tuition distinguishes full, partial, unpaid and missing charges', 
   const missing = buildWebReport('get_student_billing', args, { beneficiary: 'Test', rows: [] }, 'id');
   assert.equal(missing?.metrics?.[0].value, 'Aucune échéance trouvée');
   assert.equal(missing?.settled, true);
+});
+
+test('monthly tuition questions and follow-ups preserve the requested school month', () => {
+  for (const q of ['Sami a payé en novembre 2026 ?', 'Est-ce que Sami a payé pour novembre 2026', 'Sami khales novembre 2026 ?']) {
+    assert.deepEqual(tuitionQuestion(q), { name: 'Sami', period: '2026-11' }, q);
+  }
+  assert.deepEqual(tuitionQuestion('علي خلص في جانفي 2027 ؟'), { name: 'علي', period: '2027-01' });
+  assert.equal(tuitionPeriod('Et en janvier ?', '2026-12'), '2027-01');
+  assert.equal(tuitionPeriod('w septembre', '2027-02'), '2026-09');
+  assert.equal(tuitionPeriod('novembre 2025', '2026-12'), '2025-11');
+  assert.equal(tuitionPeriod('Et pour 2026-11 ?'), '2026-11');
+  assert.equal(tuitionPeriod('Et en 2026-13 ?'), undefined);
+  assert.equal(tuitionPeriod('annule'), undefined);
+  assert.equal(tuitionQuestion('Sami a payé 50 DT en novembre'), undefined);
+});
+
+test('class context survives read-only tasks, month and class changes, and explicit school requests', () => {
+  const roster = { name: 'get_students', args: { className: '1A' } };
+  for (const message of ["qui n'a pas payé ?", 'Qui n’a pas payé ?', 'chkoun ma khalesch ?', 'شكون ما خلصش']) {
+    const plan = schoolFollowup(message, roster);
+    assert.equal(plan?.name, 'get_payments');
+    assert.equal(plan?.args.status, 'UNPAID');
+    assert.equal(plan?.args.className, '1A');
+  }
+  for (const [q, name] of [['Absences de la classe 1A', 'get_attendance'], ['Emploi du temps de 1A', 'get_class_timetable'],
+    ["combien d’élèves en 1A ?", 'get_students'], ['9adeh eleve fi 1A', 'get_students']]) {
+    assert.equal(schoolFollowup(q)?.name, name);
+    assert.equal(schoolFollowup(q)?.args.className, '1A');
+  }
+  const paid = schoolFollowup('Qui a payé en novembre 2026 ?', roster);
+  assert.deepEqual(paid, { name: 'get_payments', args: { className: '1A', status: 'PAID', year: 2026, month: 11 } });
+  const other = schoolFollowup('Et en 1B ?', paid);
+  assert.deepEqual(other?.args, { className: '1B', status: 'PAID', year: 2026, month: 11 });
+  assert.deepEqual(schoolFollowup('Et en janvier ?', other)?.args, { className: '1B', status: 'PAID', year: 2027, month: 1 });
+  assert.equal(schoolFollowup('Et en 1B ?', roster)?.args.className, '1B');
+  assert.equal(schoolFollowup('Impayés du mois', roster), undefined);
+  assert.equal(schoolFollowup('Absences du jour', roster), undefined);
+  assert.equal(schoolFollowup('Classe 1B', paid), undefined);
+  assert.equal(schoolFollowup('Encaisse 50 DT pour Lina', roster), undefined);
+  assert.equal(schoolFollowup('Et en novembre ?', roster), undefined);
+  assert.equal(schoolFollowup('Et en janvier ?', { name: 'get_payments', args: { studentName: 'Test' } }), undefined);
+});
+
+test('web cards distinguish draft schedules, class scopes and school totals', () => {
+  const draft = buildWebReport('get_class_timetable', {}, { class: '1A', schedule: [{ isDraft: true, subject: 'Sport' }] }, 'test');
+  assert.match(draft!.subtitle!, /Brouillon/);
+  const stats = buildWebReport('get_school_stats', {}, { classes: 3, teachers: 2, students: 12, staff: 1, parents: 10 }, 'test');
+  assert.equal(stats?.metrics?.[0].value, '12');
+  assert.equal(stats?.rows[0].value, '2');
+  assert.equal(buildWebReport('get_students', {className: '1A'}, {students: []}, 'test')?.rosterClass, '1A');
+  const report = { records: [], feePeriodFrench: 'Novembre 2026', totalOutstanding: 0 };
+  assert.equal(buildWebReport('get_payments', {}, report, 'test')?.subtitle, 'Novembre 2026 · Toute l’école');
+  assert.equal(buildWebReport('get_payments', {className: '1A'}, report, 'test')?.subtitle, 'Novembre 2026 · Classe 1A');
 });

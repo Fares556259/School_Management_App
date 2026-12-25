@@ -6,26 +6,46 @@ import { schoolDate } from "./dataAccuracy";
 import { outputText } from "./outputLanguage";
 import { executeFreshSchoolRead } from "./schoolRead";
 import { buildWebReport, type WebReport } from "./webReports";
+import { splitTuitionPeriod, tuitionPeriod, type WebRead } from "./webReadQueries";
 
 // A statement like “Amine a payé 50 DT” still goes through the proposal flow.
-export function paymentQuestion(message: string) {
+export function tuitionQuestion(message: string) {
   const text = message.trim().replace(/\s+/g, " ");
   const question = /[?؟]\s*$|^est[- ]ce que | a-t-(?:il|elle) | (?:ou pas|walla|wala)(?: non| le)?[.!]*$/iu.test(text);
   if (!question || text.length > 180) return;
   const clean = text.replace(/[?؟!.]+$/u, "").trim().replace(/^est[- ]ce que /iu, "")
     .replace(/ (?:ou pas|walla|wala)(?: non| le)?$/iu, "");
-  const match = clean.match(/^(.+?) (?:a(?:-t-(?:il|elle))? (?:pay[ée]|r[ée]gl[ée])|(?:kh|5)[ae]?l+[ae]?s|خلّ?ص|دفع|paid)(?: (?:la |sa )?scolarit[ée])?(?: (?:ce mois(?:-ci)?|this month|هالشهر))?$/iu)
-    ?? clean.match(/^(?:has|did) (.+?) (?:paid|pay)(?: this month)?$/iu);
+  const { text: base, period } = splitTuitionPeriod(clean);
+  const match = base.match(/^(.+?) (?:a(?:-t-(?:il|elle))? (?:pay[ée]|r[ée]gl[ée])|(?:kh|5)[ae]?l+[ae]?s|خلّ?ص|دفع|paid)(?: (?:la |sa )?scolarit[ée])?$/iu)
+    ?? base.match(/^(?:has|did) (.+?) (?:paid|pay)$/iu);
   if (!match) return;
   const name = match[1].replace(/^(?:(?:l['’])?[ée]l[èe]ve|student|تلميذ) /iu, "").trim();
   if (!/^[\p{L}\p{M}\p{N} ’'-]{1,100}$/u.test(name) || /^(?:qui|quel|quels|quelle|combien|who|which|chkoun|chkon|شكون|من)(?: |$)/iu.test(name)) return;
-  return name;
+  return { name, period };
 }
 
-const monthArgs = (studentNameOrId: string) => ({ studentNameOrId, kind: "TUITION", period: schoolDate().slice(0, 7) });
+export function paymentQuestion(message: string) {
+  return tuitionQuestion(message)?.name;
+}
 
-export async function readWebTuition(studentId: string, conversationId: string, context: ToolContext, state: Continuation | null) {
-  const args = monthArgs(studentId);
+export async function previousWebRead(conversationId: string, context: ToolContext, state: Continuation | null): Promise<WebRead | undefined> {
+  if (state?.intent !== "read" || state.phase !== "ready" || !state.readId || state.expiresAt <= Date.now()) return;
+  const row = await prisma.aIToolCall.findFirst({
+    where: { id: state.readId, conversationId, status: "EXECUTED", requiresConfirm: false,
+      toolName: { in: ["get_classes", "get_students", "get_student_billing", "get_attendance", "get_payments", "get_class_timetable"] },
+      conversation: { status: "ACTIVE", adminId: context.adminId, admin: { schoolId: context.schoolId, status: "active" } } },
+    select: { toolName: true, arguments: true, result: true },
+  });
+  const result = row?.result as { scopeSchoolId?: string; studentId?: string; month?: number; year?: number } | null;
+  if (!row || result?.scopeSchoolId !== context.schoolId) return;
+  const args = row.arguments as Record<string, unknown>;
+  if (row.toolName === "get_student_billing" && result.studentId !== state.studentId) return;
+  if (row.toolName === "get_payments") return { name: row.toolName, args: { ...args, month: result.month, year: result.year } };
+  return { name: row.toolName, args };
+}
+
+export async function readWebTuition(studentId: string, conversationId: string, context: ToolContext, state: Continuation | null, period = schoolDate().slice(0, 7)) {
+  const args = { studentNameOrId: studentId, kind: "TUITION", period };
   const fresh = await executeFreshSchoolRead("get_student_billing", args, context, conversationId);
   const report = fresh.success && fresh.output.studentId === studentId
     ? buildWebReport("get_student_billing", args, fresh.output, fresh.toolCallId) : undefined;
@@ -40,28 +60,29 @@ export async function readWebTuition(studentId: string, conversationId: string, 
     : { success: false as const, conversationId, message: "La discussion a changé. Relancez la consultation." };
 }
 
-export async function webBillingTurn(message: string, conversationId: string, context: ToolContext, state: Continuation | null) {
-  const query = paymentQuestion(message);
-  if (!query) return;
+export async function webBillingTurn(message: string, conversationId: string, context: ToolContext, state: Continuation | null, previous?: WebRead) {
+  const question = tuitionQuestion(message);
+  if (!question) {
+    if (previous?.name === "get_student_billing" && previous.args.kind === "TUITION" && state?.studentId) {
+      const period = tuitionPeriod(message, typeof previous.args.period === "string" ? previous.args.period : undefined);
+      if (period) return readWebTuition(state.studentId, conversationId, context, state, period);
+    }
+    return;
+  }
+  const { name: query, period } = question;
   const current = state && state.phase === "ready" && state.expiresAt > Date.now() ? state : null;
   const pronoun = /^(?:il|elle|lui|he|she|howa|houwa|hiya|هو|هي)$/iu.test(query);
-  if (pronoun && current?.studentId) return readWebTuition(current.studentId, conversationId, context, state);
+  if (pronoun && current?.studentId) return readWebTuition(current.studentId, conversationId, context, state, period);
 
   // Only a previous server-verified class read may narrow this search.
-  const previous = current?.readId && await prisma.aIToolCall.findFirst({
-    where: { id: current.readId, conversationId, status: "EXECUTED", toolName: "get_students", requiresConfirm: false,
-      conversation: { adminId: context.adminId, admin: { schoolId: context.schoolId, status: "active" } } },
-    select: { result: true },
-  });
-  const roster = previous && previous.result as { scopeSchoolId?: string; filters?: { className?: string } };
-  const className = roster && roster.scopeSchoolId === context.schoolId ? roster.filters?.className : undefined;
+  const className = typeof previous?.args.className === "string" ? previous.args.className : undefined;
   const args = { ...(className && { className }), ...(!pronoun && { query }), limit: 100, offset: 0 };
   const fresh = await executeFreshSchoolRead("get_students", args, context, conversationId);
   const list = fresh.success ? buildWebReport("get_students", args, fresh.output, fresh.toolCallId) : undefined;
   if (!list) return { success: false, conversationId, message: "Recherche indisponible. Réessayez avec le nom et la classe." };
   const exact = list.rows.filter(row => normalizeEntityName(row.label) === normalizeEntityName(query));
   if (!pronoun && !fresh.output.hasMore && exact.length === 1 && exact[0].studentId) {
-    return readWebTuition(exact[0].studentId, conversationId, context, state);
+    return readWebTuition(exact[0].studentId, conversationId, context, state, period);
   }
 
   const location = className ? " · " + className : "";
@@ -72,7 +93,8 @@ export async function webBillingTurn(message: string, conversationId: string, co
   const webReport: WebReport | undefined = choices ? { ...list, title: reply, subtitle: className, forBilling: true } : undefined;
   const saved = await transitionContinuation(conversationId, context, state, async tx => {
     await tx.aIMessage.create({ data: { conversationId, role: "assistant", content: reply, toolCallId: fresh.toolCallId } });
-    return { state: { intent: "read", phase: "ready", readId: fresh.toolCallId }, value: true };
+    return { state: { intent: "read", phase: "ready", readId: fresh.toolCallId,
+      ...(choices && { operation: { name: "tuition_lookup", args: {} }, period: period ?? schoolDate().slice(0, 7) }) }, value: true };
   });
   if (!saved) return { success: false, conversationId, message: "La discussion a changé. Relancez la recherche." };
   return { success: true, conversationId, message: reply, webReport,

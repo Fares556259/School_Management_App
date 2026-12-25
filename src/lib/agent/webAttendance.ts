@@ -52,11 +52,12 @@ export async function selectWebReportRow(selection: {
   const read = await prisma.aIToolCall.findFirst({ where: {
     id: selection.readId, status: "EXECUTED", requiresConfirm: false,
     conversation: { status: "ACTIVE", adminId: context.adminId, admin: { schoolId: context.schoolId, status: "active" } },
-  }, select: { conversationId: true, toolName: true, result: true } });
+  }, select: { conversationId: true, toolName: true, arguments: true, result: true } });
   if (!read) return unavailable;
   const { conversationId, toolName } = read;
   const data = read.result as { scopeSchoolId?: string; students?: {id: string}[]; records?: {studentId: string; dueAmount: number}[];
-    month?: number; year?: number; studentId?: string; student?: { id?: string } };
+    month?: number; year?: number; studentId?: string; student?: { id?: string };
+    rows?: { kind: string; period: string; due: number }[] };
   const state = await loadContinuation(conversationId, context);
   if (!state || state.phase !== "ready" || state.expiresAt <= Date.now() || state.readId !== selection.readId ||
     state.proposalId || data?.scopeSchoolId !== context.schoolId) return unavailable;
@@ -67,18 +68,23 @@ export async function selectWebReportRow(selection: {
       toolName === "get_student_profile" ? data.student?.id :
       balance?.studentId;
     if (!studentNameOrId || (balance && (!data.month || !data.year))) return unavailable;
-    // A monthly balance applies to precisely one tuition period. The payment
-    // service re-checks this line against current dues before offering a draft.
-    const period = String(data.year) + "-" + String(data.month).padStart(2, "0");
+    // Only a verified, outstanding monthly line may prefill a draft.
+    const args = read.arguments as { kind?: string; period?: string };
+    const monthly = toolName === "get_student_billing" && args.kind === "TUITION" && args.period;
+    const line = monthly && data.rows?.find(row => row.kind === "TUITION" && row.period === monthly);
+    if (monthly && (!line || !Number.isFinite(line.due) || line.due <= 0 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthly))) return unavailable;
+    const period = monthly || (balance ? String(data.year) + "-" + String(data.month).padStart(2, "0") : undefined);
+    const amount = line ? line.due : balance?.dueAmount;
     return prepareContinuationPayment(conversationId, context, state, 'record_payment', {
-      studentNameOrId, ...(balance && {
-        month: data.month, year: data.year, items: [{ kind: "TUITION", period, amount: balance.dueAmount }],
+      studentNameOrId, ...(period && {
+        month: Number(period.slice(5)), year: Number(period.slice(0, 4)), items: [{ kind: "TUITION", period, amount }],
       }),
     }).catch(() => ({ success: false as const, message: "Paiement indisponible. Vérifiez le solde et l’année scolaire." }));
   }
   if (toolName !== "get_students" || !selection.studentId ||
     !data.students?.some(s => s.id === selection.studentId)) return unavailable;
-  if (selection.task === "billing") return readWebTuition(selection.studentId, conversationId, context, state);
+  if (selection.task === "billing") return readWebTuition(selection.studentId, conversationId, context, state,
+    state.operation?.name === "tuition_lookup" ? state.period : undefined);
   if (state.operation?.name !== "absence_lookup") return unavailable;
   const args = { studentNameOrId: selection.studentId };
   if (selection.task === "absence") {
