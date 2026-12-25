@@ -10,6 +10,8 @@ export type WebReport = {
   readId?: string;
   more?: boolean;
   forAttendance?: boolean;
+  forBilling?: boolean;
+  settled?: boolean;
 };
 
 type RecordData = Record<string, any>;
@@ -50,6 +52,18 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
         value: dt(paid ? r.paidAmount : r.dueAmount), studentId: !paid && r.dueAmount > 0 ? r.studentId : undefined })) };
   }
   if (tool === 'get_student_billing' && Array.isArray(data.rows)) {
+    if (args.kind === "TUITION" && /^\d{4}-\d{2}$/.test(args.period)) {
+      const period = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })
+        .format(new Date(args.period + "-01T00:00:00Z"));
+      const row = data.rows.find((item: RecordData) => item.kind === "TUITION" && item.period === args.period);
+      const valid = row && Number.isFinite(row.paid) && Number.isFinite(row.due);
+      const status = !valid ? "Aucune échéance trouvée" : row.due > 0
+        ? (row.paid > 0 ? "Partiellement payée" : "Non payée") : row.paid > 0 ? "Payée" : "Aucun solde dû";
+      return { kind: "billing", title: data.beneficiary, subtitle: "Scolarité · " + period, readId,
+        settled: !valid || row.due <= 0, rows: [], metrics: valid
+          ? metrics(["Statut", status], ["Payé", dt(row.paid)], ["Reste à payer", dt(row.due)])
+          : metrics(["Statut", status]) };
+    }
     return { kind: "billing", title: data.beneficiary, subtitle: "Scolarité et services", readId,
       rows: data.rows.map((r: RecordData) => ({ label: r.label, detail: [r.period, "Payé " + dt(r.paid)].join(" · "), value: "Reste " + dt(r.due) })) };
   }

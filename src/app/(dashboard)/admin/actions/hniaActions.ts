@@ -94,7 +94,7 @@ export async function decideHniaWebAction(input: z.input<typeof decisionSchema>)
 }
 
 export async function selectHniaWebStudent(input: unknown, language: string = 'fr') {
-  const row = z.object({ task: z.enum(['absence', 'attendanceHistory', 'collect']),
+  const row = z.object({ task: z.enum(['absence', 'attendanceHistory', 'collect', 'billing']),
     readId: z.string().min(1).max(128), studentId: z.string().min(1).max(128).optional() }).strict().safeParse(input);
   if (row.success) return selectWebReportRow(row.data, { ...await authorizedContext(), adminName: 'Admin', language: z.enum(['fr','en','ar']).parse(language) });
   const selection = parseStudentSelection(input);

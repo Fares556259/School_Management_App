@@ -1,3 +1,5 @@
+import { webBillingTurn } from "./webBilling";
+import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
 import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
@@ -125,6 +127,7 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
   }
 
   const derjaHints = [
+    /[ée]l[èée]ve|[ée]tudiant|students?|تلاميذ/iu.test(msg) ? "élève classe" : "",
     /(?:masrouf|sraf|chrina|chrit)/i.test(msg) ? "dépense" : "",
     /(?:khles|5las|flous|madakhil|دفع|خلاص|تسديد|وصل|إيصال|مصروف|مصاريف|راتب|الصندوق)/iu.test(msg) || PAYMENT_WORDS.test(msg) ? "paiement finance" : "",
     /(?:mou3alem|m3alem)/i.test(msg) ? "enseignant" : "",
@@ -142,7 +145,7 @@ export function getMobileDeclarations(userMessage: string, previousUserMessage?:
   // Unclassified mobile questions should not ship the full 100+ tool schema.
   // Keep the fallback read-only; mutation tools are exposed only when a clear
   // domain above is detected and still require an explicit confirmation card.
-  const schoolIntent = /(?:écol|school|madr|mader|talm|tlem|ya9raw|9esm|classe|parent|weli|mou3alem|m3alem|prof|enseign|flous|caisse|khles|5las|paiement|absence|8yeb|planning|emploi)/i.test(msgLower);
+  const schoolIntent = /(?:[ée]l[èée]ve|[ée]tudiant|students?|تلاميذ|écol|school|madr|mader|talm|tlem|ya9raw|9esm|classe|parent|weli|mou3alem|m3alem|prof|enseign|flous|caisse|khles|5las|paiement|absence|8yeb|planning|emploi)/i.test(msgLower);
   if (!schoolIntent) return [];
   const fallbackNames = new Set([
     "query_school_records", "get_school_stats", "get_morning_briefing",
@@ -562,6 +565,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
   if (input.source === "web" && plainTurn) {
+    const billing = await webBillingTurn(intentMessage, conversationId, context, state);
+    if (billing) return billing;
     const attendance = await webAttendanceTurn(intentMessage, conversationId, context, state);
     if (attendance) return attendance;
   }
@@ -944,6 +949,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const rawTurns: { role: "user" | "model"; text: string }[] = [];
   for (const m of historyMessages) {
     if (!m.content?.trim()) continue;
+    // Old conversations can contain model-generated names without a school read.
+    if (m.role === "assistant" && !m.toolCallId && looksLikeRoster(m.content)) continue;
     rawTurns.push({
       role: m.role === "assistant" ? "model" : "user",
       text: m.content.trim(),
@@ -1025,7 +1032,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       const presentation = buildReadPresentation(experimentalPlan.tool, experimentalPlan.args, fresh.output,
         { schoolId: context.schoolId, schoolName }, fresh.toolCallId);
       await prisma.aIMessage.create({ data: { conversationId, role: 'assistant', content: fresh.message, toolCallId: fresh.toolCallId } });
-      return { success: fresh.success, conversationId, message: fresh.message, executedTool: experimentalPlan.tool, ...presentation };
+      return { success: fresh.success, conversationId, message: fresh.message, executedTool: experimentalPlan.tool, ...presentation,
+        webReport: input.source === "web" ? buildWebReport(experimentalPlan.tool, experimentalPlan.args, fresh.output, fresh.toolCallId) : undefined };
     }
   }
 
@@ -1089,7 +1097,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           return { success: true, conversationId, message };
         }
       }
-      if (needsFreshSchoolData(intentMessage) && !functionCalls?.length) {
+      if (!functionCalls?.length && (needsFreshSchoolData(intentMessage) || looksLikeRoster(candidate.text() || ""))) {
         const grounded = await sendMessage([{ text: "Cette question demande des données actuelles de l'école. Consulte obligatoirement un outil autorisé, en conservant la classe, les dates et les personnes demandées. Si le filtre est ambigu, demande une précision sans annoncer de chiffres." }]);
         candidate = grounded.response;
         functionCalls = candidate.functionCalls();
@@ -1348,7 +1356,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         suggestions.push("Détail des dépenses 💸", "Absences du jour 📋", "Impayés du mois 💳");
       } else if (lastExecutedTool === "get_attendance") {
         suggestions.push("Notifier les parents 📢", "Voir l'emploi du temps ⏰", "Caisse du jour 💰");
-      } else {
+      } else if (input.source !== "web") {
         suggestions.push("Caisse du jour 💰", "Absences 📋", "Planning ⏰");
       }
 

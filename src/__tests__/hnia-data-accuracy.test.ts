@@ -166,6 +166,12 @@ async function main() {
   replace(GoogleGenerativeAI.prototype,'getGenerativeModel',()=>({startChat:()=>({sendMessage:async ()=>{modelCalls++;return {response:{functionCalls:()=>[],text:()=> 'Il y a 999 élèves.'}};}})}));
   const ungrounded=await runMobileAgent({...context,userMessage:'Combien de nouvelles classes cette année ?',conversationId:'conv-a'});
   assert.equal(modelCalls,2);assert.doesNotMatch(ungrounded.message,/999/);assert.match(ungrounded.message,/pas pu vérifier/);
+  replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', () => ({ startChat: () => ({
+    sendMessage: async () => ({ response: { functionCalls: () => [], text: () => 'Voici les élèves :\n- Nom Inventé (1A)' } }),
+  }) }));
+  const fabricated = await runMobileAgent({ ...context, userMessage: 'et les autres ?', conversationId: 'conv-a', source: 'web' });
+  assert.doesNotMatch(fabricated.message, /Inventé/);
+  assert.match(fabricated.message, /pas pu vérifier/);
   const intro = 'Je suis Hnia, votre assistante SnapSchool.';
   replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', () => ({
     startChat: () => ({ sendMessage: async () => {

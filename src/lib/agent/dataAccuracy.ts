@@ -35,6 +35,9 @@ export function isNextPage(message: string) {
 export function needsFreshSchoolData(message: string) {
   if (isConversationalTurn(message)) return false;
   if (/(?:9ad+eh|kadeh|ch7al|قداش)/i.test(message)) return true;
+  // Accentless French and standalone class codes are common in typed messages.
+  const folded = message.normalize("NFD").replace(/\p{M}/gu, "");
+  if (/\b(?:eleves?|etudiants?|students?|pupils?|payee?s?|paid|\d{1,2}[a-z])\b|تلاميذ|طلاب|تلميذ|خلص|دفع/iu.test(folded)) return true;
   if (/^(?:comment |how to |how do |kifech )/i.test(message.trim())) return false;
   return /(?:combien|liste|effectif|qui |who |how many|how much|chkoun|chkoune|chkon|ya[9q]raw|شكون|قداش|payment|paiement|payé|impayé|recettes|revenus|dépenses|caisse|attendance|absences|students|élèves|statistique|emploi du temps|planning|moyenne|notes|classe|enseignant|parent|statut|salaire|paie|devoir|résultat|donn[ée]es)/i.test(message);
 }

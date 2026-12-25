@@ -126,3 +126,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — Verified web review flows in Horizon and tuned short French voice requests. See the [change log](docs/agents/change-log.md).
 
 2026-12-25 — Redesigned the Hnia web conversation and verified school reports and review cards. See the [change log](docs/agents/change-log.md).
+
+2026-12-25 — Hnia now checks colloquial class-list requests and tuition questions against school records. See the [change log](docs/agents/change-log.md).

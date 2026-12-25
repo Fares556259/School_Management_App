@@ -1,3 +1,4 @@
+import { readWebTuition } from "./webBilling";
 import prisma from "@/lib/prisma";
 import type { ToolContext } from "@/lib/telegram/tools/readTools";
 import { loadContinuation, transitionContinuation, type Continuation } from "./continuation";
@@ -45,7 +46,7 @@ export async function webAttendanceTurn(message: string, conversationId: string,
 
 // A row may only act on a verified result from the same active, unexpired turn.
 export async function selectWebReportRow(selection: {
-  readId: string; studentId?: string; task: "absence" | "attendanceHistory" | "collect";
+  readId: string; studentId?: string; task: "absence" | "attendanceHistory" | "collect" | "billing";
 }, context: ToolContext) {
   const unavailable = { success: false as const, message: "Actualisez ce résultat avant de continuer." };
   const read = await prisma.aIToolCall.findFirst({ where: {
@@ -75,8 +76,10 @@ export async function selectWebReportRow(selection: {
       }),
     }).catch(() => ({ success: false as const, message: "Paiement indisponible. Vérifiez le solde et l’année scolaire." }));
   }
-  if (state.operation?.name !== "absence_lookup" || toolName !== "get_students" || !selection.studentId ||
+  if (toolName !== "get_students" || !selection.studentId ||
     !data.students?.some(s => s.id === selection.studentId)) return unavailable;
+  if (selection.task === "billing") return readWebTuition(selection.studentId, conversationId, context, state);
+  if (state.operation?.name !== "absence_lookup") return unavailable;
   const args = { studentNameOrId: selection.studentId };
   if (selection.task === "absence") {
     const student = await prisma.student.findFirst({ where: { id: selection.studentId, schoolId: context.schoolId },

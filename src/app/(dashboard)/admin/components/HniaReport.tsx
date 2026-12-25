@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, Clock3, UserMinus, Wallet } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, ChevronUp, Clock3, ReceiptText, UserMinus, Wallet } from "lucide-react";
 import type { WebReport } from "@/lib/agent/webReports";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
-export type RowTask = "profile" | "payment" | "absence" | "attendanceHistory" | "collect";
+export type RowTask = "profile" | "payment" | "absence" | "attendanceHistory" | "collect" | "billing";
 
 export default function HniaReport({ report, active, busy, send, select }: {
   report: WebReport;
@@ -20,6 +20,8 @@ export default function HniaReport({ report, active, busy, send, select }: {
   const { title, subtitle, highlight, rows, metrics, readId, kind, forAttendance } = report;
   const limit = 6;
   const actionable = active && !!readId;
+  const canCollect = actionable && (kind === "profile" || (kind === "billing" && !report.settled));
+  const view = tr("Vérifier la scolarité", "Check tuition", "التحقق من الدفع");
   const collect = tr("Préparer un paiement", "Prepare payment", "إعداد دفعة");
   const count = report.total ?? rows.length;
   const rowButton = "inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-brand-700 hover:bg-brand-100 disabled:opacity-50";
@@ -49,7 +51,7 @@ export default function HniaReport({ report, active, busy, send, select }: {
       <div role="group" aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")}>
         {rows.slice(0, expanded ? rows.length : limit).map((row, index) => {
           const student = actionable && !!row.studentId;
-          const link = student && kind === "students" && !forAttendance;
+          const link = student && kind === "students" && !forAttendance && !report.forBilling;
           const name = <span className="block min-w-[7.5rem] flex-1 text-start">
             <span className="block text-[15px] font-semibold leading-snug"><bdi>{row.label}</bdi></span>
             {row.detail && title !== "Classe " + row.detail && <span className="mt-0.5 block text-[13px] leading-snug text-ink-500"><bdi>{row.detail}</bdi></span>}
@@ -75,21 +77,27 @@ export default function HniaReport({ report, active, busy, send, select }: {
                   <UserMinus size={15}/>{tr("Noter l’absence", "Mark absent", "تسجيل غياب")}
                 </button>
               </div> :
-              <button type="button" disabled={busy} aria-label={collect + " · " + row.label} className={rowButton + " ms-auto bg-brand-50"}
+              <div className="ms-auto flex flex-wrap items-center gap-1">
+                {kind === "students" && <button type="button" disabled={busy} aria-label={view + " · " + row.label}
+                  className={rowButton + (report.forBilling ? " bg-brand-50" : "")} onClick={() => select(readId!, row.studentId, "billing")}>
+                  <ReceiptText size={15}/>{tr("Scolarité", "Tuition", "المعلوم")}
+                </button>}
+                {!report.forBilling && <button type="button" disabled={busy} aria-label={collect + " · " + row.label} className={rowButton + " bg-brand-50"}
                 onClick={() => select(readId!, row.studentId, kind === "payments" ? "collect" : "payment")}>
                 <Wallet size={15}/>{tr("Encaisser", "Collect", "استخلاص")}
-              </button>)}
+                </button>}
+              </div>)}
           </div>;
         })}
       </div>
-      {(rows.length > limit || (active && report.more) || (actionable && (kind === "profile" || kind === "billing"))) &&
+      {(rows.length > limit || (active && report.more) || canCollect) &&
         <footer className="flex flex-wrap justify-center gap-1 border-t border-ink-100 px-3 py-2">
           {rows.length > limit && <button className={rowButton} type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
             {expanded ? <ChevronUp size={15}/> : <ChevronDown size={15}/>}
             {expanded ? tr("Réduire", "Show less", "عرض أقل") : tr("Voir la suite", "Show more", "عرض المزيد") + " (" + (rows.length - limit) + ")"}
           </button>}
           {active && report.more && (expanded || rows.length <= limit) && <button disabled={busy} type="button" className={rowButton} onClick={() => send("Page suivante")}>{next}<ArrowRight size={15}/></button>}
-          {actionable && (kind === "profile" || kind === "billing") &&
+          {canCollect &&
             <button type="button" disabled={busy} className={rowButton} onClick={() => select(readId!, undefined, "collect")}><Wallet size={16}/>{collect}</button>}
         </footer>}
     </section>

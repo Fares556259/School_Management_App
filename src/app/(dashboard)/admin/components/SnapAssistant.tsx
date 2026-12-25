@@ -12,7 +12,7 @@ import { upsertConversation } from "../actions/aiActions";
 import { sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
 import HniaReport, { type RowTask } from "./HniaReport";
 import type { WebReport } from "@/lib/agent/webReports";
-import { webText } from "@/lib/agent/webText";
+import { unverifiedRoster, webText } from "@/lib/agent/webText";
 import HniaVoiceInput from "./HniaVoiceInput";
 import HniaActionCard, { type HniaEdits } from "./HniaActionCard";
 
@@ -184,7 +184,7 @@ export default function SnapAssistant({
   }
 
   function chooseStudent(readId: string, studentId: string | undefined, task: RowTask) {
-    void run(task === "absence" || task === "attendanceHistory" ? tr("Vérification des présences…", "Checking attendance…", "مراجعة الحضور…") : task !== "profile" ? tr("Préparation du paiement…", "Preparing payment…", "إعداد الدفعة…") : tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
+    void run(task === "billing" ? tr("Vérification de la scolarité…", "Checking tuition…", "التحقق من الدفع…") : task === "absence" || task === "attendanceHistory" ? tr("Vérification des présences…", "Checking attendance…", "مراجعة الحضور…") : task !== "profile" ? tr("Préparation du paiement…", "Preparing payment…", "إعداد الدفعة…") : tr("Ouverture de la fiche…", "Opening profile…", "جارٍ فتح الملف…"), async () => {
       const response = await selectHniaWebStudent({ readId, studentId, task }, locale);
       if (!response.success) {
         setError(response.message);
@@ -297,12 +297,23 @@ export default function SnapAssistant({
           </div>
         </div>}
         <div role="log" aria-label="Hnia" className="mx-auto max-w-[840px] space-y-5 py-5 text-[15px] leading-[1.6] text-ink-900">
-          {messages.map((message, i) => (
+          {messages.map((message, i) => {
+            const previous = messages[i - 1];
+            const recheck = message.role === "assistant" && previous?.role === "user" &&
+              !message.report && !message.studentChoices && !message.reviewedAction
+              ? unverifiedRoster(previous.content, message.content) : undefined;
+            return (
             <article key={i} className={`break-words [overflow-wrap:anywhere] ${message.role === "user" ? "ms-auto w-fit max-w-[85%]" : "flex items-start gap-2"}`}>
               {message.role === "assistant" && <Image unoptimized src="/hnia_mascot_icon.png" alt="Hnia" width={40} height={40}
                 className={compact ? "hidden" : "hidden shrink-0 sm:block"} />}
               <div className={message.role === "assistant" ? "min-w-0 max-w-[740px] flex-1" : "min-w-0"}>
-              {message.report ? <HniaReport report={message.report} active={i === messages.length - 1} busy={busy} send={send} select={chooseStudent} /> :
+              {recheck ? <div className="w-fit rounded-2xl border border-ink-100 bg-white px-4 py-3">
+                <p>{tr("Cette ancienne liste n’est pas vérifiable.", "This older list can’t be verified.", "لا يمكن التحقق من هذه القائمة السابقة.")}</p>
+                <button type="button" className="mt-2 rounded-lg bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700"
+                  disabled={busy} onClick={() => send("Élèves de la classe «" + recheck + "»")}>
+                  {tr("Vérifier la classe", "Check class", "التحقق من القسم")} <bdi>{recheck}</bdi>
+                </button>
+              </div> : message.report ? <HniaReport report={message.report} active={i === messages.length - 1} busy={busy} send={send} select={chooseStudent} /> :
                 <div className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_li]:py-1 [&_ol]:list-decimal [&_p]:whitespace-pre-line [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
                   {message.image && <Image unoptimized src={message.image} alt={tr("Pièce jointe", "Attachment", "مرفق")} width={180} height={150} className="mb-2 max-h-44 rounded-control object-contain" />}
                   {message.role === "user" ? <p dir="auto" className="whitespace-pre-wrap">{message.content}</p> :
@@ -323,7 +334,7 @@ export default function SnapAssistant({
                   </button>
                 </div>)}
               </div>}
-              {i === messages.length - 1 && Boolean(message.suggestions?.length) && <div role="group"
+              {!recheck && !message.content.startsWith("La lecture des données a échoué") && i === messages.length - 1 && Boolean(message.suggestions?.length) && <div role="group"
                 aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")} className="mt-2.5 flex flex-wrap gap-2">
                 {message.suggestions?.map(({ label, prompt }) => <button key={prompt} type="button" disabled={busy} onClick={() => send(prompt)}
                   className="inline-flex max-w-full items-center gap-2 rounded-2xl border border-brand-200 bg-white px-3 py-2 text-start text-[13px] font-medium text-brand-700 transition hover:bg-brand-100 disabled:opacity-60">
@@ -334,7 +345,8 @@ export default function SnapAssistant({
                 decide={(decision, edits) => decide(card, decision, edits)} />)}
               </div>
             </article>
-          ))}
+            );
+          })}
           {status && <p role="status" className="flex items-center gap-2 py-4 text-sm text-brand-700"><LoaderCircle size={15} className="motion-safe:animate-spin" />{status}</p>}
         </div>
       </div>

@@ -270,6 +270,34 @@ async function main() {
       await cancel.click();
       await confirm.waitFor({ state: 'hidden' });
       assert.equal(await prisma.payment.count({ where: { schoolId, studentId: pupil.id } }), 0);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await fresh.click();
+      await ask('hi');
+      await ask('les eleves de 1A');
+      await latest.getByRole('region', { name: 'Classe 1A' }).waitFor();
+      const tuition = latest.getByRole('button', { name: /Vérifier la scolarité/ });
+      assert.equal(await tuition.count(), 1);
+      await ask('Amine Synthetic a paye?');
+      await latest.getByText(/Aucun élève trouvé.*1A/).waitFor();
+      assert.equal(await confirm.count(), 0, 'Do not answer for a student from another class');
+      await latest.getByRole('button', { name: 'Élèves de la classe «1A»' }).click();
+      await tuition.click();
+      await latest.getByText('Non payée', { exact: true }).waitFor();
+      assert.equal(await confirm.count(), 0);
+      await ask('يوسف Famille Démo 6 a paye?');
+      await latest.getByText('Non payée', { exact: true }).waitFor();
+      await fresh.click();
+      await ask('Amine Synthetic a payé ?');
+      await latest.getByText('Partiellement payée', { exact: true }).waitFor();
+      await latest.getByText('55 DT', { exact: true }).waitFor();
+      assert.equal(await confirm.count(), 0);
+      await prisma.student.create({data: { id: randomUUID(), username: randomUUID(), schoolId,
+        classId: firstYear.id, levelId: level.id, name: 'Amine', surname: 'Synthetic', sex: 'MALE', bloodType: '', address: '' }});
+      await ask('Amine Synthetic a payé ?');
+      await latest.getByText('Quel élève souhaitez-vous vérifier ?', {exact:true}).waitFor();
+      assert.equal(await tuition.count(), 2);
+      assert.equal(await latest.getByRole('button',{ name: /Préparer un paiement/ }).count(), 0);
+      assert.equal(await prisma.payment.count({where:{schoolId}}), 1, 'Status questions must never record money');
       assert.deepEqual(browserErrors, []);
       console.log(JSON.stringify({ check: 'chromium_assistant', result: 'passed', pageAndProposalMs: proposalMs, confirmationMs }));
     } finally { await browser.close(); }

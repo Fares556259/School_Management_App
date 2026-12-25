@@ -1,3 +1,10 @@
+import { looksLikeRoster, rosterClassName } from "./rosterQuery";
+
+export function unverifiedRoster(prompt: string, answer: string) {
+  if (!looksLikeRoster(answer)) return;
+  return rosterClassName(prompt);
+}
+
 // History saved before structured web reports may contain Telegram text and DB field names.
 // Keep the stored conversation intact. Only improve its presentation in the chat.
 export function webText(text: string) {

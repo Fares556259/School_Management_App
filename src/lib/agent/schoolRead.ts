@@ -1,3 +1,4 @@
+import { rosterClassName } from './rosterQuery';
 import { isConversationalTurn, isNextPage, isVerificationFollowup } from './dataAccuracy';
 import { namedBillingStatus } from './paymentDraft';
 import prisma from '@/lib/prisma';
@@ -9,9 +10,8 @@ import { isSchoolKnowledgeQuestion } from './schoolKnowledge';
 export function getExactSchoolRead(message: string): { name: string; args: Record<string, any> } | null {
   const text=message.trim().replace(/[?!.؟]+$/,'').replace(/^(?:bonjour|salut|aslema|ahla)[, !]+(?=\S)/iu, '').trim();
   if (isConversationalTurn(text) || isNextPage(text) || isVerificationFollowup(text)) return null;
-  // The web roster buttons quote exact school class names, including non-standard codes.
-  const roster = text.match(/^(?:Élèves de la classe|Students in class|تلاميذ القسم) «([^«»\r\n]{1,100})»$/iu);
-  if (roster) return { name: 'get_students', args: { className: roster[1], limit: 100, offset: 0 } };
+  const className = rosterClassName(text);
+  if (className) return { name: 'get_students', args: { className, limit: 100, offset: 0 } };
   if (/^(?:d[ée]penses du mois|expenses this month|مصروفات الشهر)$/iu.test(text)) return { name: 'get_expenses', args: {} };
   if (isSchoolKnowledgeQuestion(text)) return { name: 'search_school_knowledge', args: { query: text } };
   const billingName = namedBillingStatus(text);
@@ -27,7 +27,7 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
     name: /^recettes$/iu.test(ledger[1]) ? 'get_incomes' : 'get_expenses',
     args: ledger[2] ? { year: Number(ledger[2]), month: Number(ledger[3]) } : {},
   };
-  if (/^(?:liste des )?(?:élèves|étudiants)$|^list students$/iu.test(text)) return { name: 'get_students', args: {} };
+  if (/^(?:(?:la )?liste des |les )?(?:[ée]l[èe]ves|[ée]tudiants)$|^list students$/iu.test(text)) return { name: 'get_students', args: {} };
   const directory = text.match(/^élèves (payés|partiels|non payés)(?: (\d{4})-(0[1-9]|1[0-2]))?(?: classe (.+))?$/iu);
   if (directory) {
     const statuses: Record<string, string> = { 'payés': 'PAID', partiels: 'PARTIAL', 'non payés': 'UNPAID' };
@@ -46,10 +46,6 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
   if (yearRoster) return { name: 'get_students', args: { levelNumber: 2, limit: 100, offset: 0 } };
   const unpaidClass = text.match(/^(\d+\s*[a-z])\s+(?:chkoun|chkon)\s+ya[9q]raw?\s+w\s*ma\s*kh[aâe]?l+[ae]?s(?:ch|h)$/iu);
   if (unpaidClass) return { name: 'get_payments', args: { className: unpaidClass[1].replace(/\s/g, '').toUpperCase(), status: 'UNPAID' } };
-  const classCode = text.match(/^(?:classe|class|قسم)\s+(\d+\s*[a-z])$/iu);
-  if (classCode) return { name: 'get_students', args: { className: classCode[1].replace(/\s/g, '').toUpperCase(), limit: 100, offset: 0 } };
-  const classList=text.match(/^(?:(?:chkoun|chkoune|chkon)\s+ya[9q]raw\s+(?:fi\s+)?|(?:liste\s+(?:des\s+)?)?[ée]l[èe]ves\s+(?:de\s+)?(?:la\s+)?(?:classe\s+)?)(\d+\s*[a-z])$/i);
-  if(classList) return {name:'get_students',args:{className:classList[1].replace(/\s/g,'').toUpperCase(),limit:100,offset:0}};
   if(/^(?:caisse(?: du jour)?|point de caisse|today[’']s cash balance|صندوق اليوم|كاسة)$/i.test(text)) return {name:'get_daily_caisse',args:{date:'today'}};
   if(/^(?:impay[ée]s(?: du mois| de ce mois)?|paiements en attente|qui n'a pas pay[ée] ce mois|unpaid tuition this month|المستحقات غير المدفوعة لهذا الشهر)$/i.test(text)) return {name:'get_payments',args:{status:'UNPAID'}};
   if(/^(?:revenus?(?: du mois| de ce mois)?|recettes du mois|chiffre d'affaires)$/i.test(text)) return {name:'get_financial_summary',args:{}};
