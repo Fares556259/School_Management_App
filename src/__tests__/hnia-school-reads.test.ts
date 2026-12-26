@@ -103,3 +103,21 @@ test('orphan roster narrows by class and explicit cash dates remain calendar day
   assert.deepEqual(read('W fi 2A bark ?', previous)?.args, { className: '2A', withoutParent: true, limit: 100, offset: 0 });
   for (const day of [25, 26]) assert.equal(read('Caisse du ' + day + ' décembre 2026')?.args.date, '2026-12-' + day);
 });
+
+test('payment class refinements require a specific verified scope and explicit recovery works independently', () => {
+  const requested = { name: 'get_payments', args: { status: 'UNPAID', month: 12, year: 2026, className: '2A' } };
+  for (const q of ['Chkoun ma khallessch les frais mta3 décembre 2026 ?', 'Chkon ma 5allesch el frais mt3 decembre 2026 ?']) {
+    const last = read(q);
+    assert.equal(last?.name, 'get_payments', q);
+    for (const follow of ['W ken 2A ?', 'W ken fi classe 2 a bark ?', 'Et seulement en 2A ?']) {
+      assert.deepEqual(read(follow, last), requested);
+      assert.equal(read(follow, { name: 'get_payments', args: { ...last.args, studentName: 'Test' } }), undefined);
+    }
+    assert.equal(read('W ken 2A ou 1A ?', last), undefined);
+    assert.ok(ambiguousRead('W ken 2A ou 1A ?'));
+  }
+  for (const q of ['La classe 2A, pour les impayés de décembre 2026', 'En 2A : impayés de décembre 2026',
+    'Les impayés de décembre 2026 en 2A']) assert.deepEqual(read(q), requested);
+  assert.equal(read('La classe 2A, pour les impayés de décembre 2026 et de janvier'), undefined);
+  assert.equal(read('W ken 2A ?', read('Liste des enseignants')), undefined);
+});

@@ -72,3 +72,20 @@ test('expense corrections retain the title, date and category, reject ambiguity 
   assert.match(missingField(parseSchoolDraft('date 31/02/2026', initial)!), /date/);
   assert.equal(parseSchoolDraft('Caisse du 25/12/2026', initial), null);
 });
+
+test('preview qualifiers and unrelated requests cannot supply identity or contact details', () => {
+  const parent = parseSchoolDraft('Je voudrais préparer la création d’un parent fictif, sans l’enregistrer ni contacter personne.')!;
+  assert.deepEqual(parent, { name: 'create_parent', args: {} });
+  assert.equal(parseSchoolDraft('Liste des élèves sans parent', parent), null);
+  assert.deepEqual(parseSchoolDraft('adresse Rue 20000001', parent)?.args, { address: 'Rue 20000001' });
+  assert.deepEqual(parseSchoolDraft('Ali Ben Test et téléphone +216 20 000 001. Prépare l’aperçu sans enregistrer.', parent)?.args,
+    { name: 'Ali', surname: 'Ben Test', phone: '+216 20 000 001' });
+  assert.equal(parseSchoolDraft('Aucun élève associé.'), null);
+  const student = parseSchoolDraft('Prépare une inscription pour une élève fictive, aperçu seulement.')!;
+  assert.deepEqual(student.args, {});
+  const part = parseSchoolDraft('Lina Essai, classe 1A, née le 29/02/2019', student)!;
+  assert.match(missingField(part)!, /naissance/);
+  assert.equal(part.args.sex, undefined);
+  assert.deepEqual(parseSchoolDraft('29/02/2020, fille', part)?.args,
+    { name: 'Lina', surname: 'Essai', birthday: '2020-02-29', className: '1A', sex: 'FEMALE' });
+});

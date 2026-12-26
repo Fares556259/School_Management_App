@@ -33,13 +33,13 @@ export function splitTuitionPeriod(text: string) {
 }
 
 const statusWords = [
-  ["UNPAID", /^(?:qui (?:n'a|n a|a) pas (?:regle|paye)(?: les frais(?: de scolarite)?| la scolarite| ce mois)?|(?:chkoun|chkon|chkoune) ma (?:kh|5)[ae]?l+[ae]?s(?:ch|h)?(?: (?:chahriyet|chahriya|chahriyet el))?|شكون ما خلصش الشهرية|impayes(?: du mois)?|شكون ما خلصش|who hasn't paid)$/u],
+  ["UNPAID", /^(?:qui (?:n'a|n a|a) pas (?:regle|paye)(?: les frais(?: de scolarite)?| la scolarite| ce mois)?|(?:chkoun|chkon|chkoune) ma (?:kh|5)[ae]?l+[ae]?s{1,2}(?:ch|h)?(?: (?:chahriyet|chahriya|chahriyet el|(?:les |el )?frais(?: de scolarite)?))?|شكون ما خلصش الشهرية|(?:les )?impayes(?: du mois)?|شكون ما خلصش|who hasn't paid)$/u],
   ["PAID", /^(?:qui a paye(?: ce mois)?|eleves payes|(?:chkoun|chkon|chkoune) (?:kh|5)a?l+[ae]?s|شكون خلص|who (?:has )?paid)$/u],
   ["PARTIAL", /^(?:(?:liste des |les )?paiements? partiels?(?: du mois)?|qui a paye partiellement|eleves partiels|qui a fait un paiement partiel|(?:chkoun|chkon) (?:khalles|khallas|5alles) (?:partiel|bel taksit))$/u],
 ] as const;
 
 function classFilter(text: string) {
-  text = text.replace(/^(?:seulement|uniquement|juste|only|فقط) /u, "").replace(/ (?:bark|barka|seulement|uniquement|only|برك|فقط)$/u, "");
+  text = text.replace(/^(?:seulement|uniquement|juste|ken|kan|only|فقط) /u, "").replace(/ (?:bark|barka|seulement|uniquement|only|برك|فقط)$/u, "");
   const code = text.match(/(?:^| )(?:(?:de|en|pour|dans|du|in|of|for|fi|في) )?(?:(?:la )?(?:classe|class|قسم) )?(\d{1,2} ?[a-z])$/u);
   if (code) return { text: text.slice(0, code.index), className: code[1].replace(" ", "").toUpperCase() };
   return { text, className: undefined };
@@ -150,12 +150,23 @@ function scopedQuestion(current: string, previous?: WebRead): WebRead | undefine
 
 export function ambiguousRead(message: string) {
   const text = clean(message);
-  if ((refinementClass(message) && /^(?:et |w |and |و )|(?:seulement|bark|برك|uniquement)/iu.test(message.trim())) ||
-      /^(?:en |fi |classe |في )?\d{1,2}[a-z] (?:ou|et|w|و) \d{1,2}[a-z]$/u.test(text)) {
+  if (/\b\d{1,2} ?[a-z]\b(?:,? (?:ou|et|w|walla|و) |[ /,]+)(?:(?:la )?classe )?\d{1,2} ?[a-z]\b/u.test(text)) {
+    return "Quelle classe souhaitez-vous vérifier ? Choisissez une seule classe.";
+  }
+  if (refinementClass(message) && /^(?:et |w |and |و )|(?:seulement|ken |kan |bark|برك|uniquement)/iu.test(message.trim())) {
     return "Que voulez-vous vérifier pour cette classe ? Précisez les impayés, les élèves, les absences ou le planning.";
   }
   if (/^(?:le |la |les )?(?:francais|maths?|mathematiques?)$/u.test(text) && /^(?:et|w) /i.test(message.trim()))
     return "Pour quelle classe souhaitez-vous connaître l’enseignant de cette matière ?";
+}
+
+function paymentStatus(words: string) {
+  return statusWords.find(([, pattern]) => pattern.test(words.replace(/^(?:la )?liste des /, "")))?.[0];
+}
+
+function paymentRead(status: typeof statusWords[number][0], period?: string, className?: string): WebRead {
+  const [year, month] = (period || schoolDate().slice(0, 7)).split("-").map(Number);
+  return { name: "get_payments", args: { status, year, month, ...(className && { className }) } };
 }
 
 // Only reuse a verified read's class and period, never a generated name or action.
@@ -179,7 +190,16 @@ export function schoolFollowup(message: string, previous?: WebRead): WebRead | u
     const [year, month] = period.split("-").map(Number);
     return { name: "get_payments", args: { ...prior, year, month } };
   }
-  const outer = classFilter(current);
+  // A class-first clarification stands on its own even after a failed read.
+  // Only accept a complete payment question, not a substring of a roster or write.
+  const paymentText = current.replace(/ (?:mta3|mtaa|mte3|mt3) /u, " de ");
+  const classFirst = paymentText.match(/^(?:(?:pour|en|fi|dans) )?(?:(?:la )?classe? )?(\d{1,2} ?[a-z])(?:\s*[,;:]\s*| +)(?:pour )?(.+)$/);
+  if (classFirst) {
+    const details = splitTuitionPeriod(classFirst[2]);
+    const status = paymentStatus(details.text);
+    if (status) return paymentRead(status, details.period || lastPeriod, classFirst[1].replace(" ", "").toUpperCase());
+  }
+  const outer = classFilter(paymentText);
   const time = splitTuitionPeriod(outer.text);
   const inner = outer.className ? { text: time.text, className: outer.className } : classFilter(time.text);
   const explicit = inner.className;
@@ -200,8 +220,6 @@ export function schoolFollowup(message: string, previous?: WebRead): WebRead | u
   if (!time.period && explicit && /^(?:combien d'eleves|combien des eleves|effectifs?|how many students|9adeh (?:men )?eleve|قداش من تلميذ)$/u.test(words)) {
     return { name: "get_students", args: { className: explicit, limit: 100, offset: 0 } };
   }
-  const status = statusWords.find(([, pattern]) => pattern.test(words.replace(/^(?:la )?liste des /, "")))?.[0];
-  if (!status) return;
-  const [year, month] = (time.period || lastPeriod || schoolDate().slice(0, 7)).split("-").map(Number);
-  return { name: "get_payments", args: { status, year, month, ...(className && { className }) } };
+  const status = paymentStatus(words);
+  if (status) return paymentRead(status, time.period || lastPeriod, className);
 }

@@ -1437,7 +1437,9 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
           // Only a typed, authorized function call can create an action card.
           finalReply = /"action"\s*:/.test(rawText)
             ? outputText(input.language, "Précisez l’opération à préparer. Aucune action effectuée.", "Which operation should I prepare? No action taken.", "ما العملية المطلوبة؟ لم يتم تنفيذ أي إجراء.")
-            : cleanTelegramFormattingForMobile(rawText);
+            // The web renderer understands Markdown. Telegram cleanup would
+            // rewrite code, comparisons, entities and Markdown separators.
+            : input.source === "web" ? rawText : cleanTelegramFormattingForMobile(rawText);
         } catch {
           finalReply = "Désolé, une erreur s'est produite. Pourriez-vous reformuler votre demande ?";
         }

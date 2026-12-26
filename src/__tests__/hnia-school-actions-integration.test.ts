@@ -1,3 +1,4 @@
+import { webActions } from './hniaWebHarness';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
@@ -223,4 +224,107 @@ test('Hnia operator actions are scoped, editable and idempotent in an isolated s
       performedBy: 'Hnia ACT-' + reviewed.toolCallId } }), 1);
   }
   assert.equal(await prisma.auditLog.count({ where: { schoolId: other.schoolId } }), 0);
+});
+
+test('web parent preview accepts no association, preserves facts and cancels a reviewed edit', async () => {
+  const school = await isolatedSchool();
+  const { send, decide } = webActions(school);
+  const where = { schoolId: school.schoolId };
+  const opening = await send({ message: 'Prépare un parent fictif sans enregistrer ni contacter personne.' });
+  assert.match(opening.message, /prénom.*nom.*téléphone/, opening.message);
+  const conversationId = opening.conversationId;
+  const details = card(await send({ conversationId, message: 'QA ApercuTest, téléphone 20000001' }));
+  assert.equal(details.toolName, 'create_parent');
+  const review = card(await send({ conversationId, pendingIds: [details.toolCallId],
+    message: "Aucun élève associé. C'est seulement un parent fictif ; prépare sans enregistrer." }));
+  assert.equal(review.toolCallId, details.toolCallId);
+  assert.equal(card(await send({ conversationId, message: 'Montre l’aperçu du parent' })).toolCallId, details.toolCallId);
+  assert.deepEqual(review.fields.slice(0, 3).map(f => f.value), ['QA', 'ApercuTest', '20000001']);
+  for (const key of ['className', 'studentNameOrId', 'sex']) assert.equal(review.arguments?.[key], undefined);
+  const edit = await decide({ toolCallId: review.toolCallId, action: 'confirm', reviewFingerprint: review.reviewFingerprint,
+    updatedArgs: { name: 'QA', surname: 'ApercuTest', phone: '20000002', address: '' } });
+  assert('proposal' in edit && edit.proposal, edit.message);
+  assert.equal(edit.proposal.arguments?.phone, '20000002');
+  assert.equal(await prisma.parent.count({ where }), 0);
+  const cancelled = await decide({ toolCallId: edit.proposal.toolCallId, action: 'cancel', reviewFingerprint: edit.proposal.reviewFingerprint });
+  assert.equal(cancelled.actionStatus, 'REJECTED');
+  const raw = await send({ message: 'Prépare la fiche d’un nouveau parent, sans enregistrer.' });
+  const rawPreview = card(await send({ conversationId: raw.conversationId, message: 'QA ApercuTest, 20000001' }));
+  assert.deepEqual(rawPreview.fields.slice(0, 3).map(f => f.value), ['QA', 'ApercuTest', '20000001']);
+  const reviewed = card(await send({ conversationId: raw.conversationId, message: 'Ma 3andouch sghar' }));
+  assert.equal(reviewed.toolCallId, rawPreview.toolCallId);
+  await send({ conversationId: raw.conversationId, message: 'annule' });
+  const other = await send({ message: 'Nheb n7adher weli, aperçu seulement.' });
+  const missing = await send({ conversationId: other.conversationId, message: 'QA ApercuTest' });
+  assert.match(missing.message, /téléphone/);
+  assert.doesNotMatch(missing.message, /prénom|classe|élève/);
+  const retained = await send({ conversationId: other.conversationId, message: 'Aucun élève associé' });
+  assert.match(retained.message, /téléphone/);
+  const invalid = await send({ conversationId: other.conversationId, message: '0000' });
+  assert.match(invalid.message, /huit chiffres/);
+  assert(!invalid.pendingConfirmation);
+  const complete = card(await send({ conversationId: other.conversationId, message: '20 000 001' }));
+  assert.equal(complete.arguments?.name, 'QA');
+  assert.equal(complete.arguments?.surname, 'ApercuTest');
+  const closed = await send({ conversationId: other.conversationId, message: 'Annule', pendingIds: [complete.toolCallId] });
+  assert.equal(closed.closed[0]?.status, 'REJECTED');
+  assert.equal(await prisma.parent.count({ where }), 0);
+  assert.equal(await prisma.student.count({ where }), 0);
+  assert.equal(await prisma.notification.count({ where }), 0);
+});
+
+test('web enrollment preview variants preserve the supplied child details and never execute in chat', async () => {
+  const school = await isolatedSchool();
+  const { send } = webActions(school);
+  const where = { schoolId: school.schoolId };
+  for (const message of [
+    "Prépare l’aperçu de l’inscription d’un élève synthétique : QA ApercuTest, 1A, 01/01/2018, garçon. Sans enregistrement ni contact.",
+    "Prépare, sans rien enregistrer ni contacter qui que ce soit, l’inscription d’un nouvel élève : QA ApercuTest, classe 1A, né le 01/01/2018, garçon.",
+    'Prépare une inscription pour un élève fictif : QA ApercuTest, classe 1A, né le 01/01/2018, garçon. Aperçu uniquement, sans enregistrer ni contacter personne.',
+    'Prépare un élève de test, sans enregistrer ni contacter personne : prénom QA, nom ApercuTest, classe 1A, date de naissance 01/01/2018, sexe garçon.',
+    'Aperçu seulement : inscris un élève QA ApercuTest en 1A, né le 01/01/2018, garçon. Ne sauvegarde rien. Ne contacte personne.',
+    'Nheb n9ayed eleve jdid esmou QA, laqab ApercuTest, classe 1A, né le 01/01/2018, weld. Aperçu seulement.',
+  ]) {
+    const result = await send({ message, language: 'en' });
+    const preview = card(result);
+    const args = preview.arguments!;
+    assert.equal(preview.toolName, 'create_student');
+    assert.deepEqual([args.name, args.surname, args.className, args.birthday, args.sex],
+      ['QA', 'ApercuTest', '1A', '2018-01-01', 'MALE'], message);
+    assert.equal(args.parentNameOrPhone, undefined);
+    const conversationId = result.conversationId;
+    const changed = card(await send({ conversationId, message: 'Correction : né le 02/01/2018' }));
+    assert.equal(changed.arguments?.birthday, '2018-01-02');
+    assert.equal(changed.arguments?.sex, 'MALE');
+    const check = card(await send({ conversationId, message: 'Montre le récapitulatif' }));
+    assert.equal(check.toolCallId, changed.toolCallId);
+    assert.equal(await prisma.student.count({ where }), 0);
+    const closed = await send({ conversationId, message: 'annule', pendingIds: [preview.toolCallId, changed.toolCallId] });
+    assert.equal(closed.closed.filter(c => c.status === 'REJECTED').length, 2);
+  }
+  assert.equal(await prisma.student.count({ where }), 0);
+  assert.equal(await prisma.parent.count({ where }), 0);
+  assert.equal(await prisma.notification.count({ where }), 0);
+});
+
+test('web expense preview survives a Derja correction and cannot execute after cancellation', async () => {
+  const school = await isolatedSchool();
+  const { send, decide } = webActions(school);
+  const start = await send({ message: 'Prépare une dépense intitulée Essai, 17,500 DT, catégorie Autre, le 26/12/2026. Sans enregistrer.' });
+  const first = card(start);
+  assert.equal(first.toolName, 'add_expense');
+  const { conversationId } = start;
+  const updated = card(await send({ conversationId, message: 'Salla7 : 18,750 DT' }));
+  assert.deepEqual(updated.arguments, { ...first.arguments, amount: 18.75 });
+  assert.equal(card(await send({ conversationId, message: 'Montre le récapitulatif' })).toolCallId, updated.toolCallId);
+  const where = { schoolId: school.schoolId };
+  assert.equal(await prisma.expense.count({ where }), 0);
+  const cancel = await decide({ toolCallId: updated.toolCallId, action: 'cancel', reviewFingerprint: updated.reviewFingerprint });
+  assert.equal(cancel.actionStatus, 'REJECTED');
+  for (const proposal of [first, updated]) {
+    const retry = await decide({ toolCallId: proposal.toolCallId, action: 'confirm', reviewFingerprint: proposal.reviewFingerprint });
+    assert.equal(retry.actionStatus, 'REJECTED');
+  }
+  assert.equal(await prisma.expense.count({ where }), 0);
+  assert.equal(await prisma.notification.count({ where }), 0);
 });

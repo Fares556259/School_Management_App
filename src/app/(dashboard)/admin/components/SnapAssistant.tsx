@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, BookOpen, School, ArrowUp, ArrowUpRight, CalendarDays, ClipboardCheck, ImagePlus, LoaderCircle, Users, Wallet, X } from "lucide-react";
 import Image from "next/image";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import HniaMarkdown from "./HniaMarkdown";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import type { ActionCardData } from "@/lib/agent/actionCards";
@@ -12,7 +11,7 @@ import { upsertConversation } from "../actions/aiActions";
 import { correctHniaEnrollment, sendHniaWebMessage, decideHniaWebAction, selectHniaWebStudent } from "../actions/hniaActions";
 import HniaReport, { type RowTask } from "./HniaReport";
 import type { WebReport } from "@/lib/agent/webReports";
-import { unverifiedRoster, webText } from "@/lib/agent/webText";
+import { unverifiedRoster } from "@/lib/agent/webText";
 import HniaVoiceInput from "./HniaVoiceInput";
 import HniaActionCard, { type HniaEdits, type EnrollmentIssue } from "./HniaActionCard";
 
@@ -372,13 +371,11 @@ export default function SnapAssistant({
                   {tr("Vérifier la classe", "Check class", "التحقق من القسم")} <bdi>{recheck}</bdi>
                 </button>
               </div> : message.report ? <HniaReport report={message.report} active={i === messages.length - 1} busy={busy} send={send} select={chooseStudent} /> :
-                completedPayment ? null : <div className={`custom-markdown space-y-2 overflow-x-auto [&_a]:underline [&_li]:ms-5 [&_li]:py-1 [&_ol]:list-decimal [&_p]:whitespace-pre-line [&_pre]:overflow-x-auto [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2 [&_ul]:list-disc ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
+                completedPayment ? null : <div className={`min-w-0 max-w-full space-y-2 [overflow-wrap:anywhere] ${message.role === "user" ? "rounded-2xl rounded-ee-md bg-brand-600 px-4 py-2.5 text-white shadow-sm" : "w-fit rounded-2xl rounded-ss-md border border-ink-100 bg-white px-4 py-3"}`}>
                   {message.image && <Image unoptimized src={message.image} alt={tr("Pièce jointe", "Attachment", "مرفق")} width={180} height={150} className="mb-2 max-h-44 rounded-control object-contain" />}
                   {message.role === "user" ? <p dir="auto" className="whitespace-pre-wrap">{message.content}</p> :
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{ img: () => null }}>
-                      {cards.some(card => card.status === "PENDING" && card.toolName === "record_payment" && !card.arguments?.items?.length)
-                        ? tr("Quel montant avez-vous reçu ?", "How much did you receive?", "ما المبلغ الذي استلمته؟") : webText(message.content)}
-                    </ReactMarkdown>}
+                    <HniaMarkdown text={cards.some(card => card.status === "PENDING" && card.toolName === "record_payment" && !card.arguments?.items?.length)
+                        ? tr("Quel montant avez-vous reçu ?", "How much did you receive?", "ما المبلغ الذي استلمته؟") : message.content} />}
                 </div>}
               {i === messages.length - 1 && message.studentChoices && <div className="mt-3 max-h-64 divide-y overflow-y-auto rounded-control border border-ink-200">
                 {message.studentChoices.rows.map(row => <div key={row.studentId} className="flex items-center gap-2 p-2">

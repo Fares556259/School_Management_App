@@ -19,6 +19,7 @@ async function main() {
   const records = new Map<string, any>(); let writes = 0; let readNames: string[] = [];
   const results: { name: string; group: string; passed: boolean; error?: string }[] = [];
   let injectedCall: any = null;
+  let replyText = 'Bonjour. Précisez votre demande.';
   const check = async (group: string, name: string, run: () => Promise<void>) => {
     try { await run(); results.push({ group, name, passed: true }); }
     catch (error: any) { results.push({ group, name, passed: false, error: error.message }); }
@@ -72,8 +73,17 @@ async function main() {
       ? { generateContent: async (parts: any[]) => { assert.equal(parts[0].inlineData.mimeType, 'audio/mpeg'); return { response: { text: () => 'b 15 DT' } }; } }
       : options.generationConfig?.responseMimeType === 'application/json'
       ? { generateContent: async () => ({ response: { text: () => JSON.stringify({ documentType: 'GENERAL', title: 'Ordinateur portable', amount: 300, summary: 'Synthetic object photo' }) } }) }
-      : { startChat: () => ({ sendMessage: async () => ({ response: { functionCalls: () => injectedCall ? [injectedCall] : [], text: () => 'Bonjour. Précisez votre demande.' } }) }) });
+      : { startChat: () => ({ sendMessage: async () => ({ response: { functionCalls: () => injectedCall ? [injectedCall] : [], text: () => replyText } }) }) });
 
+    await check('conversation', 'Web passes literal Markdown to the renderer without Telegram rewrites', async () => {
+      const original = replyText;
+      try {
+        replyText = '## Exemple\n\n~~~ts\nconst item = list<T>();\nif (a < b && c > d) log("---- &lt;");\n~~~';
+        const answer = await runMobileAgent({ ...context, source: 'web', userMessage: 'Explique le format Markdown' });
+        assert.equal(answer.message, replyText);
+        assert(!answer.pendingConfirmation);
+      } finally { replyText = original; }
+    });
     await check('conversation', 'Unavailable chat does not silently start another', async () => {
       const response = await runMobileAgent({ ...context, conversationId: 'missing', userMessage: 'Chrina pc b 10 dt' });
       assert.equal(response.error, 'CONVERSATION_NOT_FOUND');

@@ -1,3 +1,4 @@
+import { webActions } from './hniaWebHarness';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
@@ -41,7 +42,7 @@ test('Hnia web reads use verified per-conversation school data without a model o
     prisma.class.create({ data: { name, capacity, supervisorId, levelId: level.id, schoolId } });
   const group = await classRow('1A', 7, t1.id);
   const second = await classRow('2A', 18, t2.id);
-  await classRow('3B', 88, t2.id);
+  const third = await classRow('3B', 88, t2.id);
   const parentId = 'guardian-' + id;
   await prisma.parent.create({ data: { id: parentId, username: parentId, name: 'Parent', surname: 'Fixture',
     phone: id, address: 'hidden', schoolId } });
@@ -55,6 +56,44 @@ test('Hnia web reads use verified per-conversation school data without a model o
   }
   for (const i of [0,1]) await prisma.payment.create({ data: { schoolId, studentId: pupils[i], year: y, month: 12,
     amount: i ? 37.25 : 100, status: i ? 'PARTIAL' : 'PAID', userType: 'STUDENT', paidAt: new Date(Date.UTC(y,11,10)) } });
+  const { send } = webActions(web);
+  const chat = (message: string, conversationId?: string) => send({ message, conversationId, language: 'fr' });
+  const december = 'Chkoun ma khallessch les frais mta3 décembre ' + y + ' ?';
+  const school = await chat(december);
+  assert.equal(school.webReport?.kind, 'payments', school.message);
+  assert.equal(school.webReport.rows.length, 8);
+  const narrowedBill = await chat('W ken 2A ?', school.conversationId);
+  assert.equal(narrowedBill.executedTool, 'get_payments', narrowedBill.message);
+  assert.equal(narrowedBill.webReport?.highlight, '262,75 DT');
+  assert.equal(narrowedBill.webReport?.rows.length, 3);
+  const ambiguous = await chat('W ken 2A ou 1A ?', school.conversationId);
+  assert.ok(!ambiguous.webReport && !ambiguous.executedTool && !ambiguous.pendingConfirmation);
+  assert.match(ambiguous.message, /classe/);
+  const frenchFilter = await chat('Et seulement en 2A ?', school.conversationId);
+  assert.deepEqual(frenchFilter.webReport?.rows, narrowedBill.webReport.rows);
+  const unknown = await chat('W ken 9Z ?', school.conversationId);
+  assert.ok(!unknown.webReport && !unknown.pendingConfirmation);
+  assert.match(unknown.message, /classe.*9Z/i);
+  const explicit = 'La classe 2A, pour les impayés de décembre ' + y;
+  for (const result of [await chat(explicit, school.conversationId), await chat(explicit)]) {
+    assert.equal(result.webReport?.kind, 'payments', result.message);
+    assert.equal(result.webReport?.highlight, '262,75 DT');
+    assert.deepEqual(result.webReport?.rows, narrowedBill.webReport.rows);
+    assert.deepEqual(result.webReport?.metrics?.map(metric => metric.value), ['1','1','2']);
+  }
+  const partials = await chat('Paiements partiels de décembre ' + y);
+  const onlyPartial = await chat('W ken fi 2A bark ?', partials.conversationId);
+  assert.equal(onlyPartial.webReport?.rows.length, 1, onlyPartial.message);
+  assert.equal(onlyPartial.webReport?.highlight, '62,75 DT');
+  const noContext = await chat('W ken 2A ?');
+  assert.ok(!noContext.webReport && !noContext.executedTool);
+  assert.match(noContext.message, /classe/);
+  const students = await chat('Les élèves de 1A', school.conversationId);
+  assert.equal(students.executedTool, 'get_students');
+  const switched = await chat('W ken 2A ?', school.conversationId);
+  assert.equal(switched.executedTool, 'get_students');
+  assert.equal(switched.webReport?.rows.length, 4);
+  assert.equal((await chat(explicit, school.conversationId)).webReport?.highlight, '262,75 DT');
   for (const [start, follow, direct] of [
     ['Chkoun ma khalles chahriyet décembre ?', 'W fi classe 2A bark ?', 'Chkoun ma khalles chahriyet décembre fi 2A ?'],
     ['Qui n’a pas réglé les frais de décembre ?', 'Et seulement en 2A ?', 'Qui n’a pas réglé les frais de décembre en 2A ?'],
@@ -91,7 +130,7 @@ test('Hnia web reads use verified per-conversation school data without a model o
   assert.deepEqual(whole.webReport?.metrics?.map(m => m.value), ['9','8','1']);
   assert.equal(whole.webReport?.rows[1].detail, 'Titulaire · Taha Fixture');
   assert.deepEqual((await fresh("Quelle classe a le plus d'élèves ?")).webReport?.rows.map(row => row.label), ['1A','2A']);
-  const directory = await fresh("Donne-moi la liste des enseignants de l'école");
+  const directory = await chat("Donne-moi la liste des enseignants de l'école");
   assert.deepEqual(directory.webReport?.rows.map(row => row.label), ['Mina Fixture', 'Taha Fixture']);
   const logged = await prisma.aIToolCall.findFirstOrThrow({ where: { conversationId: directory.conversationId, toolName: 'get_teachers' } });
   assert.doesNotMatch(JSON.stringify(logged.result), /123\.456|salary|phone|address|payroll|payments/i);
@@ -113,8 +152,8 @@ test('Hnia web reads use verified per-conversation school data without a model o
       subjectId: subject.id, teacherId: index ? t2.id : t1.id, slotNumber: index + 1,
       startTime: index ? '09:30' : '08:00', endTime: index ? '10:45' : '08:50' } });
   }
-  const math = await fresh('Qui enseigne les mathématiques en 1A ?');
-  const french = await reply(math.conversationId, 'Et le français ?');
+  const math = await chat('Qui enseigne les mathématiques en 1A ?');
+  const french = await chat('Et le français ?', math.conversationId);
   assert.equal(math.webReport?.rows.length, 1);
   assert.match(math.webReport!.rows[0].detail!, /Mina/);
   assert.match(french.webReport!.rows[0].detail!, /Taha/);
@@ -124,8 +163,18 @@ test('Hnia web reads use verified per-conversation school data without a model o
   assert.match((await fresh(time.replace('Mina Fixture','Qxz Fixture'))).message, /Aucun enseignant/);
   await teacher('Mina');
   assert.match((await fresh(time)).message, /Plusieurs enseignants/);
-  const hours = await fresh("Combien d'heures de cours la 1A a-t-elle dans la semaine ?");
+  const hours = await chat("Combien d'heures de cours la 1A a-t-elle dans la semaine ?");
   assert.equal(hours.webReport?.highlight, '2 h 05 min');
+  const series = await prisma.subject.create({ data: { schoolId, name: 'Arts' } });
+  for (const day of ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'] as const) {
+    for (let i = 0; i < 3; i++) await prisma.timetableSlot.create({ data: {
+      schoolId, classId: third.id, day, subjectId: series.id, teacherId: t2.id, slotNumber: i + 1,
+      startTime: String(8+i).padStart(2,'0') + ':00', endTime: String(9+i).padStart(2,'0') + ':00',
+    } });
+  }
+  const standard = await chat("Combien d'heures de cours la 3B a-t-elle dans la semaine ?");
+  assert.equal(standard.webReport?.highlight, '15 h');
+  assert.equal(standard.webReport?.metrics?.find(x => x.label === 'Séances')?.value, '15');
   const monday = await fresh('Planning 1A lundi');
   assert.equal(monday.webReport?.rows.length, 2);
   const elsewhere = await reply(monday.conversationId, 'Et seulement en 2A ?');

@@ -3,7 +3,7 @@ import prisma from '../prisma';
 import { prepareReviewedAction, reviewPendingAction } from './actionContinuation';
 import { continuationReply, transitionContinuation, type Continuation } from './continuation';
 import { enrollmentNeedsDetails, enrollmentQuestion } from './enrollmentDraft';
-import { managedActions, missingField, parseSchoolDraft, type SchoolDraft } from './schoolActionDraft';
+import { declinesParentLink, managedActions, missingField, parseSchoolDraft, type SchoolDraft } from './schoolActionDraft';
 import { DraftIssue, schoolClass, schoolParent } from './schoolActionReview';
 
 const statusQuestion = /^(?:quelles? (?:informations?|infos?|donn[ée]es?|champs?)|que (?:te )?manque|chno[u]?a (?:yelzmek|na9es)|شنوة (?:يلزمك|ناقص)|(?:montre(?:-moi)?|affiche) (?:le |l['’])?(?:nouvel )?(?:r[ée]capitulatif|aper[çc]u|brouillon)|ne cr[ée]e rien|ne modifie rien|sans (?:cr[ée]er|modifier)|ما تسجل شي)/iu;
@@ -40,7 +40,10 @@ export async function handleSchoolActionTurn(raw: string, conversationId: string
       }, Boolean(active.proposalId));
       return cancelled ? { success: true, conversationId, message } : stale(conversationId);
     }
-    const clarification = statusQuestion.test(text);
+    const unassociated = current?.name === 'create_parent' && declinesParentLink(text);
+    const parsed = parseSchoolDraft(text, current);
+    const sameDraft = current && parsed?.name === current.name && !Object.keys(parsed.args).length;
+    const clarification = unassociated || (statusQuestion.test(text) && (!parsed || sameDraft));
     if (clarification && !current && (!state || state.intent !== 'payment')) {
       return await response('Pour quel brouillon ? Un parent nécessite prénom, nom et téléphone, un élève prénom, nom et sexe, une dépense intitulé, montant en DT et catégorie. Aucune modification effectuée.');
     }
@@ -54,7 +57,7 @@ export async function handleSchoolActionTurn(raw: string, conversationId: string
       }
     }
     let draft = active && !active.proposalId && (clarification || ['resume','review'].includes(reply.kind))
-      ? current : parseSchoolDraft(text, current);
+      ? current : parsed;
     if (!draft && current?.name === 'create_student' && active?.phase === 'awaiting_fields' && /^\d+\s*[a-z]$/iu.test(text)) {
       draft = { name: current.name, args: { ...current.args, className: text } };
     }
