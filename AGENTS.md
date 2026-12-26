@@ -158,6 +158,6 @@ These instructions govern this web repository. They do not automatically update 
 
 2026-12-26 — [Horizon release checks](docs/agents/change-log.md) cover enrollment details, neutral parent profiles, elapsed timetable minutes and nonzero dashboard graphs. Use the Vercel deployment and both domain aliases to verify live status.
 
-2026-12-26 — [Local Hnia conversation fixes](docs/agents/change-log.md) cover Derja payment filters, class-first recovery, parent and enrollment previews, and safe web Markdown. Verified with synthetic data only. No push or deployment.
+2026-12-26 — [Hnia conversation fixes](docs/agents/change-log.md) cover Derja payment filters, class-first recovery, parent and enrollment previews, and safe web Markdown. Verified with synthetic data only.
 
-2026-12-26 — [Local web CI fix](docs/agents/change-log.md) uses the project's TypeScript test runner. GitHub Actions has not run this change.
+2026-12-26 — [Offline CI](docs/agents/change-log.md) uses the TypeScript runner with loopback Prisma URLs scoped to the unit step. Check Actions and both Vercel aliases for release status.

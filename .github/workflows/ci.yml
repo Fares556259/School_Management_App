@@ -34,6 +34,10 @@ jobs:
         run: npm run lint --if-present
 
       - name: Run unit tests
+        # Prisma validates these at import. Offline tests need no database or secrets.
+        env:
+          DATABASE_URL: postgresql://127.0.0.1:1/snapschool_unit_test
+          DIRECT_URL: postgresql://127.0.0.1:1/snapschool_unit_test
         run: npm run test:unit
 
       - name: Build application

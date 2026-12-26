@@ -450,3 +450,9 @@ Backend accuracy and confirmation checks, 87 offline scenarios, 115 mobile tests
 - The web workflow invoked Jest directly on the test directory. The repository uses TypeScript with Node tests and standalone assertions, without a Jest TypeScript transformer. The earlier parsing failures prevented test execution.
 - Updated `.github/workflows/ci.yml`, `package.json` and `scripts/runUnitTests.mjs` to use Node with tsx for the offline suite. Browser scripts, helpers and isolated PostgreSQL tests are outside the unit command.
 - The new command passed 157 tests locally on Node 25. Type checking, lint and the standard build passed. All 11 database checks and four browser scripts passed separately. No changes to CI credentials, live data, deployment settings or schema. No push. Verify the Node 22 workflow on GitHub after a future authorized push.
+
+## 2026-12-26 — Isolate Prisma configuration in offline CI
+
+- [GitHub Actions run 60](https://github.com/Fares556259/School_Management_App/actions/runs/51988121587) failed in 38 test files because Prisma received an undefined datasource at import. The release stopped before production staging.
+- In `.github/workflows/ci.yml`, only the unit step now sets both database URLs to a credential-free loopback endpoint on port 1. The runner, tests and build environment are unchanged.
+- Verified the resolved Prisma host and ran the same command in a clean copy with network access denied. All 157 tests passed with none skipped. No database or credential changes. Verify the next Node 22 run before staging.
