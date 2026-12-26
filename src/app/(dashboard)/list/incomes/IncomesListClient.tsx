@@ -12,7 +12,9 @@ import { Receipt, Calendar, Info } from "lucide-react";
 import { ProofViewerButton } from "@/components/ProofViewerModal";
 import FinanceDetailsModal from "@/components/FinanceDetailsModal";
 import { useLanguage } from "@/lib/translations/LanguageContext";
-import { MONTHS, getSchoolYearMonths, getMonthKey } from "@/lib/dateUtils";
+import { incomeCategoryKey, incomeCategoryLabel, incomeTabs } from "@/lib/incomeCategories";
+import { ledgerMonth } from "@/lib/dashboardFinance";
+import { MONTHS, getSchoolYearMonths } from "@/lib/dateUtils";
 
 interface IncomesListClientProps {
   data: Income[];
@@ -37,37 +39,15 @@ export default function IncomesListClient({
 }: IncomesListClientProps) {
   const { t, locale } = useLanguage();
   const [clientSearch, setClientSearch] = useState("");
-  const [clientCategory, setClientCategory] = useState("");
+  const [selectedCategory, setClientCategory] = useState(!receiptId && typeof category === "string" ? category : "");
   const [clientMonthKey, setClientMonthKey] = useState("");
 
-  const [optimisticData, setOptimisticData] = useState<Income[]>(data);
-
+  // Use the same refreshed ledger for tabs, counters and rows. A removed
+  // category immediately falls back to All and cannot reactivate on a later add.
+  const { options, active: clientCategory } = incomeTabs(data.map(row => row.category), selectedCategory);
   useEffect(() => {
-    setOptimisticData(data);
-  }, [data]);
-
-  const handleOptimisticUpdate = (
-    values: any,
-    mode: "create" | "update" | "delete",
-    id?: number | string,
-  ) => {
-    if (mode === "create") {
-      setOptimisticData((prev) => [
-        {
-          id: Math.random(),
-          ...values,
-          date: values.date || new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-    } else if (mode === "update" && id) {
-      setOptimisticData((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, ...values } : item)),
-      );
-    } else if (mode === "delete" && id) {
-      setOptimisticData((prev) => prev.filter((item) => item.id !== id));
-    }
-  };
+    if (selectedCategory && !clientCategory) setClientCategory("");
+  }, [selectedCategory, clientCategory]);
 
   const columns = [
     {
@@ -185,11 +165,9 @@ export default function IncomesListClient({
       </td>
       <td className="p-4 hidden md:table-cell">
         <span
-          className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-bold border uppercase tracking-wider ${getCategoryColor(item.category)}`}
+          className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-md text-[10px] font-bold border uppercase tracking-wider ${getCategoryColor(incomeCategoryKey(item.category))}`}
         >
-          {t.categories[
-            item.category.toUpperCase() as keyof typeof t.categories
-          ] || item.category}
+          {incomeCategoryLabel(item.category, t, locale)}
         </span>
       </td>
       <td className="p-4 hidden md:table-cell whitespace-nowrap">
@@ -201,7 +179,7 @@ export default function IncomesListClient({
               : locale === "fr"
                 ? "fr-FR"
                 : "en-US",
-            { year: "numeric", month: "short", day: "numeric" },
+            { year: "numeric", month: "short", day: "numeric", timeZone: "Africa/Tunis" },
           )}
         </div>
       </td>
@@ -223,13 +201,11 @@ export default function IncomesListClient({
                 data={item}
                 id={item.id}
                 relatedData={relatedData}
-                onSuccess={handleOptimisticUpdate}
               />
               <CrudFormModal
                 entity="income"
                 mode="delete"
                 id={item.id}
-                onSuccess={handleOptimisticUpdate}
               />
             </>
           )}
@@ -241,24 +217,23 @@ export default function IncomesListClient({
   // Compute stats
 
   // 1. Base filter (Search + Category) - used for computing stats
-  const baseFilteredData = optimisticData.filter((item: any) => {
+  const baseFilteredData = data.filter(item => {
     if (
       clientCategory &&
-      item.category?.toLowerCase() !== clientCategory.toLowerCase()
+      incomeCategoryKey(item.category) !== clientCategory
     )
       return false;
     if (clientSearch) {
       const s = clientSearch.toLowerCase();
       const matchesTitle = item.title?.toLowerCase().includes(s);
-      const matchesCat = item.category?.toLowerCase().includes(s);
+      const matchesCat = item.category.toLowerCase().includes(s) || incomeCategoryLabel(item.category, t, locale).toLowerCase().includes(s);
       if (!matchesTitle && !matchesCat) return false;
     }
     return true;
   });
 
   // 2. Compute stats from baseFilteredData
-  let targetMonth = new Date().getMonth();
-  let targetYear = new Date().getFullYear();
+  let { monthIndex: targetMonth, year: targetYear } = ledgerMonth();
   if (clientMonthKey) {
     const [mName, yStr] = clientMonthKey.split(" ");
     targetMonth = MONTHS.indexOf(mName);
@@ -270,9 +245,7 @@ export default function IncomesListClient({
   let ytdTotal = 0;
 
   baseFilteredData.forEach((income: any) => {
-    const d = new Date(income.date);
-    const m = d.getMonth();
-    const y = d.getFullYear();
+    const { monthIndex: m, year: y } = ledgerMonth(income.date);
 
     if (y === targetYear) {
       ytdTotal += income.amount;
@@ -292,8 +265,8 @@ export default function IncomesListClient({
   // 3. Table data filter (additionally filter by Month)
   const tableData = baseFilteredData.filter((item: any) => {
     if (!clientMonthKey) return true;
-    const d = new Date(item.date);
-    return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
+    const { monthIndex, year } = ledgerMonth(item.date);
+    return monthIndex === targetMonth && year === targetYear;
   });
 
   const ITEM_PER_PAGE = 10;
@@ -371,7 +344,6 @@ export default function IncomesListClient({
                   entity="income"
                   mode="create"
                   relatedData={relatedData}
-                  onSuccess={handleOptimisticUpdate}
                 />
               )}
             </div>
@@ -468,73 +440,23 @@ export default function IncomesListClient({
 
           {/* QUICK CATEGORY TABS */}
           <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-2 scrollbar-hide">
-            <Link
-              prefetch={true}
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setClientCategory("");
-              }}
+            <button
+              type="button"
+              aria-pressed={!clientCategory}
+              onClick={() => setClientCategory("")}
               className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${!clientCategory ? "bg-slate-800 text-white shadow-md" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"}`}
             >
               {t.incomesPage.allIncomes}
-            </Link>
-            {(relatedData?.category || []).map((catObj) => {
-              const val = catObj.value;
-              let label = val;
-              let activeClass = "bg-slate-600 text-white shadow-md";
-
-              if (
-                val.toLowerCase() === "tuition" ||
-                val.toLowerCase() === "frais scolaires"
-              ) {
-                label = t.incomesPage.tuition || val;
-                activeClass = "bg-emerald-600 text-white shadow-md";
-              } else if (
-                val.toLowerCase() === "recovery" ||
-                val.toLowerCase() === "recouvrement"
-              ) {
-                label =
-                  locale === "ar"
-                    ? "استرداد"
-                    : locale === "fr"
-                      ? "Recouvrement"
-                      : "Recovery";
-                activeClass = "bg-blue-600 text-white shadow-md";
-              } else if (
-                val.toLowerCase() === "partial" ||
-                val.toLowerCase() === "partiel"
-              ) {
-                label =
-                  locale === "ar"
-                    ? "جزئي"
-                    : locale === "fr"
-                      ? "Partiel"
-                      : "Partial";
-                activeClass = "bg-orange-600 text-white shadow-md";
-              } else if (
-                val.toLowerCase() === "donation" ||
-                val.toLowerCase() === "dons"
-              ) {
-                label = t.incomesPage.donations || val;
-                activeClass = "bg-indigo-600 text-white shadow-md";
-              } else if (
-                val.toLowerCase() === "event" ||
-                val.toLowerCase() === "événements" ||
-                val.toLowerCase() === "evenements"
-              ) {
-                label = t.incomesPage.events || val;
-                activeClass = "bg-fuchsia-600 text-white shadow-md";
-              } else if (
-                val.toLowerCase() === "subvention" ||
-                val.toLowerCase() === "subventions"
-              ) {
-                activeClass = "bg-amber-600 text-white shadow-md";
-              }
+            </button>
+            {Array.from(options, ([val, raw]) => {
+              const label = incomeCategoryLabel(raw, t, locale);
+              const activeClass = "bg-slate-800 text-white shadow-md";
 
               return (
                 <button
                   key={val}
+                  type="button"
+                  aria-pressed={clientCategory === val}
                   onClick={() => setClientCategory(val)}
                   className={`px-4 py-2 rounded-lg text-sm font-semibold whitespace-nowrap transition-all ${clientCategory === val ? activeClass : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"}`}
                 >

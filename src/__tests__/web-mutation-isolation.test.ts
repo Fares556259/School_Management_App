@@ -1,4 +1,5 @@
 import { normalizeStudentNationalId } from '../lib/studentIdentifier';
+import { amountHint, parseExpenseAmount } from '../lib/expenseAmount';
 import { schoolDate } from '../lib/agent/dataAccuracy';
 import { getSchoolYearMonths, MONTHS } from '../lib/dateUtils';
 import assert from 'node:assert/strict';
@@ -17,6 +18,7 @@ async function main(){
   '@/lib/prisma':{__esModule:true,default:db},'@/utils/supabase/server':{getAuthenticatedUser:async()=>({id:'admin-a'})},
   './studentProfile':{getStudentAdminSchool:async()=>{if(!allowed)throw new Error('Denied');return 'school-a';}},
   './assignmentLessons':{getAssignmentAccess:async()=>{if(!allowed)throw new Error('Denied');return {schoolId:'school-a',teacherId:'teacher-a'};}},
+  '@/lib/expenseAmount':{amountHint,parseExpenseAmount}, './studentTuitionSchedule':{},
   '@/lib/agent/dataAccuracy':{schoolDate},'./dateUtils':{getSchoolYearMonths,MONTHS},'./subjectConstants':{},'./studentIdentifier':{},'next/cache':{revalidatePath:()=>{}},'@/lib/cache':{invalidateTenantTags:()=>{}},'@/lib/audit':{createAuditLog:async()=>{}},'./notifications':{},'@prisma/client':{},bcryptjs:{},'./temporaryPassword':{},
  };
  modules['./studentCharges']={ensureAnnualRegistration:async()=>{throw new Error('Not expected');},syncStudentCharges:async()=>{throw new Error('Not expected');}};
@@ -27,6 +29,13 @@ async function main(){
   assert(result.success===false || result.error || (name.endsWith("PhoneExists") && result.exists===false),`${name} bypassed authorization`);assert.equal(operations,0,`${name} touched the database before authorization`);
  }
  allowed=true;
+ for(const amount of [-1,0,NaN,Infinity,'1,0001','2abc','-1','1.2.3',null]){
+  for (const kind of ['Expense','Income']) {
+   assert.equal((await exports['create'+kind]({amount})).success,false);
+   assert.equal((await exports['update'+kind](1,{amount})).success,false);
+  }
+ }
+ assert.equal(operations,0,'Reject invalid amounts before any ledger access');
  for(const name of ['deleteTeacher','deleteStaff','deleteParent','deleteClass','deleteSubject','deleteExpense','deleteIncome','deleteNotice','deleteAssignment','deleteResource','resetTeacherPassword']){
   assert.equal((await exports[name]('foreign')).success,false);
  }

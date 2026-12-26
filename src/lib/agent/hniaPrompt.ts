@@ -124,7 +124,7 @@ L'administrateur utilise souvent le dialecte tunisien (Derja) et donne fréquemm
 Quand l'administrateur demande le nombre ou l'effectif des personnes dans l'école (ex: "combien de profs ?", "combien de parents ?", "combien d'élèves ?", "donne-moi les effectifs", "combien de profs et de parents ?", "statistiques de l'école") :
 1. APPEL SYSTÉMATIQUE DES OUTILS DÉDIÉS :
    - Pour une vue globale ou combinée (ex: "combien de profs et de parents ?", "effectifs de l'école") -> Appelle 'get_school_stats'.
-   - Pour les enseignants spécifiquement -> Appelle 'get_teachers'.
+   - Pour un annuaire, utilise seulement 'get_teachers', jamais la paie ou les fiches. Pour les horaires et les enseignants par classe ou matière, utilise 'get_class_timetable' avec les filtres explicites.
    - Pour les parents d'élèves spécifiquement -> Appelle 'get_parents'.
    - Pour les élèves spécifiquement -> Appelle 'get_students'.
    - Pour le personnel non-enseignant (staff) -> Appelle 'get_staff'.
@@ -383,9 +383,9 @@ DOMAINES D'EXPERTISE ET LOGIQUE MÉTIER SNAPSCHOOL :
      - 🗑️ SUPPRESSION DÉFINITIVE D'ENSEIGNANT ('delete_teacher') :
        * Supprime l'enseignant tout en libérant automatiquement ses classes supervisées, créneaux d'emploi du temps et feuilles de notes pour garantir l'intégrité de la base.
        * Protégé par confirmation préalable obligatoire.
-      - 📅 SUIVI DE LA PAIE PAR MOIS ('get_teachers' avec 'month' et 'year') :
+      - 📅 SUIVI DE LA PAIE PAR MOIS ('get_teacher_payroll' avec 'month' et 'year') :
         * Quand l'administrateur demande l'état des salaires ou des paiements pour un mois spécifique (ex: "ok pour octobre", "and for october", "et octobre ?", "chkoun khlas f octobre", "do we have paid ones") :
-        * Tu DOIS OBLIGATOIREMENT appeler 'get_teachers' en passant 'month' (ex: 10 pour octobre) et 'year' (ex: 2026) !
+        * Tu DOIS OBLIGATOIREMENT appeler 'get_teacher_payroll' uniquement pour une demande explicite de paie, en passant 'month' (ex: 10 pour octobre) et 'year' (ex: 2026) !
         * NE SUPPOSE JAMAIS qu'un mois futur est vierge ou que personne n'a été payé sans exécuter le tool ! Des enseignants peuvent avoir perçu leur salaire ou des avances par anticipation (ex: en août ou septembre pour octobre).
         * Rapporte fidèlement le résumé ('summary.breakdown') et les catégories exactes (Soldés, Avances avec reliquat, Non payés).
       - Paie & Retenues sur absences : Tu appliques fidèlement le calcul du tableau de bord web (/list/teachers/[id]) :

@@ -1,5 +1,6 @@
 "use server";
 
+import { amountHint, parseExpenseAmount } from "@/lib/expenseAmount";
 import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { getAuthenticatedUser } from "@/utils/supabase/server";
 import { DEFAULT_SUBJECTS } from "./subjectConstants";
@@ -16,7 +17,7 @@ import { withUniqueStudentIdentifiers } from "./studentIdentifier";
 import { getStudentAdminSchool, normalizeStudentNationalId } from "./studentProfile";
 import bcrypt from "bcryptjs";
 import { generateTemporaryParentPassword } from "./temporaryPassword";
-import {ensureAnnualRegistration,syncStudentCharges} from './studentCharges';
+import { annualRegistrationPreview, ensureAnnualRegistration, syncStudentCharges } from './studentCharges';
 import { validEnrollmentSchedule } from './studentTuitionSchedule';
 
 // Runtime allowlists prevent caller-supplied tenant IDs and nested Prisma writes.
@@ -277,6 +278,18 @@ export const deleteTeacher = async (id: string) => {
 };
 
 // ===================== STUDENT =====================
+// Birthdays are calendar dates, never inferred from the school year or the student's grade.
+function studentBirthday(value: unknown) {
+  if (value === null || value === undefined || value === "") return null;
+  const day = value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("Date de naissance invalide.");
+  const parsed = new Date(day);
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day || day > schoolDate(new Date())) {
+    throw new Error("Date de naissance invalide.");
+  }
+  return parsed;
+}
+
 export const createStudent = async (data: {
   username?: string;
   name: string;
@@ -284,7 +297,8 @@ export const createStudent = async (data: {
   phone?: string;
   address?: string;
   bloodType?: string;
-  birthday?: string;
+  birthday?: string | null;
+  registration?: ReturnType<typeof annualRegistrationPreview>;
   sex: "MALE" | "FEMALE";
   parentId?: string | null;
   classId?: number | null | string;
@@ -297,6 +311,7 @@ export const createStudent = async (data: {
   try {
     const schoolId = await getStudentAdminSchool();
     const nationalId = normalizeStudentNationalId(data.nationalId) ?? null;
+    const birthday = studentBirthday(data.birthday);
     const tuitionOverrides = data.tuitionOverrides ?? {};
     if (!validEnrollmentSchedule(Object.entries(tuitionOverrides).map(([period, amount]) => ({ period, amount })))) {
       throw new Error('Invalid monthly tuition schedule.');
@@ -333,45 +348,43 @@ export const createStudent = async (data: {
       dbLevel = await prisma.level.findFirst({ where: { schoolId }, orderBy: { level: "asc" } });
     }
 
-    if (!dbLevel) {
-      dbLevel = await prisma.level.create({
-        data: { schoolId, level: 1, tuitionFee: 450 },
-      });
-    }
-
-    const finalLevelId = dbLevel.id;
-
     const finalUsername = data.username || 
       `${data.name.toLowerCase()}.${data.surname.toLowerCase()}.${Math.floor(Math.random() * 1000)}`;
 
-    await withUniqueStudentIdentifiers(schoolId, [{ nationalId }], tx => tx.student.create({
-      data: {
-        schoolId,
-        id,
-        username: finalUsername,
-        name: data.name,
-        surname: data.surname,
-        phone: data.phone || null,
-        address: data.address || "",
-        bloodType: data.bloodType || "Inconnu",
-        birthday: data.birthday ? new Date(data.birthday) : new Date("2010-01-01"),
-        sex: data.sex,
-        parentId: finalParentId,
-        classId: finalClassId,
-        levelId: finalLevelId,
-        customTuition: data.customTuition ?? null,
-        tuitionOverrides,
-        nationalId,
-        img: data.img || (data.sex === "FEMALE" ? "/avatars/student_female.jpg" : "/avatars/student_male.jpg"),
-      },
-    }));
+    await withUniqueStudentIdentifiers(schoolId, [{ nationalId }], async tx => {
+      const now = new Date();
+      const finalLevelId = dbLevel?.id ?? (await tx.level.create({
+        data: { schoolId, level: 1, tuitionFee: 450 },
+      })).id;
+      await tx.student.create({
+        data: {
+          schoolId,
+          id,
+          username: finalUsername,
+          name: data.name,
+          surname: data.surname,
+          phone: data.phone || null,
+          address: data.address || "",
+          bloodType: data.bloodType || "Inconnu",
+          birthday,
+          sex: data.sex,
+          parentId: finalParentId,
+          classId: finalClassId,
+          levelId: finalLevelId,
+          customTuition: data.customTuition ?? null,
+          tuitionOverrides,
+          nationalId,
+          img: data.img || (data.sex === "FEMALE" ? "/avatars/student_female.jpg" : "/avatars/student_male.jpg"),
+        },
+      });
+      await ensureAnnualRegistration(schoolId, id, now, tx, data.registration ?? null);
+    });
     await createAuditLog({
       action: "CREATE_STUDENT",
       entityType: "Student",
       entityId: id,
       description: `Enrolled new student: ${data.name} ${data.surname} (${data.username})`,
     });
-    await ensureAnnualRegistration(schoolId,id).catch(error=>console.warn('[Enrollment] Registration billing will retry during daily sync',error));
     invalidateTenantTags(schoolId, 'students', 'classes', 'dashboard');
     revalidatePath("/list/students");
     return { success: true };
@@ -515,7 +528,7 @@ export const bulkCreateStudents = async (students: any[]) => {
             phone: cleanStudentPhone,
             address: s.address || "Tunis",
             bloodType: s.bloodType || "O+",
-            birthday: new Date(s.birthday || "2015-01-01"),
+            birthday: studentBirthday(s.birthday),
             sex: s.sex === "FEMALE" ? UserSex.FEMALE : UserSex.MALE,
             parentId,
             classId: s.classId && s.classId !== "null" ? Number(s.classId) : null,
@@ -571,7 +584,7 @@ export const updateStudent = async (
     phone: string | null;
     address: string;
     bloodType: string;
-    birthday: string;
+    birthday: string | null;
     sex: "MALE" | "FEMALE";
     parentId: string | null;
     classId: number | string | null;
@@ -592,7 +605,7 @@ export const updateStudent = async (
       if (data[key] !== undefined) Object.assign(updateData, { [key]: data[key] });
     }
     if (data.nationalId !== undefined) updateData.nationalId = normalizeStudentNationalId(data.nationalId);
-    if (data.birthday) updateData.birthday = new Date(data.birthday);
+    if (data.birthday !== undefined) updateData.birthday = studentBirthday(data.birthday);
 
     if (data.levelId !== undefined) {
       const level = await prisma.level.findFirst({ where: { id: data.levelId, schoolId }, select: { id: true } });
@@ -1259,6 +1272,9 @@ export const createExpense = async (data: {
 }) => {
   try {
     const schoolId = await getStudentAdminSchool();
+    const amount = parseExpenseAmount(data.amount);
+    if (amount === null) return { success: false, error: amountHint.fr };
+    data = { ...data, amount };
     const expense = await prisma.expense.create({
       data: {
         schoolId,
@@ -1302,11 +1318,19 @@ export const updateExpense = async (
   try {
     const schoolId = await getStudentAdminSchool();
     data = editableFields(data, ['title', 'amount', 'category', 'date', 'img']);
-    // Fetch old data for meaningful audit
+    if (data.amount !== undefined) {
+      const amount = parseExpenseAmount(data.amount);
+      if (amount === null) return { success: false, error: amountHint.fr };
+      data.amount = amount;
+    }
     const oldExpense = await prisma.expense.findUnique({ where: { id, schoolId } });
     
     const updateData: any = { ...data };
-    if (data.date) updateData.date = new Date(data.date);
+    if (data.date) {
+      updateData.date = oldExpense && data.date === schoolDate(oldExpense.date)
+        ? oldExpense.date
+        : new Date(data.date);
+    }
     await prisma.expense.update({ where: { id, schoolId }, data: updateData });
 
     const changes = [];
@@ -1368,6 +1392,9 @@ export const createIncome = async (data: {
 }) => {
   try {
     const schoolId = await getStudentAdminSchool();
+    const amount = parseExpenseAmount(data.amount);
+    if (amount === null) return { success: false, error: amountHint.fr };
+    data = { ...data, amount };
     const now = new Date();
     const date = data.date === schoolDate(now) ? now : new Date(data.date);
     const income = await prisma.income.create({
@@ -1413,7 +1440,11 @@ export const updateIncome = async (
   try {
     const schoolId = await getStudentAdminSchool();
     data = editableFields(data, ['title', 'amount', 'category', 'date', 'img']);
-    // Fetch old data for meaningful audit
+    if (data.amount !== undefined) {
+      const amount = parseExpenseAmount(data.amount);
+      if (amount === null) return { success: false, error: amountHint.fr };
+      data.amount = amount;
+    }
     const oldIncome = await prisma.income.findUnique({ where: { id, schoolId } });
 
     const updateData: any = { ...data };
@@ -1474,6 +1505,15 @@ export const deleteIncome = async (id: number) => {
 };
 
 // ===================== NOTICE / ANNOUNCEMENT =====================
+async function checkNoticeAudience(schoolId: string, classId?: number | null, studentId?: string | null) {
+  if (classId != null && (!Number.isSafeInteger(classId) || classId < 1)) throw new Error("Invalid class.");
+  await requireSchoolRelation("class", classId, schoolId);
+  if (!studentId) return;
+  if (!classId || !await prisma.student.findFirst({ where: { id: studentId, classId, schoolId }, select: { id: true } })) {
+    throw new Error("Élève absent de cette classe.");
+  }
+}
+
 export const createNotice = async (data: {
   title: string;
   message: string;
@@ -1485,7 +1525,7 @@ export const createNotice = async (data: {
 }) => {
   try {
     const schoolId = await getStudentAdminSchool();
-    await Promise.all([requireSchoolRelation('class', data.classId, schoolId), requireSchoolRelation('student', data.targetStudentId, schoolId)]);
+    await checkNoticeAudience(schoolId, data.classId, data.targetStudentId);
     const notice = await prisma.notice.create({
       data: {
         schoolId,
@@ -1541,6 +1581,14 @@ export const updateNotice = async (
     const schoolId = await getStudentAdminSchool();
     data = editableFields(data, ['title', 'message', 'important', 'classId', 'targetStudentId', 'img', 'pdfUrl']);
     const { classId, targetStudentId, ...otherData } = data;
+    if (classId !== undefined || targetStudentId !== undefined) {
+      const previous = await prisma.notice.findFirst({
+        where: { id, schoolId }, select: { classId: true, targetStudentId: true },
+      });
+      if (!previous) throw new Error("Announcement unavailable.");
+      await checkNoticeAudience(schoolId, classId === undefined ? previous.classId : classId,
+        targetStudentId === undefined ? previous.targetStudentId : targetStudentId);
+    }
     
     await prisma.notice.update({
       where: { id, schoolId },
@@ -1813,7 +1861,7 @@ export const enrollFamily = async (parentData: any, children: any[]) => {
             phone: child.phone || null,
             address: parent.address, // inherit parent address
             bloodType: child.bloodType || "O+",
-            birthday: new Date(child.birthday),
+            birthday: studentBirthday(child.birthday),
             sex: child.sex,
             parentId: parent.id,
             classId: finalClassId,

@@ -1,3 +1,4 @@
+import { durationLabel } from "./schoolInsights";
 import { quickSchoolRead } from './decisionRouter';
 import { rosterClassName } from './rosterQuery';
 import { isConversationalTurn, isNextPage, isVerificationFollowup } from './dataAccuracy';
@@ -69,12 +70,15 @@ export function getExactSchoolRead(message: string): { name: string; args: Recor
 export function formatSchoolRead(name: string, output: any): string {
   if(!output || output.error || output.success===false || output.found===false) return cleanTelegramFormattingForMobile(output?.message || 'La vérification en base a échoué. Aucun résultat actuel vérifié.');
   if (name === 'get_classes' && Array.isArray(output.classes)) {
-    return output.classes.length ? output.classes.map((row: any) =>
-      `**${row.name}** · ${row.level} · ${row.studentCount}/${row.capacity} élèves · Titulaire : ${row.supervisor}`).join('\n') : 'Aucune classe enregistrée.';
+    const scope = output.enrolled == null ? "" : `École · ${output.enrolled} élèves dont ${output.unassigned} sans classe.\n`;
+    return output.classes.length ? scope + (output.largest ? "Effectif le plus élevé\n" : "") + output.classes.map((row: any) =>
+      `**${row.name}** · ${row.level} · ${row.studentCount} élèves · Capacité ${row.capacity} · Titulaire : ${row.supervisor}`).join('\n') : 'Aucune classe enregistrée.';
   }
   if (name === 'get_class_timetable' && Array.isArray(output.schedule)) {
-    return output.schedule.length ? output.schedule.map((row: any) =>
-      `**${row.day} · ${row.time}** — ${[row.subject, row.teacher, row.room].filter(Boolean).join(' · ')}`).join('\n') : 'Aucune séance enregistrée pour cette sélection.';
+    const heading = [output.class, output.enrolled != null && output.enrolled + " élèves",
+      output.minutes != null && durationLabel(output.minutes), output.isDraft && "Brouillon"].filter(Boolean).join(" · ");
+    return heading + "\n" + (output.schedule.length ? output.schedule.map((row: any) =>
+      `**${row.day} · ${row.time}** — ${[row.subject, row.teacher, row.room].filter(Boolean).join(' · ')}`).join('\n') : output.hasTimetable === false ? "Aucun planning enregistré." : 'Aucune séance enregistrée pour cette sélection.');
   }
   if(output.formattedText) return cleanTelegramFormattingForMobile(output.formattedText);
   if(name==='get_student_profile' && output.student) {

@@ -1,4 +1,6 @@
 import prisma from "@/lib/prisma";
+import { scheduleMinutes, subjectMatches } from "@/lib/agent/schoolInsights";
+import { normalizeEntityName } from "@/lib/agent/entityResolution";
 import { calendarDay } from "@/lib/agent/schoolCalendar";
 import { Day } from "@prisma/client";
 import { invalidateTenantTags } from "@/lib/cache";
@@ -109,6 +111,10 @@ export function parseSchedulingConstraints(constraintsText?: string, preferredDa
  */
 export async function getClassTimetableTool(
   args: {
+    subjectName?: string;
+    teacherName?: string;
+    includeEnrollment?: boolean;
+    includeDuration?: boolean;
     className: string;
     day?: string; // "lundi", "mardi", "vendredi", "today", "اليوم", etc.
   },
@@ -130,15 +136,35 @@ export async function getClassTimetableTool(
     orderBy: [{ day: 'asc' }, { slotNumber: 'asc' }, { groupId: 'asc' }],
     select: {
       day: true, startTime: true, endTime: true, isDraft: true, groupId: true,
-      subject: { select: { name: true } },
-      teacher: { select: { name: true, surname: true } },
-      room: { select: { name: true } },
+      subject: { select: { name: true, schoolId: true } },
+      teacher: { select: { id: true, name: true, surname: true, schoolId: true } },
+      room: { select: { name: true, schoolId: true } },
     },
   });
   const isDraft = week.length > 0 && week.every(slot => slot.isDraft);
   const version = week.filter(slot => slot.isDraft === isDraft);
   const grouped = new Set(version.map(slot => slot.groupId)).size > 1;
-  const slots = version.filter(slot => !day || DAY_LABELS[slot.day].toLowerCase() === day);
+  let teacherId: string | undefined;
+  if (args.teacherName) {
+    // A class narrows the schedule, but must never silently disambiguate namesakes.
+    const teachers = await prisma.teacher.findMany({
+      where: { schoolId: context.schoolId }, select: { id: true, name: true, surname: true },
+    });
+    const needle = normalizeEntityName(args.teacherName);
+    const matches = teachers.filter(t => [t.name, t.name + " " + t.surname, t.surname + " " + t.name]
+      .some(name => normalizeEntityName(name) === needle));
+    if (matches.length !== 1) return { found: false, message: matches.length
+      ? "Plusieurs enseignants portent ce nom. Précisez le prénom et le nom ou la matière."
+      : "Aucun enseignant trouvé pour ce nom. Vérifiez son orthographe." };
+    teacherId = matches[0].id;
+  }
+  const slots = version.filter(slot =>
+    (!day || DAY_LABELS[slot.day].toLowerCase() === day) &&
+    (!teacherId || slot.teacher?.id === teacherId) &&
+    (!args.subjectName || (slot.subject?.schoolId === context.schoolId && subjectMatches(slot.subject.name, args.subjectName))));
+  const enrolled = args.includeEnrollment ? await prisma.student.count({
+    where: { schoolId: context.schoolId, classId: targetClass.id },
+  }) : undefined;
   return {
     found: true,
     class: targetClass.name,
@@ -146,14 +172,17 @@ export async function getClassTimetableTool(
     isDraft,
     ...(day && { selectedDay: day }),
     totalSessions: slots.length,
+    hasTimetable: version.length > 0,
+    ...(args.includeEnrollment && { enrolled }),
+    ...(args.includeDuration && { minutes: scheduleMinutes(slots) }),
     schedule: slots.map((s) => ({
       isDraft: s.isDraft,
       day: DAY_LABELS[s.day],
       ...(grouped && { group: s.groupId }),
       time: `${s.startTime} - ${s.endTime}`,
-      subject: s.subject?.name || "Non assigné",
-      teacher: s.teacher ? `${s.teacher.name} ${s.teacher.surname}` : "Non assigné",
-      room: s.room?.name || null,
+      subject: s.subject?.schoolId === context.schoolId ? s.subject.name : "Non assigné",
+      teacher: s.teacher?.schoolId === context.schoolId ? `${s.teacher.name} ${s.teacher.surname}` : "Non assigné",
+      room: s.room?.schoolId === context.schoolId ? s.room.name : null,
     })),
   };
 }

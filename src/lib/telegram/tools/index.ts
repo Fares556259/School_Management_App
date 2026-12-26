@@ -1,3 +1,4 @@
+import { parseExpenseAmount } from '@/lib/expenseAmount';
 import { readStudentBilling, recordStudentPayment, executeTeacherPayment, executeTeacherOvertime } from "@/lib/agent/paymentActions";
 import { querySchoolRecords, SCHOOL_RECORDS } from "./schoolRecords";
 import { FunctionDeclaration, SchemaType } from "@google/generative-ai";
@@ -12,6 +13,7 @@ import {
   getFinancialSummaryTool,
   getSchoolStatsTool,
   getTeachersTool,
+  getTeacherPayrollTool,
   getMorningBriefingTool,
 } from "./readTools";
 import prisma from "@/lib/prisma";
@@ -238,6 +240,7 @@ export const TOOLS: Record<string, ToolDefinition> = {
           className: { type: SchemaType.STRING, description: "Nom de la classe (ex: '8ème B')." },
           month: { type: SchemaType.NUMBER },
           year: { type: SchemaType.NUMBER },
+          withoutParent: { type: SchemaType.BOOLEAN, description: "Uniquement les élèves sans parent lié." },
           paymentStatus: { type: SchemaType.STRING, enum: ["PAID", "PARTIAL", "UNPAID"], format: "enum" },
           limit: { type: SchemaType.NUMBER, description: "Nombre maximum d'élèves par page (100). Le total inclut tous les résultats." },
           offset: { type: SchemaType.NUMBER, description: "Décalage de pagination : utiliser nextOffset pour la page suivante." },
@@ -296,6 +299,7 @@ export const TOOLS: Record<string, ToolDefinition> = {
       parameters: {
         type: SchemaType.OBJECT,
         properties: {
+          largest: { type: SchemaType.BOOLEAN, description: "Seulement les effectifs les plus élevés, ex æquo inclus." },
           query: { type: SchemaType.STRING, description: "Nom ou code de classe à rechercher." },
           levelNumber: { type: SchemaType.NUMBER, description: "Filtrer par niveau (ex: 8)." },
         },
@@ -546,23 +550,29 @@ export const TOOLS: Record<string, ToolDefinition> = {
 
   // ── TEACHERS & STAFF SUITE ────────────────────────────────────────────────
   get_teachers: {
-    name: "get_teachers",
-    description: "Lister les enseignants, leurs matières, classes assignées et état de paie (Soldé, Avance, Non payé) pour un mois donné.",
+    name: "get_teachers", description: "Annuaire des enseignants, sans paie.",
     requiresConfirmation: false,
     declaration: {
-      name: "get_teachers",
-      description: "Lister les enseignants de l'école ou chercher qui enseigne une matière, avec leur situation de paie pour un mois donné.",
-      parameters: {
-        type: SchemaType.OBJECT,
-        properties: {
-          query: { type: SchemaType.STRING, description: "Nom ou numéro de l'enseignant." },
-          subjectName: { type: SchemaType.STRING, description: "Matière enseignée." },
-          month: { type: SchemaType.INTEGER, description: "Mois cible (1-12). Ex: 10 pour octobre, 9 pour septembre." },
-          year: { type: SchemaType.INTEGER, description: "Année cible (ex: 2026)." },
-        },
-      },
+      name: "get_teachers", description: "Lister uniquement les noms des enseignants de l'école.",
+      parameters: { type: SchemaType.OBJECT, properties: {
+        query: { type: SchemaType.STRING, description: "Nom de l'enseignant." },
+        subjectName: { type: SchemaType.STRING, description: "Matière enseignée." },
+      } },
     },
     execute: getTeachersTool,
+  },
+
+  get_teacher_payroll: {
+    name: "get_teacher_payroll", description: "Consulter la paie mensuelle des enseignants sur demande explicite.",
+    requiresConfirmation: false,
+    declaration: {
+      name: "get_teacher_payroll", description: "Paie des enseignants. Uniquement pour une demande explicite de salaires.",
+      parameters: { type: SchemaType.OBJECT, properties: {
+        month: { type: SchemaType.INTEGER }, year: { type: SchemaType.INTEGER },
+        query: { type: SchemaType.STRING, description: "Nom de l'enseignant." },
+      } },
+    },
+    execute: getTeacherPayrollTool,
   },
 
   get_school_stats: {
@@ -838,6 +848,7 @@ Confirmer l'enregistrement et le versement de ce montant ?`;
         properties: {
           date: { type: SchemaType.STRING, description: "Date au format AAAA-MM-JJ." },
           className: { type: SchemaType.STRING, description: "Filtrer par classe." },
+          byClass: { type: SchemaType.BOOLEAN, description: "Regrouper les absences par classe." },
           status: { type: SchemaType.STRING, description: "'ABSENT', 'LATE', ou 'PRESENT'." },
         },
       },
@@ -1521,38 +1532,14 @@ Confirmer l'enregistrement de ce revenu ?`;
         },
       },
     },
-    formatConfirmationMessage: async (args, context) => {
-      const cleanAmount = Math.abs(Number(args.amount) || 0);
-      const title = (args.title || "Dépense").trim();
-      const rawCategory = (args.category || "Général").trim();
+    formatConfirmationMessage: async (args) => {
+      const cleanAmount = parseExpenseAmount(args.amount);
+      if (cleanAmount === null) return 'Indiquez un montant positif en DT, avec trois décimales maximum.';
+      const title = args.title?.trim();
+      const categoryLabel = '<code>' + (args.category?.trim() || 'Général') + '</code>';
       const expenseDate = args.date ? new Date(args.date) : new Date();
-      const dateStr = !isNaN(expenseDate.getTime())
-        ? expenseDate.toLocaleDateString("fr-FR")
-        : new Date().toLocaleDateString("fr-FR");
+      const dateStr = expenseDate.toLocaleDateString("fr-FR", { timeZone: 'Africa/Tunis' });
       const imgStr = args.img ? "\n🖼️ <i>Reçu / justificatif joint</i>" : "";
-
-      // Check if category already exists in database for this school
-      const existingInDb = await prisma.expense.findFirst({
-        where: {
-          schoolId: context.schoolId,
-          category: { equals: rawCategory, mode: "insensitive" },
-        },
-        select: { category: true },
-      });
-
-      const STANDARD_EXPENSE_CATS = [
-        "transport", "fuel", "carburant", "essence", "mazout", "bus", "bus01", "bus02",
-        "factures", "electricity", "water", "internet", "téléphone", "services",
-        "fournitures", "supplies", "maintenance", "entretien", "loyer", "restauration",
-        "salary", "salaire", "advance", "avance",
-      ];
-      const isStandard = STANDARD_EXPENSE_CATS.includes(rawCategory.toLowerCase());
-
-      const categoryLabel = existingInDb
-        ? `<code>${existingInDb.category}</code> (Catégorie existante ✅)`
-        : isStandard
-        ? `<code>${rawCategory}</code> (Catégorie standard ✅)`
-        : `<code>${rawCategory}</code> (Nouvelle catégorie 🆕)`;
 
       return `❓ <b>Nouvelle Dépense</b>
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -1702,7 +1689,9 @@ Confirmer l'enregistrement de cette dépense ?`;
         required: ["className"],
         properties: {
           className: { type: SchemaType.STRING, description: "Nom de la classe (ex: '8ème B')." },
-          day: { type: SchemaType.STRING, description: "Jour (ex: 'lundi', 'mardi', 'vendredi')." },
+          day: { type: SchemaType.STRING, description: "Jour de la semaine." },
+          subjectName: { type: SchemaType.STRING }, teacherName: { type: SchemaType.STRING },
+          includeEnrollment: { type: SchemaType.BOOLEAN }, includeDuration: { type: SchemaType.BOOLEAN },
         },
       },
     },
@@ -3712,7 +3701,7 @@ const DOMAIN_TOOLS: Record<string, string[]> = {
     "write_timetable_to_excel",
   ],
   teacher_staff: [
-    "get_teachers", "get_staff", "create_teacher", "update_teacher", "delete_teacher",
+    "get_teachers", "get_teacher_payroll", "get_staff", "create_teacher", "update_teacher", "delete_teacher",
     "create_staff", "update_staff", "delete_staff",
     "pay_teacher_salary", "pay_staff_salary", "get_salary_details", "set_teacher_overtime",
     "track_teacher_absent_hours", "get_salary_payslip", "update_person_photo",

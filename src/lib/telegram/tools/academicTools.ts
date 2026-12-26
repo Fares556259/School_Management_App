@@ -1,3 +1,6 @@
+import { classCounts } from '@/lib/agent/schoolInsights';
+import { sameActionArguments } from '@/lib/agent/actionReview';
+import { enrollmentTerms } from '@/lib/agent/schoolActionReview';
 import { rankEntityCandidates } from '@/lib/agent/entityResolution';
 import { exactPerson } from "@/lib/agent/paymentActions";
 import { Prisma } from '@prisma/client';
@@ -637,6 +640,7 @@ export async function getParentsTool(
  */
 export async function getClassesTool(
   args: {
+    largest?: boolean;
     levelNumber?: number;
     query?: string;
   },
@@ -655,9 +659,9 @@ export async function getClassesTool(
     orderBy: { name: "asc" },
     include: {
       level: { select: { level: true, tuitionFee: true } },
-      supervisor: { select: { name: true, surname: true } },
-      lessons: { select: { teacher: { select: { id: true, name: true, surname: true, schoolId: true } } } },
-      _count: { select: { students: true } },
+      supervisor: { select: { name: true, surname: true, schoolId: true } },
+      lessons: { where: { schoolId: context.schoolId }, select: { teacher: { select: { id: true, name: true, surname: true, schoolId: true } } } },
+      _count: { select: { students: { where: { schoolId: context.schoolId } } } },
     },
   });
 
@@ -666,9 +670,7 @@ export async function getClassesTool(
   const ranked = exact.length ? exact : query ? rankEntityCandidates(query, classes.map(row => ({
     id: String(row.id), name: normalizeClassName(row.name), surname: '', row,
   }))).map(candidate => candidate.row) : classes;
-  return {
-    totalClasses: ranked.length,
-    classes: ranked.map((c) => ({
+  const rows = ranked.map((c) => ({
       id: c.id,
       name: c.name,
       teachers: [...new Map(c.lessons.flatMap(({ teacher }) => teacher?.schoolId === context.schoolId
@@ -677,9 +679,11 @@ export async function getClassesTool(
       studentCount: c._count.students,
       level: `Niveau ${c.level?.level}`,
       tuitionFee: `${c.level?.tuitionFee} DT`,
-      supervisor: c.supervisor ? `${c.supervisor.name} ${c.supervisor.surname}` : "Non assigné",
-    })),
-  };
+      supervisor: c.supervisor?.schoolId === context.schoolId ? `${c.supervisor.name} ${c.supervisor.surname}` : "Non assigné",
+    }));
+  if (query || args.levelNumber !== undefined) return { totalClasses: rows.length, classes: rows };
+  const unassigned = await prisma.student.count({ where: { schoolId: context.schoolId, classId: null } });
+  return classCounts(rows, unassigned, args.largest === true);
 }
 
 /**
@@ -695,6 +699,7 @@ export async function createStudentTool(
     parentNameOrPhone?: string;
     parentPhone?: string;
     parentName?: string;
+    enrollmentTerms?: Awaited<ReturnType<typeof enrollmentTerms>>;
     customTuition?: number;
     sex?: "MALE" | "FEMALE";
   } & StudentRegistrationFields,
@@ -734,6 +739,12 @@ export async function createStudentTool(
   }
 
   const student = await withUniqueStudentIdentifiers(context.schoolId, [{ nationalId: registration.nationalId }], async (tx) => {
+    const now = new Date();
+    if (context.actionId) {
+      const actual = await enrollmentTerms(context.schoolId, args, tx, now);
+      if (!sameActionArguments(actual, args.enrollmentTerms) || actual.classId !== (targetClass?.id ?? null) ||
+        actual.levelId !== level.id || args.parentPhone) throw new Error('Revoir l’inscription avant de confirmer.');
+    }
     let parentId = existingParent?.id ?? null;
     if (args.parentPhone && !parentId) {
       const cleanPhone = args.parentPhone.replace(/[\s\-\.\+]/g, "").trim();
@@ -792,7 +803,7 @@ export async function createStudentTool(
     await tx.auditLog.create({
       data: {
         action: "CREATE",
-        performedBy: `Hnia AI (Telegram / ${context.adminName})`,
+        performedBy: context.actionId ? 'Hnia ACT-' + context.actionId : `Hnia AI (Telegram / ${context.adminName})`,
         entityType: "Student",
         entityId: newStudent.id,
         description: `[Hnia AI Telegram] Inscription élève : ${studentName} ${studentSurname} en classe ${targetClass?.name || "Sans classe"}`,
@@ -800,10 +811,19 @@ export async function createStudentTool(
       },
     });
 
+    if (context.actionId) {
+      const expected = args.enrollmentTerms!.registration;
+      await ensureAnnualRegistration(context.schoolId, newStudent.id, now, tx,
+        expected && { ...expected, start: new Date(expected.start) });
+      const charge = await tx.studentCharge.findFirst({ where: { schoolId: context.schoolId, studentId: newStudent.id,
+        kind: 'REGISTRATION' }, select: { amount: true, academicYear: true } });
+      if (expected?.dueNow ? !charge || charge.amount !== expected.amount || charge.academicYear !== expected.academicYear : charge)
+        throw new Error('Échéance d’inscription non vérifiée.');
+    }
     return newStudent;
   });
 
-  await ensureAnnualRegistration(context.schoolId,student.id).catch(error=>console.warn('[Enrollment] Registration billing will retry during daily sync',error));
+  if (!context.actionId) await ensureAnnualRegistration(context.schoolId,student.id).catch(()=>console.warn('[Enrollment] Registration billing will retry during daily sync'));
   invalidateTenantTags(context.schoolId, "students", "classes", "dashboard");
 
   return {
@@ -831,34 +851,19 @@ export async function createParentTool(
   const cleanPhone = args.phone.replace(/[\s\-\.]/g, "");
   const pName = args.name.trim();
   const pSurname = args.surname.trim();
-  const address = args.address?.trim() || "Tunis";
+  // Empty is the storage representation for an unknown optional address.
+  const address = args.address?.trim() || "";
 
-  // Check if parent already exists with this phone globally
-  const existing = await prisma.parent.findFirst({
-    where: {
-      OR: [
-        { phone: cleanPhone },
-        ...(cleanPhone.startsWith("216") && cleanPhone.length === 11 ? [{ phone: cleanPhone.slice(3) }] : []),
-        ...(!cleanPhone.startsWith("216") && cleanPhone.length === 8 ? [{ phone: `216${cleanPhone}` }] : []),
-      ],
-    },
-    select: { id: true, name: true, surname: true, schoolId: true },
+  // Phone uniqueness is global. Never read or expose another school's
+  // identities when detecting a duplicate.
+  const localPhone = cleanPhone.replace(/^\+?216(?=\d{8}$)/, '');
+  const existing = await prisma.parent.count({
+    where: { phone: { in: [localPhone, '216' + localPhone, '+216' + localPhone] } },
   });
-
-  if (existing) {
-    if (existing.schoolId === context.schoolId) {
-      return {
-        success: false,
-        message: `Un parent avec le numéro <code>${cleanPhone}</code> existe déjà dans cette école (${existing.name} ${existing.surname}).`,
-        summary: `Parent déjà existant: ${cleanPhone}`,
-      };
-    }
-    return {
-      success: false,
-      message: `Le numéro de téléphone <code>${cleanPhone}</code> existe déjà dans le système.`,
-      summary: `Téléphone déjà existant: ${cleanPhone}`,
-    };
-  }
+  if (existing) return {
+    success: false, message: 'Ce numéro ne peut pas être utilisé. Vérifiez la fiche et le téléphone du parent.',
+    summary: 'Téléphone indisponible.',
+  };
 
   // Look for student to link if specified
   let studentToLink: any = null;
@@ -875,7 +880,7 @@ export async function createParentTool(
     });
   }
 
-  const parentId = `p_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const parentId = randomUUID();
 
   const newParent = await prisma.$transaction(async (tx) => {
     const p = await tx.parent.create({
@@ -892,7 +897,7 @@ export async function createParentTool(
 
     if (studentToLink) {
       await tx.student.update({
-        where: { id: studentToLink.id },
+        where: { id: studentToLink.id, schoolId: context.schoolId },
         data: { parentId: p.id },
       });
     }
@@ -900,7 +905,7 @@ export async function createParentTool(
     await tx.auditLog.create({
       data: {
         action: "CREATE_PARENT",
-        performedBy: `Hnia AI (Telegram / ${context.adminName})`,
+        performedBy: context.actionId ? 'Hnia ACT-' + context.actionId : `Hnia AI (Telegram / ${context.adminName})`,
         entityType: "Parent",
         entityId: p.id,
         description: `[Hnia AI Telegram] Nouveau parent enregistré : ${pName} ${pSurname} (Tél : ${cleanPhone})${studentToLink ? ` relié à ${studentToLink.name} ${studentToLink.surname}` : ""}`,
@@ -927,9 +932,10 @@ export async function createParentTool(
 ━━━━━━━━━━━━━━━━━━━━━━
 👤 <b>${pName} ${pSurname}</b>
 📞 Téléphone : <code>${cleanPhone}</code>
-📍 Adresse : <code>${address}</code>${linkNote}`,
+📍 Adresse : <code>${address || 'Non renseignée'}</code>${linkNote}`,
     summary: `Parent ${pName} ${pSurname} créé (${cleanPhone})`,
     data: {
+      parentId: newParent.id,
       parentName: `${pName} ${pSurname}`,
       phone: cleanPhone,
       linkedStudent: studentToLink ? `${studentToLink.name} ${studentToLink.surname}` : null,
@@ -1613,10 +1619,14 @@ export async function updateParentTool(
     phone?: string;
     address?: string;
     img?: string;
+    targetName?: string;
+    previousAddress?: string;
   },
   context: ToolContext
 ): Promise<WriteToolResult> {
-  const parent = await resolveParentByName(context.schoolId, args.parentNameOrId);
+  const parent = context.actionId
+    ? await prisma.parent.findFirst({ where: { schoolId: context.schoolId, id: args.parentNameOrId } })
+    : await resolveParentByName(context.schoolId, args.parentNameOrId);
   if (!parent) {
     return {
       success: false,
@@ -1665,18 +1675,24 @@ export async function updateParentTool(
   }
 
   await prisma.$transaction(async (tx) => {
-    await tx.parent.update({
-      where: { id: parent.id },
+    if (context.actionId && (!args.address || args.previousAddress !== parent.address ||
+        args.targetName !== [parent.name, parent.surname].join(' ').trim() || Object.keys(updateData).some(k => k !== 'address')))
+      throw new Error('Le parent a changé. Vérifiez les détails.');
+    const updated = await tx.parent.updateMany({
+      where: { id: parent.id, schoolId: context.schoolId, ...(context.actionId && {
+        name: parent.name, surname: parent.surname, address: args.previousAddress,
+      }) },
       data: updateData,
     });
+    if (updated.count !== 1) throw new Error('Le parent a changé. Vérifiez les détails.');
 
     await tx.auditLog.create({
       data: {
         action: "UPDATE",
-        performedBy: `Hnia AI (Telegram / ${context.adminName})`,
+        performedBy: context.actionId ? 'Hnia ACT-' + context.actionId : `Hnia AI (Telegram / ${context.adminName})`,
         entityType: "Parent",
         entityId: parent.id,
-        description: `[Hnia AI Telegram] Mise à jour parent ${parent.name} ${parent.surname} : ${changeDescriptions.join(", ")}`,
+        description: `[Hnia] Mise à jour parent ${parent.name} ${parent.surname} : ${changeDescriptions.join(", ")}`,
         schoolId: context.schoolId,
       },
     });

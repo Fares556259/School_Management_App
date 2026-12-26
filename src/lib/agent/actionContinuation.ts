@@ -1,3 +1,5 @@
+import { managedActions } from './schoolActionDraft';
+import { reviewSchoolArguments } from './schoolActionReview';
 import { outputText } from './outputLanguage';
 import { enrollmentNeedsDetails, enrollmentQuestion } from './enrollmentDraft';
 import prisma from '@/lib/prisma';
@@ -13,6 +15,8 @@ async function prepareOperation(context: ToolContext, name: string, source: Reco
   const { definition, policy } = registeredTool(name);
   if (policy !== 'confirmed_mutation') throw new ToolFailure('CONFIRMATION_REQUIRED');
   const validated = validateToolArguments(name, freezeMobileActionArguments(name, source));
+  if (name === 'create_parent' || name === 'update_parent') return { name, args: validated,
+    message: 'Vérifiez la fiche du parent. Aucune modification effectuée.', display: undefined };
   if (name === 'create_student') return { name, args: validated, message: outputText(context.language,
     'Vérifiez la fiche puis confirmez l’inscription.', 'Review the details and confirm enrollment.', 'راجع الملف ثم أكّد التسجيل.'), display: undefined };
   if (name === "mark_attendance" && validated.studentNameOrId) {
@@ -38,6 +42,7 @@ export async function prepareReviewedAction(
   name: string, source: Record<string, any>, enrollmentNote?: string,
 ) {
   const incompleteEnrollment = name === 'create_student' && enrollmentNeedsDetails(source);
+  if (managedActions.has(name)) source = await reviewSchoolArguments(context.schoolId, name, freezeMobileActionArguments(name, source));
   const { args, message: defaultMessage, display } = incompleteEnrollment
     ? { args: source, message: enrollmentQuestion(source, context.language) ?? 'Complétez la fiche d’inscription ci-dessous.', display: undefined }
     : await prepareOperation(context, name, source);

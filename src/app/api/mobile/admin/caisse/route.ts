@@ -5,6 +5,7 @@ import { studentTuitionForMonth } from '@/lib/tuitionPolicy';
 import { computeTeacherRowStatus, computeTeacherPaymentStatus } from '@/lib/payrollUtils';
 import { schoolDate, schoolDayRange } from "@/lib/agent/dataAccuracy";
 import { invalidateTenantTags } from "@/lib/cache";
+import { parseExpenseAmount } from "@/lib/expenseAmount";
 import { authenticateMobileRequest } from "@/lib/mobileAuth";
 
 export const dynamic = "force-dynamic";
@@ -511,12 +512,10 @@ export async function POST(request: NextRequest) {
     // ── ACTION 2: Quick cash expense out ──────────────────────────────────────
     if (action === "record_expense") {
       const { title, amount, category = "Divers", img } = body;
-
-      if (!title || !amount || (!Number.isFinite(Number(amount)) || Number(amount) <= 0 || Math.abs(Number(amount) * 1000 - Math.round(Number(amount) * 1000)) > 0.000001)) {
-        return NextResponse.json({ success: false, error: "Libellé et montant valides requis." }, { status: 400 });
+      const numAmount = parseExpenseAmount(amount);
+      if (typeof title !== "string" || !title.trim() || numAmount === null) {
+        return NextResponse.json({ success: false, error: "Libellé et montant positif à trois décimales maximum requis." }, { status: 400 });
       }
-
-      const numAmount = Number(amount);
 
       const expense = await prisma.expense.create({
         data: {

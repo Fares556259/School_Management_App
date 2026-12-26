@@ -152,3 +152,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-26 — [Hnia enrollment](docs/agents/change-log.md) keeps pasted names, class and sex in either order, and explicit rates on the pending form. Check the release entry before assuming live availability.
 
 2026-12-26 — [Hnia enrollment verified on Horizon](docs/agents/change-log.md). Both domains serve the updated workflow. A separate intermittent /admin rendering issue is documented in the release entry.
+
+2026-12-26 — [Local Hnia and SnapSchool regression fixes](docs/agents/verification-hnia-2026-12-26.md) cover verified follow-ups, directories, timetable reads, reviewed school actions, billing and dashboard workflows. Isolated on `hnia/school-workflows-20261226` for review without deployment. Horizon checks were read-only.

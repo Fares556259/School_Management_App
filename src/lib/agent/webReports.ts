@@ -1,10 +1,12 @@
+import { durationLabel } from "./schoolInsights";
 import { calendarDay } from "./schoolCalendar";
 
 /** Whitelist the display values we keep in a web thread. Never render a raw tool object. */
 export type WebReport = {
-  kind: "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable" | "stats";
+  kind: "teachers" | "students" | "classes" | "payments" | "billing" | "cash" | "attendance" | "history" | "ledger" | "profile" | "timetable" | "stats";
   title: string;
   subtitle?: string;
+  empty?: string;
   cashDate?: string;
   total?: number;
   highlight?: string;
@@ -58,6 +60,17 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
   const summary = data.summary || {};
   const records: RecordData[] = Array.isArray(data.records) ? data.records : [];
   const group = args.className || data.filters?.className;
+  if (tool === "get_teacher_payroll" && Array.isArray(data.teachers)) {
+    return { kind: "teachers", title: "Paie des enseignants", subtitle: data.targetMonth,
+      rows: data.teachers.map((row: RecordData) => ({ label: label(row.name),
+        detail: row.status + " · Versé " + dt(row.amountPaid), value: "Reste " + dt(row.remaining) })),
+      empty: "Aucun enseignant trouvé." };
+  }
+  if (tool === "get_teachers" && Array.isArray(data.teachers)) {
+    return { kind: "teachers", title: "Enseignants", highlight: String(data.total),
+      rows: data.teachers.map((row: RecordData) => ({ label: label(row.name) })),
+      empty: "Aucun enseignant trouvé." };
+  }
   if (tool === "get_school_stats") {
     return { kind: "stats", title: "Effectifs de l’école", metrics: metrics(["Élèves", data.students],
       ["Classes", data.classes], ["Parents", data.parents]),
@@ -84,8 +97,11 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
       subtitle: [data.feePeriodFrench, group ? "Classe " + group : args.studentName || args.parentName || "Toute l’école"].filter(Boolean).join(" · "),
       highlight: dt(paid ? records.reduce((sum, row) => sum + Number(row.paidAmount), 0) : args.status === "PARTIAL" ? overview.partialRemainingAmount : data.totalOutstanding),
       metrics: metrics(["À jour",overview.paidCount], ["Partiels",overview.partialCount], ["Impayés",overview.unpaidCount]),
-      rows: records.map(r => ({ label: r.studentName, detail: [r.class, r.paidAmount > 0 && !paid ? "Partiel" : ""].filter(Boolean).join(" · "),
-        value: dt(paid ? r.paidAmount : r.dueAmount), studentId: !paid && r.dueAmount > 0 ? r.studentId : undefined })) };
+      empty: paid ? "Aucune scolarité réglée pour ce filtre." : args.status === "PARTIAL"
+        ? "Aucun paiement partiel pour ce filtre." : "Aucun solde dû pour ce filtre.",
+      rows: records.map(r => ({ label: r.studentName,
+        detail: [r.class, !paid && r.paidAmount > 0 ? "Partiel · Versé " + dt(r.paidAmount) : !paid ? "Impayé" : ""].filter(Boolean).join(" · "),
+        value: (!paid && r.paidAmount > 0 ? "Reste " : "") + dt(paid ? r.paidAmount : r.dueAmount), studentId: !paid && r.dueAmount > 0 ? r.studentId : undefined })) };
   }
   if (tool === 'get_student_billing' && Array.isArray(data.rows)) {
     if (args.kind === "TUITION" && /^\d{4}-\d{2}$/.test(args.period)) {
@@ -111,7 +127,11 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
     return { kind: "attendance", title: "Présences et absences", subtitle: [data.className, data.date].filter(Boolean).join(" · "),
       attendance: { previous: data.date && calendarDay("hier", data.date)?.date, className: args.className, missing: summary.unrecordedCount, enrolled: summary.totalInscrits },
       metrics: metrics(["Présents",summary.presentCount],["Absents",summary.absentCount],["Retards",summary.lateCount],["Sans appel",summary.unrecordedCount]),
-      total: data.totalRecords, rows: [...names(data.absentStudents,"Absent"), ...names(data.lateStudents,"Retard")] };
+      empty: summary.totalInscrits === 0 ? "Aucun élève inscrit dans ce périmètre." : undefined,
+      total: data.groups?.length ?? data.totalRecords, rows: Array.isArray(data.groups)
+        ? data.groups.map((row: RecordData) => ({ label: row.name, detail: row.enrolled + " inscrits · " + row.missing + " sans appel",
+            value: row.enrolled === row.missing ? "Appel non effectué" : row.absent + " absents · " + row.late + " retards" }))
+        : [...names(data.absentStudents,"Absent"), ...names(data.lateStudents,"Retard")] };
   }
   if (tool === "get_student_attendance_history") {
     return { kind: "history", title: data.student, subtitle: [data.className, data.period].filter(Boolean).join(" · "),
@@ -120,16 +140,21 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
   }
   if (tool === "get_classes" && Array.isArray(data.classes)) {
     const prompt = pickTimetable ? "Emploi du temps" + (pickTimetable.day ? " " + pickTimetable.day : "") : "Élèves";
-    return { kind: "classes", title: pickTimetable ? "Pour quelle classe ?" : "Classes",
-      subtitle: pickTimetable ? prompt : undefined, total: data.totalClasses, rows: data.classes.map((r: RecordData) => ({
-      label: r.name, detail: r.supervisor === "Non assigné" ? label(r.level) : label(r.supervisor), value: String(r.studentCount) + (r.studentCount === 1 ? " élève" : " élèves"), prompt: prompt + " de la classe «" + r.name + "»",
+    return { kind: "classes", title: pickTimetable ? "Pour quelle classe ?" :
+        data.largest ? "Effectif le plus élevé" : "Classes",
+      subtitle: pickTimetable ? prompt : data.enrolled != null ? "Effectifs de l’école" : undefined,
+      metrics: !pickTimetable && data.enrolled != null ? metrics(["Inscrits", data.enrolled], ["Affectés", data.assigned], ["Sans classe", data.unassigned]) : undefined,
+      total: data.classes.length, empty: "Aucune classe trouvée.", rows: data.classes.map((r: RecordData) => ({
+      label: r.name, detail: r.supervisor && r.supervisor !== "Non assigné" ? "Titulaire · " + label(r.supervisor) : label(r.level), value: String(r.studentCount) + (r.studentCount === 1 ? " élève" : " élèves"), prompt: prompt + " de la classe «" + r.name + "»",
     })) };
   }
   if (tool === "get_students" || (tool === "query_school_records" && data.entity === "students")) {
     const students: RecordData[] = tool === "get_students" ? data.students : records;
     if (!Array.isArray(students)) return;
-    return { kind: "students", readId, title: group ? "Classe " + group : "Élèves", subtitle: args.query,
-      rosterClass: tool === "get_students" && !args.query && !args.paymentStatus && /^\d{1,2} ?[a-z]$/i.test(group) ? group : undefined,
+    return { kind: "students", readId, title: args.withoutParent ? "Élèves sans parent lié" : group ? "Classe " + group : "Élèves",
+      subtitle: [args.withoutParent && group, args.query].filter(Boolean).join(" · "),
+      empty: args.query ? "Aucun élève trouvé pour ce nom." : "Aucun élève pour ce filtre.",
+      rosterClass: tool === "get_students" && !args.query && !args.paymentStatus && !args.withoutParent && /^\d{1,2} ?[a-z]$/i.test(group) ? group : undefined,
       more: data.hasMore && typeof data.nextOffset === "number", total: data.total, rows: students.map(r => ({
         label: r.fullName || [label(r.name),label(r.surname)].filter(Boolean).join(" "),
         detail: label(r.class?.name) || label(r.class), studentId: tool === "get_students" ? r.id : undefined,
@@ -152,11 +177,15 @@ export function buildWebReport(tool: string, args: RecordData, data: RecordData,
     const draft = data.isDraft === true || data.schedule.some((r: RecordData) => r.isDraft);
     const day = data.selectedDay || args.day;
     return {
-      kind: "timetable", title: "Emploi du temps",
-      subtitle: [data.class, day, draft && "Brouillon non publié"].filter(Boolean).join(" · "),
-      timetable: { className: data.class, day, draft },
+      kind: "timetable", title: args.includeDuration ? "Durée des cours" : args.subjectName ? "Enseignants par matière" : "Emploi du temps",
+      subtitle: [data.class, day || "Semaine", args.subjectName, args.teacherName, draft && "Brouillon non publié"].filter(Boolean).join(" · "),
+      highlight: args.includeDuration && data.schedule.length ? durationLabel(data.minutes) : undefined,
+      metrics: args.includeEnrollment || args.includeDuration ? metrics(["Élèves inscrits", data.enrolled], ["Séances", data.totalSessions]) : undefined,
+      empty: data.hasTimetable === false ? "Aucun planning enregistré pour cette classe." : "Aucune séance pour cette sélection.",
+      timetable: !args.includeEnrollment && !args.includeDuration && !args.subjectName && !args.teacherName && data.hasTimetable !== false
+        ? { className: data.class, day, draft } : undefined,
       rows: data.schedule.map((r: RecordData) => ({ label: r.subject, day: r.day, value: r.time,
-        detail: [r.teacher === "Non assigné" ? "Enseignant non assigné" : r.teacher,
+        detail: [!day && (args.includeEnrollment || args.includeDuration || args.subjectName || args.teacherName) && r.day, r.teacher === "Non assigné" ? "Enseignant non assigné" : r.teacher,
           r.room, r.group != null && "Groupe " + r.group].filter(Boolean).join(" · ") })),
     };
   }

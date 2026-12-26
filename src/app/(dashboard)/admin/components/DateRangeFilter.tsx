@@ -4,8 +4,9 @@ import React, { useState, useEffect, useRef, useTransition } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Calendar, X, Loader2 } from 'lucide-react';
 import { useLanguage } from '@/lib/translations/LanguageContext';
-import { DateRangePicker, RangeKeyDict, defaultStaticRanges, defaultInputRanges } from 'react-date-range';
-import { addDays, subDays, subMonths, subYears, startOfMonth, endOfMonth, startOfYear, endOfYear, format, endOfDay } from 'date-fns';
+import { DateRangePicker, createStaticRanges } from 'react-date-range';
+import { startOfMonth, endOfMonth, format, parseISO } from 'date-fns';
+import { dashboardPresets, pickerDay } from '@/lib/dashboardPresets';
 import 'react-date-range/dist/styles.css';
 import 'react-date-range/dist/theme/default.css';
 import { ar, fr, enUS } from 'date-fns/locale';
@@ -20,14 +21,15 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
   const searchParams = useSearchParams();
   const [isOpen, setIsOpen] = useState(false);
   const [calendarMonths, setCalendarMonths] = useState(1);
-  const { t, locale } = useLanguage();
+  const { locale } = useLanguage();
+  const { today, presets, inputs } = dashboardPresets(locale);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const dfnsLocale = locale === 'ar' ? ar : locale === 'fr' ? fr : enUS;
 
-  const initialStartDate = activeStartDate ? new Date(activeStartDate) : startOfMonth(new Date());
-  const initialEndDate = activeEndDate ? new Date(activeEndDate) : endOfMonth(new Date());
+  const initialStartDate = activeStartDate ? parseISO(activeStartDate) : startOfMonth(today);
+  const initialEndDate = activeEndDate ? parseISO(activeEndDate) : endOfMonth(today);
 
   const [isPending, startTransition] = useTransition();
   const [state, setState] = useState([
@@ -69,8 +71,8 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
 
   const handleApply = () => {
     const params = new URLSearchParams(searchParams.toString());
-    params.set('start', state[0].startDate.toISOString());
-    params.set('end', endOfDay(state[0].endDate).toISOString());
+    params.set('start', pickerDay(state[0].startDate));
+    params.set('end', pickerDay(state[0].endDate));
     params.delete('month');
     params.delete('year');
     params.delete('timeFilter');
@@ -88,7 +90,7 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
     params.delete('month');
     params.delete('year');
     params.delete('timeFilter');
-    setState([{ startDate: startOfMonth(new Date()), endDate: endOfMonth(new Date()), key: 'selection' }]);
+    setState([{ startDate: startOfMonth(today), endDate: endOfMonth(today), key: 'selection' }]);
     setIsOpen(false);
     startTransition(() => {
       router.push(`?${params.toString()}`, { scroll: false });
@@ -103,7 +105,10 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
         type="button"
         ref={triggerRef}
         aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          if (!isOpen) setState([{ startDate: initialStartDate, endDate: initialEndDate, key: "selection" }]);
+          setIsOpen(!isOpen);
+        }}
         className={`ss-button-secondary min-h-11 text-start ${isFiltered ? 'border-brand-300 bg-brand-50' : ''}`}
       >
         {isPending ? <Loader2 size={16} aria-hidden="true" className="shrink-0 animate-spin" /> : <Calendar size={16} aria-hidden="true" className="shrink-0" />}
@@ -128,8 +133,8 @@ const DateRangeFilter: React.FC<DateRangeFilterProps> = ({ activeStartDate, acti
               direction="horizontal"
               locale={dfnsLocale}
               rangeColors={['#2563eb']}
-              staticRanges={defaultStaticRanges}
-              inputRanges={defaultInputRanges}
+              staticRanges={createStaticRanges(presets)}
+              inputRanges={inputs}
             />
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-ink-100 bg-ink-50 p-3">

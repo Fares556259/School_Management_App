@@ -1,10 +1,12 @@
+import { getAuthenticatedUser } from "@/utils/supabase/server";
+import { notFound } from "next/navigation";
 import { getRole } from "@/lib/role";
 import FormModal from "@/components/FormModal";
 import Pagination from "@/components/Pagination";
 import Table from "@/components/Table";
 import prisma from "@/lib/prisma";
 import { ITEM_PER_PAGE } from "@/lib/settings";
-import { Resource, Class, Lesson, Prisma, Subject, Teacher } from "@prisma/client";
+import { Resource, Prisma } from "@prisma/client";
 import { getSchoolId } from "@/lib/school";
 import { getCachedTenantData } from "@/lib/cache";
 import { cookies } from "next/headers";
@@ -16,10 +18,12 @@ import OperationsFilters from "@/components/operations/OperationsFilters";
 import { getSubjectName } from "@/lib/utils";
 
 type ResourceList = Resource & {
-  lesson: Lesson & {
-    subject: Subject;
-    class: Class;
-    teacher: Teacher;
+  lesson: {
+    teacherId: string;
+    classId: number;
+    subject: { name: string };
+    class: { name: string };
+    teacher: { name: string; surname: string };
   };
 };
 
@@ -31,6 +35,8 @@ const ResourceListPage = async (
 ) => {
   const searchParams = await props.searchParams;
   const role = await getRole();
+  const user = await getAuthenticatedUser();
+  if (!user || !role || !["admin", "teacher", "student", "parent"].includes(role)) return notFound();
   const safeSearchParams = searchParams || {};
   const { page, ...queryParams } = safeSearchParams;
   const p = page ? parseInt(page) : 1;
@@ -73,30 +79,24 @@ const ResourceListPage = async (
   ];
 
   // URL QUERY PARAMS CONDITION
-  const query: Prisma.ResourceWhereInput = { schoolId };
-
-  if (queryParams) {
-    for (const [key, value] of Object.entries(queryParams)) {
-      if (value !== undefined) {
-        switch (key) {
-          case "classId":
-            query.lesson = { classId: parseInt(value) };
-            break;
-          case "teacherId":
-            query.lesson = { teacherId: value };
-            break;
-          case "search":
-            query.OR = [
-              { title: { contains: value, mode: "insensitive" } },
-              { lesson: { subject: { name: { contains: value, mode: "insensitive" } } } },
-            ];
-            break;
-          default:
-            break;
-        }
-      }
-    }
-  }
+  const { classId, teacherId, search } = queryParams;
+  const chosenClass = classId && /^[1-9]\d*$/.test(classId) && Number(classId) <= 2147483647 ? Number(classId) : -1;
+  const classScope: Prisma.ClassWhereInput = {
+    schoolId,
+    ...(role === "parent" ? { students: { some: { schoolId, parentId: user.id } } }
+      : role === "student" ? { students: { some: { schoolId, id: user.id } } } : {}),
+  };
+  const query: Prisma.ResourceWhereInput = {
+    schoolId,
+    lesson: {
+      schoolId, class: classScope, teacher: { schoolId }, subject: { schoolId },
+      ...(classId ? { classId: chosenClass } : {}), ...(teacherId ? { teacherId } : {}),
+    },
+  };
+  if (search) query.OR = [
+    { title: { contains: search, mode: "insensitive" } },
+    { lesson: { subject: { name: { contains: search, mode: "insensitive" } } } },
+  ];
 
   const renderRow = (item: ResourceList) => (
     <tr
@@ -119,7 +119,7 @@ const ResourceListPage = async (
       <td className="px-6 py-4">
         <div className="flex items-center justify-end gap-2">
           <ResourceDetailsModal item={item} />
-          {(role === "admin" || role === "teacher") && (
+          {(role === "admin" || (role === "teacher" && user.id === item.lesson.teacherId)) && (
             <>
               <FormModal
                 table="resource"
@@ -148,52 +148,25 @@ const ResourceListPage = async (
     </tr>
   );
 
-  const cached = await getCachedTenantData(
-    schoolId,
-    'resources',
-    [p, JSON.stringify(queryParams), schoolId],
-    () => Promise.all([
-      prisma.resource.findMany({
-        where: query,
-        include: {
-          lesson: {
-            include: {
-              subject: true,
-              class: true,
-              teacher: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        take: ITEM_PER_PAGE,
-        skip: ITEM_PER_PAGE * (p - 1),
-      }),
-      prisma.resource.count({ where: query }),
-    ]),
-    300
-  ).catch(() => null);
-
-  const [data, count] = Array.isArray(cached) && cached.length === 2 ? cached : await Promise.all([
+  const fetchResources = () => Promise.all([
     prisma.resource.findMany({
       where: query,
-      include: {
-        lesson: {
-          include: {
-            subject: true,
-            class: true,
-            teacher: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-      take: ITEM_PER_PAGE,
-      skip: ITEM_PER_PAGE * (p - 1),
+      include: { lesson: { select: {
+        classId: true, teacherId: true,
+        subject: { select: { name: true } }, class: { select: { name: true } },
+        teacher: { select: { name: true, surname: true } },
+      } } },
+      orderBy: { createdAt: "desc" }, take: ITEM_PER_PAGE, skip: ITEM_PER_PAGE * (p - 1),
     }),
     prisma.resource.count({ where: query }),
   ]);
+  const [data, count] = role === "admin" || role === "teacher"
+    ? await getCachedTenantData(schoolId, "resources", ["resources_v2", p, JSON.stringify(queryParams)], fetchResources, 300)
+        .catch(() => fetchResources())
+    : await fetchResources();
 
   const classes = await prisma.class.findMany({
-    where: { schoolId }, select: { id: true, name: true }, orderBy: { name: "asc" },
+    where: classScope, select: { id: true, name: true }, orderBy: { name: "asc" },
   }).catch(() => [] as Array<{ id: number; name: string }>);
 
   return (

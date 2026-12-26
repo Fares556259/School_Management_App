@@ -1,5 +1,7 @@
+import { handleSchoolActionTurn } from './schoolActionTurn';
 import { isStudentPronoun, previousWebRead, tuitionQuestion, verifiedBillingSubject, webBillingTurn } from "./webBilling";
-import { calendarClarification, schoolFollowup, type WebRead } from "./webReadQueries";
+import { payrollRequest } from "./schoolInsights";
+import { ambiguousRead, calendarClarification, schoolFollowup, type WebRead } from "./webReadQueries";
 import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
@@ -583,6 +585,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   // 5. Tool Context
   const context: ToolContext = {
     web: input.source === 'web',
+    payrollRequested: payrollRequest(intentMessage),
     schoolId: input.schoolId,
     adminId: input.adminId,
     adminName,
@@ -600,6 +603,12 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const activeState = state && state.expiresAt > Date.now() ? state : null;
   const plainTurn = !input.imageBase64 && !input.refreshReadId;
   const reference = await traceStage('intent', async () => (plainTurn || explicitReview) ? continuationReply(intentMessage) : null);
+  // A field correction or a request to see the draft takes precedence over
+  // broad read shortcuts (e.g. "montre"). No action executes on this path.
+  if (plainTurn) {
+    const draftTurn = await handleSchoolActionTurn(intentMessage, conversationId, context, state);
+    if (draftTurn) return draftTurn;
+  }
   let webRead: WebRead | undefined;
   if (input.source === "web" && plainTurn) {
     const previous = await previousWebRead(conversationId, context, activeState);
@@ -607,6 +616,11 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
     if (billing) return billing;
     webRead = schoolFollowup(intentMessage, previous);
     if (!webRead && (!activeState || activeState.intent === "read")) {
+      const question = ambiguousRead(intentMessage);
+      if (question && !activeState?.operation) {
+        await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: question } });
+        return { success: true, conversationId, message: question, followUpSuggestions: [] };
+      }
       const clarification = calendarClarification(intentMessage);
       if (clarification) {
         if (clarification.invalid) return { success: false, conversationId, message: outputText(input.language,
@@ -706,7 +720,7 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       'لم يتغيّر المعلوم. تحقّق من الشهر والمبلغ، مثلاً «سبتمبر 0 دينار».'));
     if (draft) {
       const group = draft.className ? await resolveClassByName(context.schoolId, draft.className) : null;
-      if (enrollment && draft.className && !group) return showDraft(outputText(context.language,
+      if (draft.className && !group) return showDraft(outputText(context.language,
         'Classe introuvable ou ambiguë. Vérifiez son nom dans la fiche.',
         'Class not found or ambiguous. Check its name on the form.', 'تحقّق من اسم القسم في الاستمارة.'));
       const verified = { ...draft, className: group?.name };
@@ -901,7 +915,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   }
 
   const rememberRead = async (fresh: Awaited<ReturnType<typeof executeFreshSchoolRead>>) => {
-    if (!fresh.success || fresh.output?.scopeSchoolId !== context.schoolId) return;
+    if (!fresh.success || fresh.output?.scopeSchoolId !== context.schoolId) {
+      if (input.source === "web" && activeState?.intent === "read") {
+        await transitionContinuation(conversationId, context, state, async () => ({
+          state: { intent: "read", phase: "failed" }, value: true,
+        }));
+      }
+      return;
+    }
     const id = fresh.output.studentId ?? fresh.output.student?.id
       ?? (fresh.output.records?.length === 1 && fresh.output.hasMore === false ? fresh.output.records[0].studentId : undefined);
     const entities = typeof id === 'string' ? await studentContext(id, context.schoolId) : {
@@ -917,9 +938,9 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
         ...(pending ?? { intent: 'read', phase: 'ready',
           studentId: input.source === 'web' || Array.isArray(fresh.output.students) ? undefined : activeState?.studentId,
           parentId: input.source === 'web' || Array.isArray(fresh.output.parents) ? undefined : activeState?.parentId,
-          classId: Array.isArray(fresh.output.classes) ? undefined : activeState?.classId,
+          classId: input.source === "web" || Array.isArray(fresh.output.classes) ? undefined : activeState?.classId,
           period: Number.isInteger(fresh.output.year) && Number.isInteger(fresh.output.month)
-            ? `${fresh.output.year}-${String(fresh.output.month).padStart(2, '0')}` : activeState?.period,
+            ? `${fresh.output.year}-${String(fresh.output.month).padStart(2, '0')}` : input.source === "web" ? undefined : activeState?.period,
           ...(webRead?.pickTimetable && { operation: { name: "timetable_lookup", args: webRead.pickTimetable } }),
           ...entities }),
         readId: fresh.toolCallId,
@@ -1015,7 +1036,8 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
   const previousUserMessage = historyMessages.filter(message => message.role === "user").at(-1)?.content;
   const verifiedTypes = plainTurn && activeState?.intent === 'read' && activeState.phase === 'ready' &&
     !activeState.proposalId && !activeState.proposalIds?.length ? contextTypes(activeState) : [];
-  const allowed = exactRead ? [] : getMobileDeclarations(intentMessage, previousUserMessage, verifiedTypes);
+  const allowed = exactRead ? [] : getMobileDeclarations(intentMessage, previousUserMessage, verifiedTypes)
+    .filter(tool => context.payrollRequested || !["get_teacher_payroll", "get_salary_details", "get_salary_payslip"].includes(tool.name));
   const { tools: declarations, domain } = plainTurn && process.env.HNIA_DISABLE_FOCUSED_TOOLS !== "1"
     ? focusTools(intentMessage, allowed) : { tools: allowed, domain: "general" };
   const permittedToolNames = new Set<string>(declarations.map(tool => tool.name));
@@ -1274,6 +1296,14 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
 
         toolStarted = true;
         if (functionCalls.some(call => requiresActionConfirmation(call.name, TOOLS[call.name]))) {
+          // A generative tool call is not evidence of identity, contact details,
+          // consent, category or currency. These drafts use server-side extraction.
+          if (functionCalls.some(call => ['create_parent', 'create_student', 'update_parent', 'add_expense'].includes(call.name))) {
+            finalReply = outputText(input.language,
+              'Précisez les champs à préparer (ex. « prénom …, nom … » ou « dépense …, montant … DT, catégorie … »). Aucune modification effectuée.',
+              'Please specify the details to review. No changes were made.', 'حدّد البيانات المطلوب مراجعتها. لم يتم أي تغيير.');
+            break;
+          }
           const payments = functionCalls.filter(call => ['record_payment', 'record_parent_payment'].includes(call.name));
           if (payments.length && (payments.length > 1 || /[?؟]/u.test(intentMessage) ||
               !supportedPaymentLines(intentMessage, (payments[0].args as Record<string,unknown>)?.items))) {

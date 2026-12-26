@@ -23,7 +23,12 @@ async function main() {
   process.env.JWT_SECRET = 'hnia-test-secret-longer-than-thirty-two-characters';
   let calls = 0; let written: any[] = []; let failHistory = false;
   const admin = { id: 'admin-a', schoolId: 'school-a', name: 'Admin', surname: 'Test', username: 'test', School: { name: 'Test School' } };
-  const fresh = () => ({ id: 'proposal-a', conversationId: 'conversation-a', createdAt: new Date(), executedAt: null, status: 'PENDING', requiresConfirm: true, toolName: 'add_expense', arguments: { amount: 12.5, title: 'Paper', category: 'Fournitures' }, conversation: { adminId: 'admin-a', admin, status: 'ACTIVE' } });
+  const fresh = () => ({ id: 'proposal-a', conversationId: 'conversation-a', createdAt: new Date(), executedAt: null, status: 'PENDING', requiresConfirm: true, toolName: 'add_expense', arguments: { amount: 12.5, title: 'Paper', category: 'Fournitures', date: '2026-01-03' }, conversation: { adminId: 'admin-a', admin, status: 'ACTIVE' } });
+  replace(prisma.admin, 'findFirst', async ({ where }: any) => {
+    assert.equal(where.schoolId, admin.schoolId);
+    assert.equal(where.status, 'active');
+    return admin;
+  });
   let record: any = fresh();
   const request = (extra = {}) => confirmMobileAction({ toolCallId: record.id, action: 'confirm', adminId: 'admin-a', schoolId: 'school-a', reviewFingerprint: actionReviewFingerprint(record.id, record.toolName, record.arguments), ...extra });
   replace(prisma.aIToolCall, 'findUnique', async () => structuredClone(record));
@@ -104,15 +109,19 @@ async function main() {
     replace(prisma.aIKnowledge, 'findMany', async () => []);
     replace(prisma.class, 'findMany', async () => []);
     replace(prisma.expense, 'findFirst', async () => null);
+    replace(prisma.income, 'findFirst', async () => null);
     let staged: any[] = [];
     replace(prisma.aIToolCall, 'create', async ({ data }: any) => { const row = { id: `staged-${staged.length}`, ...data }; staged.push(row); return row; });
     replace(TOOLS.get_students, 'execute', async () => { throw new Error('Batch read must wait until write proposals are shown'); });
     replace(GoogleGenerativeAI.prototype, 'getGenerativeModel', () => ({ startChat: () => ({ sendMessage: async () => ({ response: {
-      functionCalls: () => [{ name: 'get_expenses', args: {} }, { name: 'add_expense', args: fresh().arguments }, { name: 'teach_hnia', args: { instruction: 'Rule' } }],
+      functionCalls: () => [{ name: 'get_expenses', args: {} }, { name: 'add_income', args: fresh().arguments }, { name: 'teach_hnia', args: { instruction: 'Rule' } }],
       text: () => '',
     } }) }) }));
     const beforeGeneration = calls;
-    const proposal = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', userMessage: 'Prépare une dépense et enseigne une règle personnalisée' });
+    const unknown = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', userMessage: 'Prépare une dépense et enseigne une règle personnalisée' });
+    assert(!unknown.pendingConfirmation && /montant/.test(unknown.message));
+    assert.equal(staged.length, 0, 'Never infer a missing amount from a model-generated batch');
+    const proposal = await runMobileAgent({ adminId: 'admin-a', schoolId: 'school-a', userMessage: 'Prépare une recette de 12,500 DT et enseigne une règle personnalisée' });
     assert.equal(proposal.success, true); assert.equal(calls, beforeGeneration);
     assert.equal(staged.length, 2); assert(staged.every(row => row.status === 'PENDING' && row.requiresConfirm));
     assert.equal((proposal.pendingConfirmation as any[]).length, 2);
@@ -128,7 +137,10 @@ async function main() {
     const malformed = await confirmRoute(new NextRequest('https://example.com/api/mobile/agent/confirm', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ toolCallId: {}, action: 'confirm', updatedArgs: [] }) }));
     assert.equal(malformed.status, 400);
     // Invalid enrollment data must be fixable before either review or execution.
-    const identity = { name: 'Synthetic', surname: 'Example', sex: 'MALE' };
+    replace(prisma.institution, 'findUnique', async () => null);
+    replace(prisma.level, 'findFirst', async () => ({ id: 1, level: 1, tuitionFee: 100 }));
+    const terms = { level: 1, classId: null, levelId: 1, guardian: null, tuition: 100, halfMonths: false, registration: null };
+    const identity = { name: 'Synthetic', surname: 'Example', sex: 'MALE', enrollmentTerms: terms };
     record = { ...fresh(), toolName: 'create_student', arguments: identity };
     replace(prisma.student, 'findFirst', async ({ where }: any) => {
       assert.equal(where.schoolId, admin.schoolId);
@@ -171,6 +183,7 @@ async function main() {
     const withParent = await request({ updatedArgs: { parentNameOrPhone: 'local', customTuition: 0, tuitionOverrides: [{ period, amount: 0 }] } });
     assert('proposal' in withParent && withParent.proposal);
     assert.deepEqual(record.arguments, { ...identity, parentNameOrPhone: 'local', parentName: 'Test Guardian',
+      enrollmentTerms: { ...terms, tuition: 0, guardian: 'Test Guardian' },
       customTuition: 0, tuitionOverrides: [{ period, amount: 0 }] });
     await request({ updatedArgs: { parentNameOrPhone: null, customTuition: null, tuitionOverrides: [] } });
     assert.deepEqual(record.arguments, { ...identity, tuitionOverrides: [] });

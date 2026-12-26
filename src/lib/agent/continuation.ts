@@ -9,7 +9,7 @@ const stateSchema = z.object({
   version: z.number().int().positive(),
   expiresAt: z.number(),
   intent: z.enum(['read', 'payment', 'action']),
-  phase: z.enum(['ready', 'awaiting_entity', 'awaiting_amount', 'awaiting_enrollment', 'awaiting_confirmation', 'paused', 'cancelled', 'completed', 'failed']),
+  phase: z.enum(['ready', 'awaiting_entity', 'awaiting_amount', 'awaiting_fields', 'awaiting_enrollment', 'awaiting_confirmation', 'paused', 'cancelled', 'completed', 'failed']),
   studentId: z.string().optional(),
   parentId: z.string().optional(),
   classId: z.number().int().optional(),
@@ -56,7 +56,12 @@ export async function loadContinuation(conversationId: string, scope: Scope, db:
   if (proposal.status === 'EXPIRED' || proposal.status === 'FAILED') return { ...state, phase: 'failed' as const, required: [] };
   const args = proposal.arguments as Record<string, unknown>;
   if (state.operation) {
-    return { ...state, phase: state.phase === 'awaiting_enrollment' && !enrollmentNeedsDetails(args) ? 'awaiting_confirmation' : state.phase, operation: { ...state.operation, args }, proposalArguments: args as Prisma.InputJsonValue,
+    const fields = { ...args };
+    // Derived prices are reloaded and signed on each preview, never treated
+    // as operator input. Keep the complete original for the atomic comparison.
+    delete fields.enrollmentTerms;
+    if (state.operation.name === 'create_student' && fields.parentNameOrPhone) delete fields.parentName;
+    return { ...state, phase: state.phase === 'awaiting_enrollment' && !enrollmentNeedsDetails(args) ? 'awaiting_confirmation' : state.phase, operation: { ...state.operation, args: fields }, proposalArguments: args as Prisma.InputJsonValue,
       proposalFingerprint: actionReviewFingerprint(state.proposalId, state.operation.name, args) };
   }
   const values = paymentContinuation(state.action!, args, state.proposalId, state, state.readId);

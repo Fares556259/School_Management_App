@@ -1,3 +1,5 @@
+import { parseExpenseAmount } from '@/lib/expenseAmount';
+import { schoolDate, schoolDayRange } from '@/lib/agent/dataAccuracy';
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { getHalfBoundaryMonths } from '@/lib/serverTuition';
@@ -346,17 +348,14 @@ export async function addExpenseTool(
   context: ToolContext
 ): Promise<WriteToolResult> {
   const category = args.category?.trim() || "Général";
-  const cleanAmount = Math.abs(Number(args.amount) || 0);
-  const expenseDate = args.date ? new Date(args.date) : new Date();
-
-  const priorCategory = await prisma.expense.findFirst({
-    where: {
-      schoolId: context.schoolId,
-      category: { equals: category, mode: "insensitive" },
-    },
-    select: { id: true },
-  });
-  const isExisting = Boolean(priorCategory);
+  const cleanAmount = parseExpenseAmount(args.amount);
+  if (cleanAmount === null || !args.title?.trim() || args.title.length > 250 || category.length > 100)
+    return { success: false, message: 'Intitulé, catégorie ou montant en DT invalide.', summary: 'Dépense invalide.' };
+  const day = args.date ?? schoolDate();
+  try { schoolDayRange(day); } catch {
+    return { success: false, message: 'Date de dépense invalide.', summary: 'Date invalide.' };
+  }
+  const expenseDate = new Date(day + 'T00:00:00Z');
 
   const result = await prisma.$transaction(async (tx) => {
     const expense = await tx.expense.create({
@@ -373,7 +372,7 @@ export async function addExpenseTool(
     await tx.auditLog.create({
       data: {
         action: "CREATE",
-        performedBy: `Hnia AI (Telegram / ${context.adminName})`,
+        performedBy: context.actionId ? 'Hnia ACT-' + context.actionId : `Hnia AI (Telegram / ${context.adminName})`,
         entityType: "Expense",
         entityId: expense.id.toString(),
         amount: cleanAmount,
@@ -391,7 +390,7 @@ export async function addExpenseTool(
     console.warn("[addExpenseTool] Cache invalidation warning:", err);
   }
 
-  const dateStr = expenseDate.toLocaleDateString("fr-FR");
+  const dateStr = expenseDate.toLocaleDateString("fr-FR", { timeZone: 'Africa/Tunis' });
   const imgStr = args.img ? "\n🖼️ <i>Reçu / justificatif joint</i>" : "";
 
   return {
@@ -400,7 +399,7 @@ export async function addExpenseTool(
 ━━━━━━━━━━━━━━━━━━━━━━
 💰 Montant : <code>${cleanAmount} DT</code>
 🏷️ Intitulé : <b>${args.title.trim()}</b>
-📂 Catégorie : <code>${category}</code> ${isExisting ? "(Catégorie existante ✅)" : "(Nouvelle catégorie 🆕)"}
+📂 Catégorie : <code>${category}</code>
 📅 Date : <code>${dateStr}</code>${imgStr}`,
     summary: `Dépense "${args.title}" (${cleanAmount} DT)`,
     data: { expenseId: result.id },

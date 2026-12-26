@@ -11,6 +11,8 @@ For a broader product and whole-project introduction, read the [cofounder and en
 3. [Feature map](feature-map.md): exact files to inspect for the task.
 4. [Architecture](../architecture.md), [setup](../getting-started.md) and [contribution rules](../../CONTRIBUTING.md) as needed.
 
+[Hnia and SnapSchool regression verification, 26 December 2026](verification-hnia-2026-12-26.md) covers the local changes, test evidence, file list and outstanding checks.
+
 ## Updating the handoff
 
 Every logical change needs a change-log entry and an update to the root AGENTS.md Latest handoff. Update current-state and feature-map notes when affected. Commit these with the implementation.

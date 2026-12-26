@@ -51,7 +51,7 @@ export const SCHOOL_RECORDS: Record<string, RecordDefinition> = {
   teachers: {
     model: "teacher",
     label: "Enseignants",
-    fields: [...directory, "salary", "hourlyRate", "hoursPerMonth"],
+    fields: ["name", "surname"],
     search: ["name", "surname", "phone"],
     date: "createdAt",
   },
@@ -533,6 +533,12 @@ export async function querySchoolRecords(
         throw new Error("Type de règlement invalide.");
       where.userType = { equals: args.userType, mode: "insensitive" };
     }
+    if (context.web && def.model === "payment" && !context.payrollRequested) {
+      if (args.userType && args.userType.toUpperCase() !== "STUDENT") {
+        throw new Error("Précisez la demande de paie du personnel.");
+      }
+      where.userType = { equals: "STUDENT", mode: "insensitive" };
+    }
     if (args.term !== undefined) {
       if (
         !def.fields.includes("term") ||
@@ -581,10 +587,12 @@ export async function querySchoolRecords(
         throw new Error("La date de fin précède la date de début.");
       where[def.date] = range;
     }
-    const select: any = Object.fromEntries(
-      def.fields.map((field) => [field, true]),
-    );
-    for (const relation of def.personRelations || [])
+    let fields = def.fields;
+    if (context.web && def.model === "student") fields = ["id", "name", "surname"];
+    if (context.web && def.model === "staff" && !context.payrollRequested) fields = ["name", "surname", "role"];
+    if (context.web && def.model === "lesson") fields = ["name"];
+    const select: any = Object.fromEntries(fields.map((field) => [field, true]));
+    for (const relation of def.model === "student" && context.web ? [] : def.personRelations || [])
       select[relation] = {
         select: { name: true, surname: true, schoolId: true },
       };
@@ -682,6 +690,10 @@ export async function querySchoolRecords(
           row.schoolName ||
           row.instruction ||
           (row.level !== undefined ? `Niveau ${row.level}` : def.label);
+        if (context.web && def.model === "lesson") {
+          return [row.subject?.name || title, row.class?.name,
+            [row.teacher?.name, row.teacher?.surname].filter(Boolean).join(" ")].filter(Boolean).join(" · ");
+        }
         const details = Object.entries(row)
           .filter(
             ([key, value]) =>
@@ -708,7 +720,7 @@ export async function querySchoolRecords(
     const formattedText =
       `**${def.label} — ${total} résultat(s)**\n${Object.entries(filters)
         .filter(([key]) => key !== "entity")
-        .map(([key, value]) => `${key} : ${value}`)
+        .map(([key, value]) => context.web ? String(value) : `${key} : ${value}`)
         .join(" · ")}\n` +
       (summary.totalAmount !== undefined
         ? `Total de tous les résultats filtrés : **${summary.totalAmount} DT**\n`

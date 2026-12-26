@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseSchoolDraft, missingField } from '../lib/agent/schoolActionDraft';
+
+test('profile details are facts, never inferred from a test instruction, sex or address default', () => {
+  const parent = parseSchoolDraft('Ajoute un parent de test synthétique')!;
+  assert.deepEqual(parent.args, {});
+  assert.deepEqual(parseSchoolDraft('Je veux ajouter un parent de test synthétique. Quelles informations te faut-il ? Ne crée rien pour le moment.'), parent);
+  assert.equal(parseSchoolDraft('Donne-moi la liste des enseignants', parent), null);
+  assert.equal(parseSchoolDraft('Donne-moi le nom du parent', parent), null);
+  assert.equal(parseSchoolDraft('Je veux inscrire un élève : prénom Lina, nom Essai, classe 2A')?.args.surname, 'Essai');
+  assert.match(missingField(parent), /prénom.*nom.*téléphone/u);
+  assert.deepEqual(parseSchoolDraft('prénom QA, nom HniaTest, téléphone 00000000', parent)?.args,
+    { name: 'QA', surname: 'HniaTest', phone: '00000000' });
+  assert.deepEqual(parseSchoolDraft('Zid weli esmou QA, laqab HniaTest, tel 00000000')?.args,
+    { name: 'QA', surname: 'HniaTest', phone: '00000000' });
+  const student = parseSchoolDraft('Ajoute un élève de test synthétique : prénom QAÉlève, nom HniaTest, né le 01/01/2018, classe 1A, parent QA HniaTest. Ne contacte personne.')!;
+  assert.deepEqual(student.args, { name: 'QAÉlève', surname: 'HniaTest', birthday: '2018-01-01', className: '1A', guardianQuery: 'QA HniaTest' });
+  const changed = parseSchoolDraft('sexe garçon, classe 1A, né le 01/01/2018, parent QA HniaTest. Montre le récapitulatif complet sans créer encore', student);
+  assert.deepEqual(changed?.args, { ...student.args, sex: 'MALE' });
+  assert.equal(parseSchoolDraft('Quelle est la classe de QA ?', student), null);
+  assert.equal(parseSchoolDraft('Prénom QA, nom HniaTest'), null);
+  assert.deepEqual(parseSchoolDraft('زيد تلميذ الاسم علي، اللقب تجريبي، جنس ولد، قسم 1A، ولي سالم تجريبي')?.args,
+    { name: 'علي', surname: 'تجريبي', sex: 'MALE', className: '1A', guardianQuery: 'سالم تجريبي' });
+  assert.deepEqual(parseSchoolDraft('زيد ولي الاسم سالم، اللقب تجريبي، هاتف 00000000')?.args,
+    { name: 'سالم', surname: 'تجريبي', phone: '00000000' });
+});
+
+test('explicit update and preview formulations collect the same target and change', () => {
+  const a = parseSchoolDraft('Pour le parent de test QA HniaTest, remplace l’adresse par Adresse test Hnia. Ne contacte personne. Montre l’aperçu sans modifier pour l’instant.');
+  const b = parseSchoolDraft('Modifie l’adresse du parent de test QA HniaTest : Adresse test Hnia. Ne contacte personne.');
+  assert.deepEqual(a, { name: 'update_parent', args: { guardianQuery: 'QA HniaTest', address: 'Adresse test Hnia' } });
+  assert.deepEqual(a, b);
+  assert.deepEqual(parseSchoolDraft('Baddel adresse mta3 weli QA HniaTest : Adresse test Hnia'), a);
+});
+
+test('expense corrections retain the title, date and category, reject ambiguity and invalid money', () => {
+  const initial = parseSchoolDraft('Ajoute une dépense de test synthétique intitulée TEST HNIA - correction, pour 3,111 DT, catégorie Autre, le 26/12/2026.')!;
+  assert.deepEqual(initial.args, { title: 'TEST HNIA - correction', amount: 3.111, category: 'Autre', date: '2026-12-26' });
+  const revised = parseSchoolDraft('Correction : le montant est 4,222 DT, pas 3,111 DT. Ne crée rien ; montre le nouvel aperçu.', initial)!;
+  assert.deepEqual(revised.args, { ...initial.args, amount: 4.222 });
+  assert.equal(parseSchoolDraft('زيد مصروف نقل ب 42 دينار، صنف أخرى')?.args.amount, 42);
+  assert.equal(parseSchoolDraft('Zid masrouf transport b 1 234,222 DT, catégorie Autre')?.args.amount, 1234.222);
+  for (const value of ['-1 DT', '- 1 DT', '− 1 DT', '0 DT', '1,1234 DT', '10 EUR', '5 DT et 6 DT']) {
+    const record = parseSchoolDraft('Correction : ' + value, initial)!;
+    assert.match(missingField(record), /montant/u, value);
+    assert.equal(record.args.amount, undefined);
+  }
+  assert.match(missingField(parseSchoolDraft('date 31/02/2026', initial)!), /date/);
+  assert.equal(parseSchoolDraft('Caisse du 25/12/2026', initial), null);
+});

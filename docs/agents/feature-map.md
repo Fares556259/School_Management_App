@@ -91,3 +91,11 @@ Hnia paired tests (2026-12-25) use scripts/benchmarkHniaPairs.ts, scripts/report
 Hnia status questions (2026-12-25) — In src/lib/agent, paymentDraft.ts separates question cues from collection statements. webBilling.ts parses the subject and school period, verifies context and limits class carryover. mobileAgent.ts uses the same question rules for mobile reads. webReadQueries.ts handles attendance and class refinements. See src/__tests__/hnia-web-chat.test.ts and hnia-continuation-integration.test.ts.
 
 Hnia enrollment follow-ups (2026-12-26) — src/lib/agent/enrollmentDraft.ts parses pasted answers and rates with src/lib/studentTuitionSchedule.ts. src/lib/agent/mobileAgent.ts routes edits while the enrollment is pending. src/app/(dashboard)/admin/components/SnapAssistant.tsx removes retired draft cards when a replacement arrives. Tests live in src/__tests__/hnia-enrollment-draft.test.ts and hnia-continuation-integration.test.ts.
+
+### Local regression work on 2026-12-26
+
+- For web follow-ups, start with `src/lib/agent/webReadQueries.ts`, `webBilling.ts`, `schoolInsights.ts`, `webReports.ts` and the school-scoped tools in `src/lib/telegram/tools/`. Check `toolRegistry.ts` and `mobileAgent.ts` for tool access.
+- For reviewed school actions, start with `src/lib/agent/schoolActionDraft.ts`, `schoolActionTurn.ts`, `schoolActionReview.ts` and `mobileConfirmation.ts`. Trace the server review and card through `src/app/(dashboard)/admin/`.
+- For school-day aggregates and manual finance, see `src/lib/dashboardFinance.ts`, `dashboardTrendQuery.ts`, `expenseAmount.ts`, `incomeCategories.ts` and `auditAmount.ts`.
+- For profiles, fees, visibility and attachments, see `src/lib/crudActions.ts`, `studentCharges.ts`, `teacherDirectory.ts`, `noticeScope.ts` and `attachment.ts`. See the [full path list and tests](verification-hnia-2026-12-26.md).
+- `vercel.json` excludes only `hnia/school-workflows-20261226` from Git deployments for this review.

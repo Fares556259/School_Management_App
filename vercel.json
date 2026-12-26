@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "hnia/school-workflows-20261226": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/student-charges",

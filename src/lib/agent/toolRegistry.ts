@@ -1,3 +1,4 @@
+import { schoolDate } from "./dataAccuracy";
 import { z } from 'zod';
 import { TOOLS } from '@/lib/telegram/tools';
 import type { ToolContext } from '@/lib/telegram/tools/readTools';
@@ -25,7 +26,8 @@ export const readResultSchemas = {
   query_school_records: z.object({ entity: z.string(), total: count, records: resultList }),
   get_student_profile: z.object({ student: z.object({ id: z.string(), fullName: z.string() }) }),
   list_unassigned_students: z.object({ totalCount: count, students: resultList }),
-  get_teachers: z.object({ total: count, teachers: resultList }),
+  get_teachers: z.object({ total: count, teachers: z.array(z.object({ name: z.string() }).strict()) }),
+  get_teacher_payroll: z.object({ total: count, teachers: resultList }),
   get_staff: z.object({ total: count, staff: resultList }),
   get_salary_details: z.object({ id: z.string(), fullName: z.string(), remainingToPay: money, academicMonthsSchedule: resultList }),
   get_attendance: z.object({ date: z.string(), summary: resultObject, absentStudents: resultList, lateStudents: resultList }),
@@ -96,6 +98,12 @@ export async function runRegisteredTool(
   const { definition, policy } = registeredTool(name);
   if (mode !== policy || (mode === 'confirmed_mutation' && !context.actionId)) throw new ToolFailure('CONFIRMATION_REQUIRED');
   const validated = validateToolArguments(name, args);
+  if (name === "get_attendance" && validated.date > schoolDate() && /^\d{4}-\d{2}-\d{2}$/.test(validated.date)) {
+    return { found: false, message: "Cette date est à venir. Les absences ne sont pas encore vérifiables." };
+  }
+  if (["get_salary_details", "get_salary_payslip", "get_teacher_payroll"].includes(name) && !context.payrollRequested) {
+    return { found: false, message: "Précisez si vous souhaitez consulter la paie." };
+  }
   return traceStage('tool', async () => {
     const output = outputSchema.safeParse(await definition.execute(validated, context));
     if (!output.success || (!Object.keys(output.data).length) || (output.data.scopeSchoolId && output.data.scopeSchoolId !== context.schoolId)) {

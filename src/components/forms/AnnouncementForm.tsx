@@ -43,7 +43,8 @@ export default function AnnouncementForm({
   const [students, setStudents] = useState<{ id: string; name: string; surname: string }[]>([]);
   const [fetchingStudents, setFetchingStudents] = useState(false);
 
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
+  const [loadFailed, setLoadFailed] = useState(false);
   const router = useRouter();
   const schema = createSchema(t);
 
@@ -59,7 +60,7 @@ export default function AnnouncementForm({
       title: data?.title || "",
       message: data?.message || "",
       important: data?.important || false,
-      classId: data?.classId || null,
+      classId: type === "create" ? relatedData?.selectedClass ?? null : data?.classId ?? null,
       targetStudentId: data?.targetStudentId || "",
     },
   });
@@ -67,25 +68,31 @@ export default function AnnouncementForm({
   const classId = watch("classId");
 
   useEffect(() => {
+    const controller = new AbortController();
+    setStudents([]);
+    setLoadFailed(false);
+    setFetchingStudents(!!classId);
     if (classId) {
-      setFetchingStudents(true);
-      fetch(`/api/students?classId=${classId}`)
-        .then(res => res.json())
-        .then(data => {
-          setStudents(data);
-          setFetchingStudents(false);
+      fetch(`/api/students?classId=${classId}`, { signal: controller.signal })
+        .then(res => {
+          if (!res.ok) throw new Error("students");
+          return res.json();
         })
-        .catch(err => {
-          console.error("Error fetching students:", err);
-          setFetchingStudents(false);
-        });
-    } else {
-      setStudents([]);
-      setValue("targetStudentId", null);
+        .then(data => {
+          if (!Array.isArray(data)) throw new Error("students");
+          if (!controller.signal.aborted) setStudents(data);
+        })
+        .catch(() => { if (!controller.signal.aborted) setLoadFailed(true); })
+        .finally(() => { if (!controller.signal.aborted) setFetchingStudents(false); });
     }
-  }, [classId, setValue]);
+    return () => controller.abort();
+  }, [classId]);
 
+  const selectedStudent = watch("targetStudentId");
+  const targetClass = classes.find((group: { id: number }) => String(group.id) === String(classId));
+  const targetUnavailable = !!classId && (!targetClass || loadFailed || (!!selectedStudent && !students.some(s => s.id === selectedStudent)));
   const onSubmit = handleSubmit((formData) => {
+    if (busy || targetUnavailable) return;
     startTransition(async () => {
       const payload = {
         ...formData,
@@ -212,7 +219,7 @@ export default function AnnouncementForm({
   };
 
   const fieldClass = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-400";
-  const busy = isPending || uploadingTarget !== null;
+  const busy = isPending || uploadingTarget !== null || fetchingStudents;
 
   return (
     <form className="flex max-h-[90dvh] min-h-0 flex-col" onSubmit={onSubmit}>
@@ -234,14 +241,22 @@ export default function AnnouncementForm({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-slate-700">{t.announcementForm?.classScopeLabel || "Class Scope"}</label>
-            <select className={fieldClass} {...register("classId")}><option value="">{t.announcementForm?.globalOption || "Global (All Classes)"}</option>{classes.map((schoolClass: any) => <option key={schoolClass.id} value={schoolClass.id}>{t.announcementForm?.classPrefix || "Class "}{schoolClass.name}</option>)}</select>
+            <select aria-label={t.announcementForm.classScopeLabel} className={fieldClass} {...register("classId", { onChange: () => setValue("targetStudentId", "") })} value={classId ?? ""}><option value="">{t.announcementForm?.globalOption || "Global (All Classes)"}</option>{classes.map((schoolClass: any) => <option key={schoolClass.id} value={schoolClass.id}>{t.announcementForm?.classPrefix || "Class "}{schoolClass.name}</option>)}</select>
           </div>
           {classId ? <div className="space-y-1.5">
             <label className="text-sm font-medium text-slate-700">{t.announcementForm?.studentTargetLabel || "Student Target (Optional)"}</label>
-            <select className={fieldClass} {...register("targetStudentId")} disabled={fetchingStudents}><option value="">{t.announcementForm?.allStudentsOption || "All Students in Class"}</option>{students.map((student) => <option key={student.id} value={student.id}>{student.name} {student.surname}</option>)}</select>
+            <select aria-label={t.announcementForm.studentTargetLabel} className={fieldClass} {...register("targetStudentId")} value={selectedStudent ?? ""} disabled={fetchingStudents}><option value="">{t.announcementForm?.allStudentsOption || "All Students in Class"}</option>{students.map((student) => <option key={student.id} value={student.id}>{student.name} {student.surname}</option>)}</select>
+            {targetUnavailable && !fetchingStudents && <p role="alert" className="text-xs text-red-700">
+              {locale === "fr" ? "Destinataire indisponible. Vérifiez la classe et l’élève." : locale === "ar" ? "المستلم غير متاح. تحقق من القسم والتلميذ." : "Recipient unavailable. Check the class and student."}
+            </p>}
             {fetchingStudents ? <p className="text-xs text-blue-600">{t.announcementForm?.loadingStudents || "Loading students..."}</p> : null}
           </div> : null}
         </div>
+        {!classId && (
+          <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {locale === "fr" ? "Cette annonce sera visible dans toutes les classes." : locale === "ar" ? "سيظهر هذا الإعلان لكل الأقسام." : "This announcement will be visible to every class."}
+          </p>
+        )}
         <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3">
           <input type="checkbox" {...register("important")} className="h-4 w-4 rounded border-slate-300 accent-rose-600" />
           <span className="text-sm font-medium text-slate-700">{t.announcementForm?.markUrgent || "Mark as URGENT"}</span>
@@ -264,7 +279,7 @@ export default function AnnouncementForm({
       <footer className="shrink-0 border-t border-slate-200 bg-slate-50/60 px-6 py-4">
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onClose} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50">{t.resourcesPage.form.cancel}</button>
-          <button disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">{isPending ? <Loader2 size={16} className="animate-spin" /> : null}{isPending ? t.announcementForm?.publishing || "Publishing..." : type === "create" ? t.announcementForm?.publishButton || "Publish Announcement" : t.announcementForm?.updateButton || "Update Announcement"}</button>
+          <button disabled={busy || targetUnavailable} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">{isPending ? <Loader2 size={16} className="animate-spin" /> : null}{isPending ? t.announcementForm?.publishing || "Publishing..." : type === "create" ? t.announcementForm?.publishButton || "Publish Announcement" : t.announcementForm?.updateButton || "Update Announcement"}</button>
         </div>
       </footer>
     </form>

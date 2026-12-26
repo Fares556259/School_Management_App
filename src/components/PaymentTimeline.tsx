@@ -1,5 +1,6 @@
 "use client";
 import { getSchoolYearMonths, isMonthBefore, getMonthKey, MONTHS } from "@/lib/dateUtils";
+import { useLanguage } from "@/lib/translations/LanguageContext";
 import { Payment } from "@prisma/client";
 import { Check, X, AlertCircle } from "lucide-react";
 import { getReceiptContext } from "@/lib/receiptActions";
@@ -21,6 +22,13 @@ export default function PaymentTimeline({
   schoolName?: string;
   adminName?: string;
 }) {
+  const { t, locale } = useLanguage();
+  const statusText: Record<string, string> = {
+    paid: t.students.paid, unpaid: t.students.unpaid,
+    partial: locale === "fr" ? "Partiel" : locale === "ar" ? "جزئي" : "Partial",
+    upcoming: locale === "fr" ? "À venir" : locale === "ar" ? "قادم" : "Upcoming",
+  };
+  const receipt = locale === "fr" ? "Reçu" : locale === "ar" ? "وصل" : "Receipt";
   const now = new Date();
   const paidPayments = new Map<string, Payment>();
   
@@ -36,7 +44,7 @@ export default function PaymentTimeline({
   const months = schoolMonths.map((monthKey) => {
     const payment = paidPayments.get(monthKey);
     const [mName] = monthKey.split(" ");
-    const short = mName.substring(0, 3);
+    const short = (t.months[MONTHS.indexOf(mName)] || mName).slice(0, locale === "ar" ? 10 : 3);
     
     const isPast = isMonthBefore(monthKey, currentMonthKey);
     const isCurrent = monthKey === currentMonthKey;
@@ -121,7 +129,7 @@ export default function PaymentTimeline({
   };
 
   return (
-    <div className="w-full py-2">
+    <div className="min-w-[600px] py-2">
       {/* TOP ROW: MONTH NAMES & CURRENT INDICATOR */}
       <div className="flex justify-between items-end mb-4 px-1">
         {months.map((m) => {
@@ -130,7 +138,7 @@ export default function PaymentTimeline({
             <div key={`label-${m.key}`} className="w-10 text-center relative flex flex-col items-center">
               {isCurrent && (
                 <div className="absolute -top-4 text-[9px] font-bold text-indigo-500 uppercase tracking-widest">
-                  Now
+                  {locale === "fr" ? "Actuel" : locale === "ar" ? "الآن" : "Now"}
                 </div>
               )}
               <span className={`text-[12px] ${
@@ -168,7 +176,7 @@ export default function PaymentTimeline({
         {months.map((m) => {
           const isSelected = m.key === selectedMonthKey;
           return (
-            <div key={`node-${m.key}`} className="relative z-10 w-10 flex justify-center group" title={`${m.key}: ${m.status}`}>
+            <div key={`node-${m.key}`} className="relative z-10 w-10 flex justify-center group" title={`${m.short} · ${statusText[m.status]}`}>
               <div
                 className={`w-6 h-6 rounded-full flex items-center justify-center ring-[5px] ring-[#f8fafc] transition-transform ${
                   isSelected ? "scale-125" : "group-hover:scale-110"
@@ -206,7 +214,7 @@ export default function PaymentTimeline({
                         ? "bg-rose-50 text-rose-600 border border-rose-100"
                         : "bg-slate-50 text-slate-400 border border-slate-100"
                 }`}>
-                  {m.status}
+                  {statusText[m.status]}
                 </span>
                 
                 {/* Download Button for Paid/Partial */}
@@ -214,9 +222,9 @@ export default function PaymentTimeline({
                   <button 
                     onClick={() => handleDownloadReceipt(m.payment!, m.key)}
                     className="flex items-center gap-1 text-[9px] text-[#1b61c9] hover:underline mt-1 font-medium bg-[#f8fafc] border border-[#dddddd] px-1.5 py-0.5 rounded-md"
-                    title="Download Receipt"
+                    title={receipt}
                   >
-                    <span>Download</span>
+                    <span>{receipt}</span>
                   </button>
                 )}
               </div>

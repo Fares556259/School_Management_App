@@ -1,3 +1,4 @@
+import { payrollRequest } from "@/lib/agent/schoolInsights";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import prisma from "@/lib/prisma";
 import {
@@ -79,6 +80,7 @@ export async function runTelegramAgent(input: AgentInput): Promise<void> {
     tgAccount.admin.username;
 
   const context: ToolContext = {
+    payrollRequested: payrollRequest(userMessage),
     schoolId: tgAccount.schoolId,
     adminId: tgAccount.adminId,
     adminName,

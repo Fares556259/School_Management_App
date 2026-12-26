@@ -33,6 +33,7 @@ const GrowthAnalyticsChart = ({
   is12Months = true,
 }: GrowthAnalyticsChartProps) => {
   const { t, locale } = useLanguage();
+  const money = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
   const axisNumber = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 });
 
   const chartData = data.map((d) => ({
@@ -62,7 +63,7 @@ const GrowthAnalyticsChart = ({
                 <span className="text-xs font-semibold text-slate-600">{t.analyticsChart.revenue}</span>
               </div>
               <span className="text-xs font-bold text-slate-900">
-                {`${Math.round(income).toLocaleString()} DT`}
+                {`${money.format(income)} DT`}
               </span>
             </div>
             <div className="flex items-center justify-between gap-6">
@@ -71,7 +72,7 @@ const GrowthAnalyticsChart = ({
                 <span className="text-xs font-semibold text-slate-600">{t.analyticsChart.expenses}</span>
               </div>
               <span className="text-xs font-bold text-slate-900">
-                {`${Math.round(expense).toLocaleString()} DT`}
+                {`${money.format(expense)} DT`}
               </span>
             </div>
             <div className="flex items-center justify-between gap-6 pt-1.5 border-t border-slate-100">
@@ -80,7 +81,7 @@ const GrowthAnalyticsChart = ({
                 <span className="text-xs font-bold text-slate-700">{t.analyticsChart.netProfit}</span>
               </div>
               <span className={`text-xs font-extrabold ${profit >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                {`\u202A${profit < 0 ? "-" : ""}${Math.abs(Math.round(profit)).toLocaleString()} DT\u202C`}
+                {`\u202A${money.format(profit)} DT\u202C`}
               </span>
             </div>
           </div>

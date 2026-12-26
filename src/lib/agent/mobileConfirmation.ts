@@ -1,3 +1,5 @@
+import { managedActions } from './schoolActionDraft';
+import { DraftIssue, reviewSchoolArguments } from './schoolActionReview';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { runRegisteredTool, ToolFailure } from "./toolRegistry";
 import { traceStage, traceTurn } from "./tracing";
@@ -52,6 +54,9 @@ async function confirmAction(params: {
       toolCall.conversation.admin?.schoolId !== schoolId || toolCall.conversation.status === "DELETED") {
     return { success: false, message: "Action introuvable ou non autorisée pour votre compte." };
   }
+  if (managedActions.has(toolCall.toolName) && !await prisma.admin.findFirst({
+    where: { id: adminId, schoolId, status: 'active', School: { status: 'ACTIVE' } }, select: { id: true },
+  })) return { success: false, message: 'Votre compte n’est plus autorisé à effectuer cette action.' };
   const resultFor = (status: ActionStatus, message: string, result?: any) => ({
     success: status === "EXECUTED" ? action === "confirm" : status === "REJECTED" && action === "cancel",
     message: outputText(language, message,
@@ -98,6 +103,21 @@ async function confirmAction(params: {
   let args: Record<string, any>;
   try { args = prepareConfirmedArguments(tool, toolCall.arguments, updatedArgs); }
   catch (error: any) { return { success: false, message: error.message, actionStatus: "PENDING" as ActionStatus }; }
+
+  if (managedActions.has(toolCall.toolName)) {
+    if (updatedArgs) {
+      const allowed: Record<string, string[]> = {
+        create_parent: ['name', 'surname', 'phone', 'address'],
+        update_parent: ['address'],
+        create_student: ['name', 'surname', 'sex', 'nationalId', 'birthday', 'phone', 'address', 'parentNameOrPhone',
+          'className', 'img', 'customTuition', 'tuitionOverrides'],
+        add_expense: ['title', 'amount', 'category', 'date'],
+      };
+      if (Object.keys(updatedArgs).some(field => !allowed[toolCall.toolName]?.includes(field))) {
+        return invalid('Champ non modifiable dans cette proposition.', 'action');
+      }
+    }
+  }
 
   const attendanceId = (toolCall.result as { proposalDisplay?: { attendanceStudentId?: string } } | null)?.proposalDisplay?.attendanceStudentId;
   if (toolCall.toolName === 'mark_attendance' && attendanceId) {
@@ -151,6 +171,14 @@ async function confirmAction(params: {
 
   if (toolCall.toolName === 'record_parent_payment' && (!Number.isFinite(args.amount) || args.amount <= 0)) {
     return { success: false, actionStatus: 'PENDING' as ActionStatus, message: outputText(language, 'Indiquez le montant reçu avec Modifier avant de confirmer.', 'Enter the amount received using Edit before confirming.', 'أدخل المبلغ المستلم باستخدام «تعديل» قبل التأكيد.') };
+  }
+
+  if (managedActions.has(toolCall.toolName)) {
+    try { args = await reviewSchoolArguments(schoolId, toolCall.toolName, args); }
+    catch (error) {
+      if (error instanceof DraftIssue) return invalid(error.message, error.field);
+      return invalid('Vérification momentanément indisponible. Réessayez sur cette carte.', 'action');
+    }
   }
 
   const review = (message: string, reviewedArgs = toolCall.arguments as Record<string, any>, display: any = (toolCall.result as any)?.proposalDisplay) => ({

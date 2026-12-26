@@ -10,6 +10,8 @@ import { computeTeacherPaymentStatus } from "@/lib/payrollUtils";
 
 export interface ToolContext {
   web?: boolean;
+  /** Derived from the live user turn on the server, never tool arguments. */
+  payrollRequested?: boolean;
   /** Server-owned confirmation id. Never supplied by the model. */
   actionId?: string;
   schoolId: string;
@@ -33,6 +35,7 @@ export async function getStudentsTool(
     month?: number;
     year?: number;
     paymentStatus?: "PAID" | "PARTIAL" | "UNPAID";
+    withoutParent?: boolean;
   },
   context: ToolContext
 ) {
@@ -47,6 +50,7 @@ export async function getStudentsTool(
     if (!Number.isInteger(args.levelNumber) || args.levelNumber < 1) throw new Error("Niveau invalide.");
     where.level = { schoolId: context.schoolId, level: args.levelNumber };
   }
+  if (args.withoutParent === true) where.parentId = null;
   const paymentPeriod = { schoolId: context.schoolId, month, year, userType: "STUDENT" as const };
   if (args.paymentStatus) {
     where.payments = args.paymentStatus === "UNPAID"
@@ -86,22 +90,15 @@ export async function getStudentsTool(
       id: true,
       name: true,
       surname: true,
-      phone: true,
-      nationalId: true,
-      address: true,
-      payments: { where: paymentPeriod, select: { status: true }, take: 1 },
-      serviceAssignments: { where: { schoolId: context.schoolId, active: true }, select: { kind: true } },
-      customTuition: true,
-      tuitionOverrides: true,
-      class: {
-        select: { id: true, name: true },
-      },
-      level: {
-        select: { level: true, tuitionFee: true },
-      },
-      parent: {
-        select: { name: true, surname: true, phone: true },
-      },
+      class: { select: { id: true, name: true, schoolId: true } },
+      ...(!context.web && {
+        nationalId: true, address: true,
+        payments: { where: paymentPeriod, select: { status: true }, take: 1 },
+        serviceAssignments: { where: { schoolId: context.schoolId, active: true }, select: { kind: true } },
+        customTuition: true,
+        level: { select: { level: true, tuitionFee: true } },
+        parent: { select: { name: true, surname: true, phone: true } },
+      }),
     },
   };
   const findStudents = (studentWhere: typeof where, take: number, skip: number) => prisma.student.findMany({
@@ -155,7 +152,7 @@ export async function getStudentsTool(
   const topScore = topCandidate && args.query ? rankStudentMatch(topCandidate, args.query, args.className) : 0;
   const secondScore = sortedStudents.length > 1 && args.query ? rankStudentMatch(sortedStudents[1], args.query, args.className) : 0;
 
-  const exactMatch = !fuzzyFallback && topCandidate && topScore >= 900 && (sortedStudents.length === 1 || topScore > secondScore)
+  const exactMatch = !context.web && !fuzzyFallback && topCandidate && topScore >= 900 && (sortedStudents.length === 1 || topScore > secondScore)
     ? {
         fullName: `${topCandidate.name} ${topCandidate.surname}`,
         class: topCandidate.class?.name || "Sans classe",
@@ -175,9 +172,11 @@ export async function getStudentsTool(
     source: "school_database",
     fetchedAt: new Date().toISOString(),
     filters: { className: args.className || null, levelNumber: args.levelNumber ?? null, query: args.query || null },
-    formattedText: `**Élèves${args.className ? ` — classe ${args.className}` : ""} : ${totalCount} au total**\n\n` + sortedStudents.map((student,index) => `${offset+index+1}. **${student.name} ${student.surname}** — ${student.class?.name || "Sans classe"}`).join("\n") + `\n\n**${sortedStudents.length} affiché(s) sur ${totalCount}**${offset+sortedStudents.length<totalCount ? " — dites « page suivante » pour continuer." : " — liste complète pour ce filtre, vérifiée en base."}`,
+    formattedText: `**Élèves${args.className ? ` — classe ${args.className}` : ""} : ${totalCount} au total**\n\n` + sortedStudents.map((student,index) => `${offset+index+1}. **${student.name} ${student.surname}** — ${student.class?.schoolId === context.schoolId ? student.class.name : "Sans classe"}`).join("\n") + `\n\n**${sortedStudents.length} affiché(s) sur ${totalCount}**${offset+sortedStudents.length<totalCount ? " — dites « page suivante » pour continuer." : " — liste complète pour ce filtre, vérifiée en base."}`,
     exactMatch,
-    students: sortedStudents.map((s) => ({
+    students: sortedStudents.map((s) => context.web ? ({
+      id: s.id, fullName: `${s.name} ${s.surname}`, class: s.class?.schoolId === context.schoolId ? s.class.name : "Sans classe",
+    }) : ({
       id: s.id,
       nationalId: s.nationalId,
       address: s.address,
@@ -197,7 +196,7 @@ export async function getStudentsTool(
  * Query attendance for a specific date (or today), class, or status (e.g. absent).
  */
 export async function getAttendanceTool(
-  args: { date?: string; className?: string; status?: "ABSENT" | "PRESENT" | "LATE" },
+  args: { date?: string; className?: string; byClass?: boolean; status?: "ABSENT" | "PRESENT" | "LATE" },
   context: ToolContext
 ) {
   const date = args.date || schoolDate();
@@ -207,15 +206,16 @@ export async function getAttendanceTool(
     targetClass = await resolveClassByName(context.schoolId, args.className);
     if (!targetClass) throw new Error(`Classe « ${args.className} » introuvable ou ambiguë.`);
   }
+  if (date > schoolDate()) throw new RangeError("Cette date est à venir. Les absences ne sont pas encore vérifiables.");
   const where: any = { schoolId: context.schoolId, date: day, student: { schoolId: context.schoolId, ...(targetClass ? { classId: targetClass.id } : {}) } };
   const [totalEnrolled, allStatuses, records] = await Promise.all([
     prisma.student.count({ where: { schoolId: context.schoolId, ...(targetClass ? { classId: targetClass.id } : {}) } }),
     prisma.attendance.groupBy({ by: ["studentId", "status"], where, _count: { _all: true } }),
     prisma.attendance.findMany({
       where: { ...where, ...(args.status ? { status: args.status } : { status: { in: ["ABSENT", "LATE"] } }) },
-      take: 100, orderBy: [{ date: "desc" }, { id: "asc" }],
-      select: { id: true, status: true, note: true, date: true,
-        student: { select: { id: true, name: true, surname: true, class: { select: { name: true } }, parent: { select: { phone: true, name: true } } } },
+      take: args.byClass ? 0 : 100, orderBy: [{ date: "desc" }, { id: "asc" }],
+      select: { id: true, status: true, note: !context.web, date: true,
+        student: { select: { id: true, name: true, surname: true, class: { select: { name: true, schoolId: true } }, ...(!context.web && { parent: { select: { phone: true, name: true } } }) } },
         lesson: { select: { name: true, subject: { select: { name: true } } } },
       },
     }),
@@ -223,18 +223,36 @@ export async function getAttendanceTool(
   const students = new Map<string, string>();
   const priority: Record<string,number> = { PRESENT: 1, LATE: 2, ABSENT: 3 };
   for (const row of allStatuses) if ((priority[row.status] || 0) > (priority[students.get(row.studentId) || ""] || 0)) students.set(row.studentId,row.status);
+  const groups = new Map<number | null, { name: string; enrolled: number; missing: number; absent: number; late: number }>();
+  if (args.byClass) {
+    const roster = await prisma.student.findMany({
+      where: where.student, select: { id: true, class: { select: { id: true, schoolId: true, name: true } } },
+    });
+    for (const row of roster) {
+      const group = row.class?.schoolId === context.schoolId ? row.class : null;
+      const key = group?.id ?? null;
+      const result = groups.get(key) ?? { name: group?.name || "Sans classe", enrolled: 0, missing: 0, absent: 0, late: 0 };
+      result.enrolled++;
+      const state = students.get(row.id);
+      if (!state) result.missing++;
+      if (state === "ABSENT") result.absent++;
+      if (state === "LATE") result.late++;
+      groups.set(key, result);
+    }
+  }
   const counts = { PRESENT: 0, ABSENT: 0, LATE: 0 };
   for (const status of students.values()) counts[status as keyof typeof counts]++;
   const unrecordedCount = Math.max(0,totalEnrolled-students.size);
   const attendanceRate = students.size ? `${Math.round((counts.PRESENT+counts.LATE)/students.size*100)}%` : "Non disponible";
-  const mapStudent = (record: any) => ({ name: `${record.student.name} ${record.student.surname}`, class: record.student.class?.name || "Sans classe", lesson: record.lesson?.name || record.lesson?.subject?.name || "Séance", parentPhone: record.student.parent?.phone || null, note: record.note || null });
+  const mapStudent = (record: any) => ({ name: `${record.student.name} ${record.student.surname}`, class: record.student.class?.schoolId === context.schoolId ? record.student.class.name : "Sans classe", lesson: record.lesson?.name || record.lesson?.subject?.name || "Séance", parentPhone: record.student.parent?.phone || null, note: record.note || null });
   const detailsCount = allStatuses.filter(row => args.status ? row.status === args.status : row.status !== "PRESENT").reduce((sum,row)=>sum+row._count._all,0);
   const formattedText = `**Présences — ${date}${targetClass ? ` · ${targetClass.name}` : ""}**\n\n` +
     `• Élèves inscrits : **${totalEnrolled}**\n• Présents sans retard : **${counts.PRESENT}**\n• Absents signalés : **${counts.ABSENT}**\n• Retards signalés : **${counts.LATE}**\n• Sans appel enregistré : **${unrecordedCount}**\n• Présence parmi les élèves avec appel : **${attendanceRate}**\n\n` +
     "Un élève est compté une seule fois, même avec plusieurs séances. Une absence dans une séance prime sur un retard ou une présence.\n" +
     (records.length ? "\n"+records.map(record=>`• ${mapStudent(record).name} — ${record.status} (${mapStudent(record).lesson})`).join("\n") : "\nAucun détail correspondant.") +
     (detailsCount>records.length ? `\n\n${records.length} enregistrements affichés sur ${detailsCount}. Les totaux incluent tous les appels.` : "");
-  return { date, className: targetClass?.name || "Toute l’école", totalEnrolled, source: "school_database", fetchedAt: new Date().toISOString(),
+  return { date, className: targetClass?.name || "Toute l’école", totalEnrolled,
+    ...(args.byClass && { groups: Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, "fr")) }), source: "school_database", fetchedAt: new Date().toISOString(),
     summary: { totalInscrits: totalEnrolled, presentCount: counts.PRESENT, absentCount: counts.ABSENT, lateCount: counts.LATE, unrecordedCount, attendanceRate },
     absentStudents: records.filter(record=>record.status==="ABSENT").map(mapStudent), lateStudents: records.filter(record=>record.status==="LATE").map(mapStudent),
     returned: records.length, totalRecords: detailsCount, hasMore: detailsCount>records.length, formattedText,
@@ -300,7 +318,7 @@ export async function getPaymentsTool(
 
     if (parentConds.length > 0) {
       studentWhere.parent = {
-        OR: parentConds,
+        schoolId: context.schoolId, OR: parentConds,
       };
     }
   }
@@ -314,13 +332,12 @@ export async function getPaymentsTool(
       surname: true,
       customTuition: true,
       tuitionOverrides: true,
-      class: { select: { id: true, name: true } },
-      level: { select: { id: true, level: true, tuitionFee: true } },
-      parent: { select: { id: true, name: true, surname: true, phone: true } },
+      class: { select: { id: true, name: true, schoolId: true } },
+      level: { select: { id: true, level: true, tuitionFee: true, schoolId: true } },
+      ...(!context.web && { parent: { select: { id: true, name: true, surname: true, phone: true } } }),
       payments: {
         where: {
-          month,
-          year,
+          schoolId: context.schoolId, month, year,
           userType: { equals: "STUDENT", mode: "insensitive" },
         },
         select: {
@@ -346,6 +363,9 @@ export async function getPaymentsTool(
   let totalOutstanding = 0;
 
   for (const s of students) {
+    if (context.web && ((s.class && s.class.schoolId !== context.schoolId) || s.level?.schoolId !== context.schoolId)) {
+      throw new Error("Affectation scolaire non vérifiée.");
+    }
     const payment = s.payments?.[0];
     const balance = tuitionBalance(s, payment, month, halfBoundaryMonths, year);
     const tuitionFee = balance.fee;
@@ -392,6 +412,20 @@ export async function getPaymentsTool(
   const partialRemaining = partialStudents.reduce((acc, p) => acc + p.dueAmount, 0);
   const totalOwingCount = unpaidStudents.length + partialStudents.length;
 
+  if (context.web) {
+    // Keep parent contact fields and Telegram-only groupings out of saved web reads.
+    const records = returnRecords.map(({ studentId, studentName, class: group, paidAmount, dueAmount, status }) =>
+      ({ studentId, studentName, class: group, paidAmount, dueAmount, status }));
+    return {
+      month, year, totalOutstanding, unpaidCount: totalOwingCount, totalStudents: students.length,
+      feePeriodFrench: feePeriodFr, returned: records.length, hasMore: false, records,
+      overview: { unpaidCount: unpaidStudents.length, paidCount: paidStudents.length,
+        partialCount: partialStudents.length, partialRemainingAmount: roundMoney(partialRemaining) },
+      formattedText: [feePeriodFr, ...records.map(row =>
+        row.studentName + " · " + row.class + " · Versé " + row.paidAmount + " DT · Reste " + row.dueAmount + " DT"),
+        !records.length && "Aucun élève pour ce filtre."].filter(Boolean).join("\n"),
+    };
+  }
   let formattedText: string;
 
   if (args.studentName) {
@@ -507,6 +541,7 @@ export async function getPaymentsTool(
       })),
     },
     records: returnRecords,
+    hasMore: false,
     formattedText,
   };
 }
@@ -674,152 +709,54 @@ export async function getSchoolStatsTool(
  * List teachers, their subjects, and assigned classes with strict database accuracy.
  */
 export async function getTeachersTool(
-  args: {
-    query?: string;
-    subjectName?: string;
-    month?: number;
-    year?: number;
-  },
+  args: { query?: string; subjectName?: string }, context: ToolContext
+) {
+  const rows = await prisma.teacher.findMany({
+    where: { schoolId: context.schoolId,
+      ...(args.query?.trim() && { OR: buildNameSearchConditions(args.query.trim()) }),
+      ...(args.subjectName && { subjects: { some: { schoolId: context.schoolId, name: { contains: args.subjectName, mode: "insensitive" } } } }),
+    },
+    orderBy: [{ name: "asc" }, { surname: "asc" }, { id: "asc" }],
+    select: { name: true, surname: true },
+  });
+  const teachers = rows.map(t => ({ name: (t.name + " " + t.surname).trim() }));
+  return { total: teachers.length, teachers, formattedText: teachers.length
+    ? ["Enseignants (" + teachers.length + ")", ...teachers.map(t => "• " + t.name)].join("\n")
+    : "Aucun enseignant trouvé." };
+}
+
+export async function getTeacherPayrollTool(
+  args: { query?: string; month?: number; year?: number },
   context: ToolContext
 ) {
-  const where: any = {
-    schoolId: context.schoolId,
-  };
+  if (!context.payrollRequested || !await prisma.admin.findFirst({
+    where: { id: context.adminId, schoolId: context.schoolId, status: "active", School: { status: "ACTIVE" } }, select: { id: true },
+  })) return { found: false, message: "Consultation de la paie non autorisée." };
 
-  if (args.query) {
-    const q = args.query.trim();
-    where.OR = buildNameSearchConditions(q);
-  }
-
-  if (args.subjectName) {
-    where.subjects = {
-      some: {
-        name: { contains: args.subjectName.trim(), mode: "insensitive" },
+  const { month, year } = schoolMonth(args.month, args.year);
+  const rows = await prisma.teacher.findMany({
+    where: { schoolId: context.schoolId,
+      ...(args.query?.trim() && { OR: buildNameSearchConditions(args.query.trim()) }) },
+    orderBy: [{ name: "asc" }, { surname: "asc" }, { id: "asc" }],
+    select: {
+      name: true, surname: true, salary: true, hourlyRate: true, hoursPerMonth: true,
+      payments: {
+        where: { schoolId: context.schoolId, month, year, userType: { equals: "TEACHER", mode: "insensitive" } },
+        select: { amount: true, status: true, missedHours: true, month: true, year: true,
+          overtimeHours: true, overtimeRate: true, overtimeFixedAmount: true, img: true },
       },
-    };
-  }
-
-  const now = new Date();
-  const targetMonth = args.month ? Number(args.month) : (now.getMonth() + 1);
-  const targetYear = args.year ? Number(args.year) : now.getFullYear();
-  const targetMonthName = MONTHS[targetMonth - 1] || `Mois ${targetMonth}`;
-
-  const [totalCount, teachers] = await Promise.all([
-    prisma.teacher.count({ where }),
-    prisma.teacher.findMany({
-      where,
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        surname: true,
-        phone: true,
-        salary: true,
-        hourlyRate: true,
-        hoursPerMonth: true,
-        subjects: { select: { id: true, name: true } },
-        classes: { select: { id: true, name: true } },
-        payments: {
-          where: { schoolId: context.schoolId, month: targetMonth, year: targetYear, userType: { equals: "TEACHER", mode: "insensitive" } },
-          select: { id: true, amount: true, status: true, missedHours: true, paidAt: true, month: true, year: true },
-        },
-      },
-    }),
-  ]);
-
-  let paidCount = 0;
-  let partialCount = 0;
-  let unpaidCount = 0;
-
-  const teacherRows = teachers.map((t) => {
-    const calc = computeTeacherPaymentStatus(t, targetMonth, targetYear);
-    const { isPaid, isPartial, isUnpaid, remaining, netDue, amountPaid, baseSalary, effectiveRate: rate, missedHours, deduction } = calc;
-
-    if (isPaid) paidCount++;
-    else if (isPartial) partialCount++;
-    else unpaidCount++;
-
-    let monthlyStatus = "Non payé 🔴";
-    if (isPaid) {
-      monthlyStatus = `Soldé (${amountPaid} DT) ✅`;
-    } else if (isPartial) {
-      monthlyStatus = `Avance : ${amountPaid} DT (Reste net : ${remaining} DT) 🟡`;
-    }
-
-    return {
-      name: `${t.name} ${t.surname}`,
-      phone: t.phone || "Non renseigné",
-      subjects: t.subjects.map((s) => s.name).join(", ") || "Aucune",
-      supervisedClasses: t.classes.map((c) => c.name).join(", ") || "Aucune",
-      salary: `${baseSalary} DT`,
-      hourlyRate: `${rate} DT/h`,
-      hoursPerMonth: t.hoursPerMonth ? `${t.hoursPerMonth}h` : "Non fixé",
-      paymentStatus: isPaid ? "PAID" : isPartial ? "PARTIAL" : "UNPAID",
-      currentMonthPayroll: {
-        targetMonth: `${targetMonthName} ${targetYear}`,
-        status: monthlyStatus,
-        baseSalary: `${baseSalary} DT`,
-        missedHours: missedHours > 0 ? `${missedHours}h (-${deduction} DT)` : "0h",
-        amountPaid: `${amountPaid} DT`,
-        netRemainingDue: `${remaining} DT`,
-      },
-    };
-  });
-
-  let formattedText: string;
-  if (teacherRows.length === 1 && args.query) {
-    const t = teacherRows[0];
-    const phoneFormatted = t.phone && t.phone !== "Non renseigné" ? `\n  └ 📞 +216 ${t.phone.replace(/^\+?216\s*/, "")}` : "";
-    formattedText = `🏛️ <b>SNAPSCHOOL │ FICHE ENSEIGNANT</b>\n━━━━━━━━━━━━━━━━━━━━━━\n👨‍🏫 <b>${t.name}</b>${phoneFormatted}\n• 📚 Matières : <code>${t.subjects}</code>\n• 🏫 Classes : <code>${t.supervisedClasses}</code>\n• 💰 Salaire de base : <code>${t.salary}</code> (Taux : <code>${t.hourlyRate}</code>, Volume : <code>${t.hoursPerMonth}</code>)\n\n📅 <b>Situation paie (${targetMonthName} ${targetYear}) :</b>\n• Statut : ${t.currentMonthPayroll.status}\n• Heures d'absence : <code>${t.currentMonthPayroll.missedHours}</code>\n• Montant versé : <code>${t.currentMonthPayroll.amountPaid}</code>\n• Reste net dû : <code>${t.currentMonthPayroll.netRemainingDue}</code>\n\n<blockquote>💡 <b>Hnia :</b> Pour verser un acompte ou solder le salaire, dites : <i>"verse une avance de 100 DT à ${t.name}"</i>.</blockquote>`;
-  } else if (teacherRows.length === 0) {
-    formattedText = `🏛️ <b>SNAPSCHOOL │ ENSEIGNANTS</b>\n━━━━━━━━━━━━━━━━━━━━━━\n<i>Aucun enseignant trouvé pour cette recherche.</i>`;
-  } else {
-    const paidTeachers = teacherRows.filter((r) => r.paymentStatus === "PAID");
-    const partialTeachers = teacherRows.filter((r) => r.paymentStatus === "PARTIAL");
-    const unpaidTeachers = teacherRows.filter((r) => r.paymentStatus === "UNPAID");
-
-    const sections: string[] = [];
-
-    if (unpaidTeachers.length > 0) {
-      const list = unpaidTeachers
-        .map((t) => `• <b>${t.name}</b> — <code>${t.salary}</code>${t.phone !== "Non renseigné" ? ` (📞 +216 ${t.phone.replace(/^\+?216\s*/, "")})` : ""}`)
-        .join("\n");
-      sections.push(`🔴 <b>Non payés (0 DT versés) — ${unpaidTeachers.length} enseignant(s) :</b>\n${list}`);
-    }
-
-    if (partialTeachers.length > 0) {
-      const list = partialTeachers
-        .map(
-          (t) =>
-            `• <b>${t.name}</b> — Avance : <code>${t.currentMonthPayroll.amountPaid}</code> (Reste dû : <code>${t.currentMonthPayroll.netRemainingDue}</code>)`
-        )
-        .join("\n");
-      sections.push(`🟡 <b>Avances en cours — ${partialTeachers.length} enseignant(s) :</b>\n${list}`);
-    }
-
-    if (paidTeachers.length > 0) {
-      const list = paidTeachers
-        .map((t) => `• <b>${t.name}</b> — <code>${t.currentMonthPayroll.amountPaid}</code> (Soldé ✅)`)
-        .join("\n");
-      sections.push(`🟢 <b>Soldés — ${paidTeachers.length} enseignant(s) :</b>\n${list}`);
-    }
-
-    formattedText = `🏛️ <b>SNAPSCHOOL │ PAIE ENSEIGNANTS</b>\n━━━━━━━━━━━━━━━━━━━━━━\n📅 Mois : <b>${targetMonthName} ${targetYear}</b>\n\n🟢 <b>${paidCount}</b> Payés │ 🟡 <b>${partialCount}</b> Avances │ 🔴 <b>${unpaidCount}</b> Non payés\n📊 <b>${totalCount}</b> enseignants au total en base\n\n${sections.join("\n\n")}\n\n<blockquote>💡 <b>Hnia :</b> Données issues directement de la base. Pour enregistrer une avance ou solder un enseignant, donnez-moi simplement son nom et le montant.</blockquote>`;
-  }
-
-  return {
-    targetMonth: `${targetMonthName} ${targetYear}`,
-    total: totalCount,
-    summary: {
-      total: totalCount,
-      paidCount,
-      partialCount,
-      unpaidCount,
-      breakdown: `${paidCount} Payés │ ${partialCount} Avances │ ${unpaidCount} Non payés sur ${totalCount} enseignants`,
     },
-    teachers: teacherRows,
-    formattedText,
-  };
+  });
+  const teachers = rows.map(row => {
+    const { isPaid, isPartial, amountPaid, remaining } = computeTeacherPaymentStatus(row, month, year);
+    return { name: (row.name + " " + row.surname).trim(), amountPaid, remaining,
+      status: isPaid ? "Soldé" : isPartial ? "Partiel" : "Non payé" };
+  });
+  const targetMonth = MONTHS[month - 1] + " " + year;
+  return { targetMonth, total: teachers.length, teachers, formattedText: teachers.length
+    ? ["Paie des enseignants · " + targetMonth, ...teachers.map(t =>
+        `• ${t.name} · ${t.status} · Versé ${t.amountPaid} DT · Reste ${t.remaining} DT`)].join("\n")
+    : "Aucun enseignant trouvé." };
 }
 
 /**

@@ -18,28 +18,25 @@ import { Teacher, Subject, Class, Payment } from "@prisma/client";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import { getUserAvatar } from "@/lib/avatar";
 import { computeTeacherPaymentStatus } from "@/lib/payrollUtils";
+import { matchesTeacher, teachingAssignments } from "@/lib/teacherDirectory";
 
 interface Props {
   initialData: any[];
   columns: any[];
-  count: number;
   page: number;
   role: string | undefined;
+  viewerId?: string;
   selectedMonthKey: string;
-  paidThisMonth: number;
-  partialThisMonth?: number;
   relatedData?: Record<string, { value: string; label: string }[]>;
 }
 
 export default function TeacherListClient({
   initialData,
   columns,
-  count,
   page,
   role,
+  viewerId,
   selectedMonthKey,
-  paidThisMonth,
-  partialThisMonth = 0,
   relatedData,
 }: Props) {
   const router = useRouter();
@@ -54,7 +51,7 @@ export default function TeacherListClient({
   useEffect(() => {
     setOptimisticData(initialData);
   }, [initialData]);
-  const [clientSearch, setClientSearch] = useState("");
+  const [clientSearch, setClientSearch] = useState(searchParams.get("search") || "");
   const [clientClassId, setClientClassId] = useState(searchParams.get("classId") || "");
   const [clientMonthKey, setClientMonthKey] = useState(selectedMonthKey);
   const [clientStatus, setClientStatus] = useState("");
@@ -68,58 +65,22 @@ export default function TeacherListClient({
 
   
   
-  const filteredData = optimisticData.filter((item: any) => {
-    if (clientClassId && !item.classes?.some((c: any) => String(c.id) === clientClassId)) {
-      return false;
-    }
-    if (clientSearch) {
-      const s = clientSearch.toLowerCase();
-      const matchesName = item.name?.toLowerCase().includes(s);
-      const matchesSurname = item.surname?.toLowerCase().includes(s);
-      const matchesPhone = item.phone?.toLowerCase().includes(s);
-      const matchesSubjects = item.subjects?.some((sub: any) => sub.name?.toLowerCase().includes(s));
-      if (!matchesName && !matchesSurname && !matchesPhone && !matchesSubjects) return false;
-    }
-    if (clientStatus) {
-      const [mName, yStr] = (clientMonthKey || "").trim().split(/\s+/);
-      const monthIdx = MONTHS.indexOf(mName) !== -1 ? MONTHS.indexOf(mName) + 1 : (new Date().getMonth() + 1);
-      const yearVal = parseInt(yStr) || new Date().getFullYear();
-      const { isPaid, isPartial, isUnpaid } = computeTeacherPaymentStatus(item, monthIdx, yearVal);
-
-      if (clientStatus === "PAID" && !isPaid) return false;
-      if (clientStatus === "PARTIAL" && !isPartial) return false;
-      if (clientStatus === "UNPAID" && !isUnpaid) return false;
-    }
+  // The summary describes the selected class and search across all payment statuses.
+  const summaryBaseData = optimisticData.filter(item => matchesTeacher(item, clientClassId, clientSearch));
+  const [monthName, year] = clientMonthKey.split(" ");
+  const month = MONTHS.indexOf(monthName) + 1;
+  const payroll = summaryBaseData.filter(item => item.salary != null || (item.hourlyRate && item.hoursPerMonth));
+  const statuses = new Map(payroll.map(item => [item.id, computeTeacherPaymentStatus(item, month, Number(year))]));
+  const displayTotalCount = payroll.length;
+  const displayPaidCount = [...statuses.values()].filter(status => status.isPaid).length;
+  const displayPartialCount = [...statuses.values()].filter(status => status.isPartial).length;
+  const filteredData = summaryBaseData.filter(item => {
+    const status = statuses.get(item.id);
+    if (clientStatus === "PAID") return status?.isPaid;
+    if (clientStatus === "PARTIAL") return status?.isPartial;
+    if (clientStatus === "UNPAID") return status?.isUnpaid;
     return true;
   });
-
-  // Base data for summary card (ignores clientStatus filter, respects class and search filters)
-  const summaryBaseData = optimisticData.filter((item: any) => {
-    if (clientClassId && !item.classes?.some((c: any) => String(c.id) === clientClassId)) {
-      return false;
-    }
-    if (clientSearch) {
-      const s = clientSearch.toLowerCase();
-      const matchesName = item.name?.toLowerCase().includes(s);
-      const matchesSurname = item.surname?.toLowerCase().includes(s);
-      const matchesPhone = item.phone?.toLowerCase().includes(s);
-      const matchesSubjects = item.subjects?.some((sub: any) => sub.name?.toLowerCase().includes(s));
-      if (!matchesName && !matchesSurname && !matchesPhone && !matchesSubjects) return false;
-    }
-    return true;
-  });
-
-  const [sumMName, sumYStr] = (clientMonthKey || "").trim().split(/\s+/);
-  const sumMonthIdx = MONTHS.indexOf(sumMName) !== -1 ? MONTHS.indexOf(sumMName) + 1 : (new Date().getMonth() + 1);
-  const sumYearVal = parseInt(sumYStr) || new Date().getFullYear();
-
-  const displayTotalCount = summaryBaseData.length;
-  const displayPaidCount = summaryBaseData.filter((t: any) => 
-    computeTeacherPaymentStatus(t, sumMonthIdx, sumYearVal).isPaid
-  ).length;
-  const displayPartialCount = summaryBaseData.filter((t: any) => 
-    computeTeacherPaymentStatus(t, sumMonthIdx, sumYearVal).isPartial
-  ).length;
 
   const [currentPage, setCurrentPage] = useState<number>(() => {
     const p = Number(searchParams.get("page") || page);
@@ -165,15 +126,9 @@ export default function TeacherListClient({
       yearVal
     );
 
-    const allSubjectsMap = new Map();
-    item.subjects?.forEach(s => allSubjectsMap.set(s.id, s));
-    item.timetable?.forEach(t => { if (t.subject) allSubjectsMap.set(t.subject.id, t.subject); });
-    const allSubjects = Array.from(allSubjectsMap.values());
-
-    const allClassesMap = new Map();
-    item.classes?.forEach(c => allClassesMap.set(c.id, c));
-    item.timetable?.forEach(t => { if (t.class) allClassesMap.set(t.class.id, t.class); });
-    const allClasses = Array.from(allClassesMap.values());
+    const { classes: allClasses, subjects: allSubjects } = teachingAssignments(item);
+    const canSeeProfile = role === "admin" || item.id === viewerId;
+    const NameWrapper = canSeeProfile ? Link : "div";
 
     return (
       <tr
@@ -181,7 +136,7 @@ export default function TeacherListClient({
         className="border-b border-[#dddddd] hover:bg-[#f8fafc] transition-colors group"
       >
         <td className="py-4 px-6">
-          <Link
+          <NameWrapper
             href={`/list/teachers/${item.id}`}
             className="flex items-center gap-4 group/name"
           >
@@ -202,7 +157,7 @@ export default function TeacherListClient({
                 )}
               </h3>
             </div>
-          </Link>
+          </NameWrapper>
         </td>
         <td className="hidden md:table-cell py-4 px-6 max-w-[200px]">
           {allSubjects.length > 0 ? (
@@ -229,7 +184,7 @@ export default function TeacherListClient({
           )}
         </td>
         <td className="hidden lg:table-cell py-4 px-6 text-[14px] text-[#41454d]">{item.phone || <span className="text-[#a1a1aa] italic text-[13px]">{t.teachers.notProvided}</span>}</td>
-        <td className="py-4 px-6">
+        {role === "admin" && <td className="py-4 px-6">
           {item.salary == null && !(item.hourlyRate && item.hoursPerMonth) ? (
             <span className="text-slate-400">—</span>
           ) : isPaidThisMonth ? (
@@ -245,9 +200,9 @@ export default function TeacherListClient({
               {t.teachers.unpaid}
             </span>
           )}
-        </td>
+        </td>}
         <td className="py-4 px-6">
-          {item.password ? (
+          {item.activated ? (
             <span className="px-2.5 py-1 rounded-[4px] bg-indigo-50 border border-indigo-200 text-indigo-700 text-[12px] font-medium whitespace-nowrap">
               {t.teachers.activated}
             </span>
@@ -259,14 +214,14 @@ export default function TeacherListClient({
         </td>
         <td className="py-4 px-6">
           <div className="flex items-center gap-2">
-            <Link
+            {canSeeProfile && <Link
               href={`/list/teachers/${item.id}`}
               className="w-8 h-8 flex items-center justify-center rounded-[6px] bg-[#ffffff] border border-[#dddddd] shadow-sm hover:bg-blue-50 hover:border-blue-200 hover:text-blue-600 transition-colors text-[#41454d]"
               title="Profil complet"
             >
               <ExternalLink size={15} strokeWidth={2} />
-            </Link>
-            <PaySalaryModal 
+            </Link>}
+            {role === "admin" && <PaySalaryModal
               teacherId={item.id} 
               teacherName={item.name + " " + item.surname}
               salary={item.salary ?? 0}
@@ -334,7 +289,7 @@ export default function TeacherListClient({
                   return t;
                 }));
               }}
-            />
+            />}
             {role === "admin" && (
               <>
                 <ResetPasswordButton teacherId={item.id} />
@@ -351,7 +306,10 @@ export default function TeacherListClient({
   return (
     <>
       {/* 1. MONTH SUMMARY */}
-      <div className="flex items-center justify-between mb-6">
+      {role === "admin" && <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
+        <span className="text-xs text-slate-500">
+          {locale === "ar" ? "الرواتب المحددة، كل الحالات" : locale === "fr" ? "Rémunérations définies, tous statuts" : "Configured salaries, all statuses"} · {t.months?.[month - 1] || monthName} {year}
+        </span>
         <MonthPaymentSummary
           total={displayTotalCount}
           paidCount={displayPaidCount}
@@ -359,7 +317,7 @@ export default function TeacherListClient({
           monthLabel={clientMonthKey}
           entityName="teachers"
         />
-      </div>
+      </div>}
 
       {/* 2. TOP ACTIONS HEADER */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6">
@@ -381,11 +339,13 @@ export default function TeacherListClient({
               value={clientClassId}
             >
               <option value="">{t.teachers.allClasses}</option>
+              <option value="unassigned">{t.teachers.noClasses}</option>
               {classList.map((c: any) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
 
+            {role === "admin" && <>
             {/* MONTH FILTER */}
             <select
               className="bg-white border border-[#dddddd] rounded-[6px] px-3 py-2 text-[13px] font-medium text-[#181d26] focus:outline-none focus:border-[#1b61c9] focus:ring-1 focus:ring-[#1b61c9] transition-all shadow-sm min-w-[120px]"
@@ -419,6 +379,7 @@ export default function TeacherListClient({
               <option value="PARTIAL">{locale === 'ar' ? 'تسبيق' : locale === 'fr' ? 'Avance' : 'Advance'}</option>
               <option value="UNPAID">{locale === 'ar' ? 'غير مدفوع' : locale === 'fr' ? 'Non payé' : 'Unpaid'}</option>
             </select>
+            </>}
           </div>
           <div className="flex items-center gap-2 self-end md:self-auto">
             {role === "admin" && (

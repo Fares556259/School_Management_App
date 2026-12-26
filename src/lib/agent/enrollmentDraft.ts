@@ -8,6 +8,11 @@ export type EnrollmentDraft = {
 };
 
 const personName = /^[\p{L}\p{M}][\p{L}\p{M}’'-]*(?: +[\p{L}\p{M}][\p{L}\p{M}’'-]*){0,4}$/u;
+// Incomplete forms cannot turn an ordinary school request into a name.
+export function looksLikePersonReply(text: string) {
+  return text.length <= 100 && personName.test(text) &&
+    !/^(?:donne|dis|montre|affiche|liste|cherche|recherche|qui|que|combien|quel(?:le)?s?|comment|quand|je|pour|les?|la|classes?|parents?|profs?|enseignants?|[ée]l[èe]ves?|planning|effectifs?|caisse|enseignes?|abs[ae]nces?|impay[ée]s|paiements?|salaires?|inscris|ajoute|annule|continue|oui|non|ok|bonjour|salut|merci|yes|no|ey|chnoua|chouf|chkoun|nheb)(?:$|[\s'-])|^(?:شنوة|شكون|اعطيني|وريني|قائمة|نحب)/iu.test(text);
+}
 const classAnswer = /^(?:(?:classe?|القسم)\s+)?(\d+\s*[a-z])$/iu;
 
 // Strip a pasted list marker only when separated from the answer. Keep
@@ -54,7 +59,7 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
   // An explicit answer about sex is never a first name or a surname.
   if (/^(?:gar[çc]on|masculin|male|boy|ولد|ذكر)$/iu.test(text)) return { ...draft, sex: 'MALE' };
   if (/^(?:fille|f[ée]minin|female|girl|بنت|أنثى)$/iu.test(text)) return { ...draft, sex: 'FEMALE' };
-  if (!draft.name && text.length <= 100 && personName.test(text) && !/^(?:oui|non|ok|bonjour|salut|merci|annule|continue|yes|no|abs[ae]nces?|classe|caisse|liste|impayés|cho[uf]|montre|affiche|paiement|inscris|ajoute)\b/iu.test(text)) {
+  if (!draft.name && looksLikePersonReply(text)) {
     const [name, ...family] = text.split(/ +/);
     return { ...draft, name, ...(family.length ? { surname: family.join(' ') } : {}) };
   }
@@ -63,7 +68,7 @@ export function updateEnrollment(draft: EnrollmentDraft, message: string): Enrol
     const value = surname ?? text;
     if (!personName.test(value) || value.length > 80 || /^(?:oui|non|continue|merci|bonjour|ok|annule|ey|yes)$/iu.test(text)) return null;
     // A bare surname is accepted. A multi-word response needs an explicit field label.
-    return surname || !text.includes(' ') ? { ...draft, surname: value } : null;
+    return surname || (!text.includes(' ') && looksLikePersonReply(text)) ? { ...draft, surname: value } : null;
   }
   return null;
 }

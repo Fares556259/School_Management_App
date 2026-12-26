@@ -2,7 +2,8 @@ import { attachTeacherOvertimeLines } from "@/lib/teacherOvertimeBreakdown";
 import { getRole } from "@/lib/role";
 import prisma from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import { createClient } from "@/utils/supabase/server";
+import { getAuthenticatedUser } from "@/utils/supabase/server";
+import { getStudentAdminSchool } from "@/lib/studentProfile";
 import { getCachedTenantData } from "@/lib/cache";
 import { getSchoolId } from "@/lib/school";
 import { ScheduleItem } from "./TeacherSchedule";
@@ -111,21 +112,22 @@ const SingleTeacherPage = async (
     id
   } = params;
 
-  const supabase = createClient();
-  const { data: { session } } = await supabase.auth.getSession();
+  const user = await getAuthenticatedUser();
   const role = await getRole();
-  const schoolId = await getSchoolId();
+  if (!user || (role !== "admin" && !(role === "teacher" && user.id === id))) return notFound();
+  const schoolId = role === "admin" ? await getStudentAdminSchool() : await getSchoolId();
 
   const fetchTeachersAndExpenses = () =>
     Promise.all([
       prisma.teacher.findMany({
-        where: { schoolId },
+        where: { schoolId, ...(role === "teacher" ? { id: user.id } : {}) },
+        omit: { password: true, expoPushToken: true },
         include: {
-          subjects: true,
-          classes: true,
-          payments: true,
+          subjects: { where: { schoolId } },
+          classes: { where: { schoolId } },
+          payments: { where: { schoolId } },
           timetable: {
-            where: { isDraft: false },
+            where: { schoolId, isDraft: false, class: { schoolId } },
             include: {
               subject: true,
               class: true,
@@ -134,6 +136,7 @@ const SingleTeacherPage = async (
             orderBy: [{ day: "asc" }, { slotNumber: "asc" }],
           },
           lessons: {
+            where: { schoolId, class: { schoolId }, subject: { schoolId } },
             include: {
               subject: true,
               class: true,
@@ -152,7 +155,7 @@ const SingleTeacherPage = async (
           { surname: "asc" },
         ],
       }),
-      prisma.expense.findMany({
+      role === "admin" ? prisma.expense.findMany({
         where: {
           schoolId,
           OR: [
@@ -162,7 +165,7 @@ const SingleTeacherPage = async (
           ],
         },
         orderBy: { date: "asc" },
-      }),
+      }) : Promise.resolve([]),
     ]);
 
   let allTeachersData: any[] = [];
@@ -172,7 +175,7 @@ const SingleTeacherPage = async (
     const cached = await getCachedTenantData(
       schoolId,
       "teachers",
-      [schoolId, "all_teachers_bundles_v5"],
+      [schoolId, "teacher_bundles_v6", role, role === "teacher" ? user.id : "all"],
       fetchTeachersAndExpenses,
       600
     );

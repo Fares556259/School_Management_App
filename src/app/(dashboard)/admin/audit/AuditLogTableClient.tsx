@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import Image from "next/image";
 import Table from "@/components/Table";
 import AuditLogDetails from "./AuditLogDetails";
+import type { Locale } from "@/lib/translations";
+import { auditAmount } from "@/lib/auditAmount";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 interface AuditLog {
@@ -23,7 +25,7 @@ interface AuditLogTableClientProps {
   logs: any[];
   performerMap: Record<string, any>;
   columns: any[];
-  locale: string;
+  locale: Locale;
 }
 
 function translateDescription(desc: string, t: any, locale: string) {
@@ -140,7 +142,9 @@ const AuditLogTableClient: React.FC<AuditLogTableClientProps> = ({ logs, perform
 
   const { t } = useLanguage();
 
-  const renderRow = (item: any) => (
+  const renderRow = (item: AuditLog) => {
+    const amount = auditAmount(item, locale);
+    return (
     <tr 
       key={item.id} 
       onClick={() => setSelectedLog({
@@ -158,7 +162,7 @@ const AuditLogTableClient: React.FC<AuditLogTableClientProps> = ({ logs, perform
           
           return (
             <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider whitespace-nowrap transition-colors inline-block ${bgColor}`}>
-              {(t as any).auditLogPage?.actions?.[item.action] || item.action.replace(/_/g, " ")}
+              {amount.action || (t as any).auditLogPage?.actions?.[item.action] || item.action.replace(/_/g, " ")}
             </span>
           );
         })()}
@@ -214,7 +218,7 @@ const AuditLogTableClient: React.FC<AuditLogTableClientProps> = ({ logs, perform
             <div className="flex items-center gap-2.5">
               <div className="w-7 h-7 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-700 font-bold text-xs uppercase shrink-0 overflow-hidden shadow-2xs">
                 {performer?.avatar ? (
-                  <img src={performer.avatar} alt="" className="object-cover w-full h-full" />
+                  <Image src={performer.avatar} width={28} height={28} unoptimized alt="" className="object-cover w-full h-full" />
                 ) : (
                   avatarLetter
                 )}
@@ -238,7 +242,7 @@ const AuditLogTableClient: React.FC<AuditLogTableClientProps> = ({ logs, perform
           {(t as any).auditLogPage?.entities?.[item.entityType.toUpperCase()] || item.entityType}
         </span>
       </td>
-      <td className="p-4 hidden sm:table-cell text-xs text-slate-600 max-w-xs truncate" title={item.description}>
+      <td className="p-4 hidden sm:table-cell text-xs text-slate-600 max-w-xs truncate" title={amount.title || translateDescription(item.description, t, locale)}>
         {(item.performedBy?.toLowerCase().includes("telegram") || item.performedBy?.toLowerCase().includes("hnia")) && (
           <span className="inline-flex items-center gap-1.5 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 mr-1.5 shrink-0">
             <Image
@@ -251,23 +255,25 @@ const AuditLogTableClient: React.FC<AuditLogTableClientProps> = ({ logs, perform
             Telegram AI
           </span>
         )}
-        {translateDescription(item.description, t, locale)}
+        {amount.title || translateDescription(item.description, t, locale)}
       </td>
       <td className="p-4 hidden md:table-cell font-bold text-right">
         {item.amount !== null && item.amount !== undefined ? (
-          <span className={item.type === 'income' ? 'text-emerald-600' : 'text-rose-600'}>
-            {item.type === 'income' ? '+' : '-'}{item.amount.toLocaleString()} <span className="text-xs ml-0.5 opacity-70">DT</span>
-          </span>
+          <>
+            <bdi>{item.amount.toLocaleString(locale, { maximumFractionDigits: 3 })} DT</bdi>
+            <span className="block text-xs font-normal text-slate-500">{amount.label}</span>
+          </>
         ) : <span className="text-slate-300">-</span>}
       </td>
       <td className="p-4 hidden lg:table-cell whitespace-nowrap text-xs text-slate-500 font-medium">
         {new Date(item.timestamp).toLocaleString(locale === "ar" ? "ar-TN-u-nu-latn" : locale === "fr" ? "fr-FR" : "en-US", {
-          month: 'short', day: 'numeric', year: 'numeric',
+          timeZone: 'Africa/Tunis', month: 'short', day: 'numeric', year: 'numeric',
           hour: 'numeric', minute: 'numeric', hour12: false
         })}
       </td>
     </tr>
-  );
+    );
+  };
 
   return (
     <>

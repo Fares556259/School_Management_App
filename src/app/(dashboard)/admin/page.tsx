@@ -8,6 +8,8 @@ import DashboardAppendage from "./components/DashboardAppendage";
 import DashboardSkeleton from "./components/DashboardSkeleton";
 import { cookies } from "next/headers";
 import type { Locale } from "@/lib/translations";
+import { dashboardLedger } from "@/lib/dashboardTrendQuery";
+import { dashboardRange } from "@/lib/dashboardFinance";
 import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { getSchoolId } from "@/lib/school";
 import { getCachedTenantData } from "@/lib/cache";
@@ -53,40 +55,14 @@ const AdminPage = async (
     ? parsedPendingYear
     : targetYear;
 
-  // DATE LOGIC
-  let startDate: Date;
-  let endDate: Date;
-  let prevStartDate: Date;
-  let prevEndDate: Date;
-
-  const isCustomRange = Boolean(queryStart && queryEnd &&
-    Number.isFinite(Date.parse(queryStart)) && Number.isFinite(Date.parse(queryEnd)) &&
-    Date.parse(queryStart) < Date.parse(queryEnd));
-
-  if (isCustomRange && queryStart && queryEnd) {
-    startDate = new Date(queryStart);
-    endDate = new Date(queryEnd);
-    
-    const duration = endDate.getTime() - startDate.getTime();
-    prevEndDate = new Date(startDate.getTime());
-    prevStartDate = new Date(startDate.getTime() - duration);
-  } else {
-    // Show data of ALL TIME when no date filter is applied
-    // We start from a reasonable historical date (e.g. 2023) up to the end of the current year.
-    startDate = new Date(2023, 0, 1);
-    endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59); // End of current month
-    
-    const duration = endDate.getTime() - startDate.getTime();
-    prevEndDate = new Date(startDate.getTime());
-    prevStartDate = new Date(startDate.getTime() - duration);
-  }
-
-  const twelveMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-
+  const { startDate, endDate, prevStartDate, prevEndDate, trendStartDate, selection } =
+    dashboardRange(queryStart, queryEnd, now);
 
   // 1. DATA FETCHING (CONSOLIDATED MEGA-QUERY FOR 90% LATENCY REDUCTION)
   const getMegaStats = async () => {
     try {
+      const current = dashboardLedger(schoolId, startDate, endDate);
+      const previous = dashboardLedger(schoolId, prevStartDate, prevEndDate);
       const rawRes = await prisma.$queryRaw`
         WITH monthly_tuition AS (
           SELECT
@@ -105,11 +81,11 @@ const AdminPage = async (
           (SELECT COUNT(*) FROM "Teacher" WHERE "schoolId" = ${schoolId})::int as teacher_count,
           (SELECT COUNT(*) FROM "Staff" WHERE "schoolId" = ${schoolId})::int as staff_count,
           (SELECT COUNT(*) FROM "Class" WHERE "schoolId" = ${schoolId})::int as class_count,
-          (SELECT COALESCE(SUM(amount), 0) FROM "Income" WHERE "schoolId" = ${schoolId} AND date >= ${startDate} AND date < ${endDate})::float as current_income_general,
-          (SELECT COALESCE(SUM(amount), 0) FROM "Expense" WHERE "schoolId" = ${schoolId} AND date >= ${startDate} AND date < ${endDate})::float as current_expense_general,
-          (SELECT COALESCE(SUM(amount), 0) FROM "Income" WHERE "schoolId" = ${schoolId} AND date >= ${prevStartDate} AND date < ${prevEndDate})::float as prev_income_general,
-          (SELECT COALESCE(SUM(amount), 0) FROM "Expense" WHERE "schoolId" = ${schoolId} AND date >= ${prevStartDate} AND date < ${prevEndDate})::float as prev_expense_general,
-          
+          (SELECT COALESCE(SUM(amount), 0) ${current.income})::float as current_income_general,
+          (SELECT COALESCE(SUM(amount), 0) ${current.expense})::float as current_expense_general,
+          (SELECT COALESCE(SUM(amount), 0) ${previous.income})::float as prev_income_general,
+          (SELECT COALESCE(SUM(amount), 0) ${previous.expense})::float as prev_expense_general,
+
           (SELECT COALESCE(SUM(LEAST(due, paid)), 0) FROM monthly_tuition)::float AS monthly_collected_tuition,
           (SELECT COALESCE(SUM(due), 0) FROM monthly_tuition)::float AS monthly_expected_tuition
       `;
@@ -137,7 +113,7 @@ const AdminPage = async (
   const cachedStats = await getCachedTenantData(
     schoolId,
     'dashboard',
-    [startDate.toISOString(), endDate.toISOString(), `monthly-tuition-${targetYear}-${targetMonth}-v1`],
+    [startDate.toISOString(), endDate.toISOString(), `monthly-tuition-${targetYear}-${targetMonth}-v2`],
     () => getMegaStats(),
     120
   ).catch(() => null);
@@ -174,7 +150,7 @@ const AdminPage = async (
           <p className="mt-1 text-sm text-ink-500">{copy.context}</p>
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-           <DateRangeFilter activeStartDate={isCustomRange ? queryStart : undefined} activeEndDate={isCustomRange ? queryEnd : undefined} />
+           <DateRangeFilter activeStartDate={selection?.start} activeEndDate={selection?.end} />
            <QuickActionBar />
         </div>
       </header>
@@ -206,7 +182,8 @@ const AdminPage = async (
         <DashboardAppendage 
            startDate={startDate}
            endDate={endDate}
-           twelveMonthsAgo={twelveMonthsAgo}
+           trendStartDate={trendStartDate}
+           is12Months={!selection}
            locale={locale}
            currentIncome={currentIncome}
            currentExpense={currentExpense}

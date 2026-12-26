@@ -4,7 +4,9 @@ import React from 'react';
 import prisma from "@/lib/prisma";
 import { tuitionFactorSql } from '@/lib/serverTuition';
 import { computeTeacherRowStatus } from '@/lib/payrollUtils';
-import { Prisma } from "@prisma/client";
+import { incomeCategoryLabel } from "@/lib/incomeCategories";
+import { dashboardPoints, type FinanceBucket } from "@/lib/dashboardFinance";
+import { dashboardTrendQuery } from "@/lib/dashboardTrendQuery";
 import { MONTHS } from "@/lib/dateUtils";
 import FiscalDistribution from "./FiscalDistribution";
 import GrowthAnalyticsChart from "./GrowthAnalyticsChart";
@@ -15,7 +17,8 @@ import { getCachedTenantData } from "@/lib/cache";
 interface DashboardAppendageProps {
   startDate: Date;
   endDate: Date;
-  twelveMonthsAgo: Date;
+  trendStartDate: Date;
+  is12Months: boolean;
   locale: Locale;
   currentIncome: number;
   currentExpense: number;
@@ -28,7 +31,8 @@ interface DashboardAppendageProps {
 export default async function DashboardAppendage({
   startDate,
   endDate,
-  twelveMonthsAgo,
+  trendStartDate,
+  is12Months,
   locale,
   currentIncome,
   currentExpense,
@@ -38,11 +42,6 @@ export default async function DashboardAppendage({
   pendingYear,
 }: DashboardAppendageProps) {
   const t = translations[locale];
-  const now = new Date();
-
-  const durationDays = (endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24);
-  const isAllTime = durationDays > 365 || startDate.getFullYear() <= 2024;
-
   // The action center has its own month filter so administrators can review
   // outstanding balances without changing the dashboard reporting period.
   const activeMonth = pendingMonth;
@@ -61,13 +60,7 @@ export default async function DashboardAppendage({
 
   // 1. MEGA-CONSOLIDATED TRENDS & BREAKDOWNS
   const getSecondaryStats = async () => {
-    const useDays = durationDays <= 60 && !isAllTime;
-    const formatStr = useDays ? 'YYYY-MM-DD' : 'YYYY-MM';
-
-    const trendStartDate = isAllTime ? new Date(now.getFullYear(), 0, 1) : startDate;
-    const trendEndDate = isAllTime ? new Date(now.getFullYear(), 11, 31, 23, 59, 59, 999) : endDate;
-
-    const [incCats, expCats, rawIncomes, rawExpenses] = await Promise.all([
+    const [incCats, expCats, trend] = await Promise.all([
       prisma.income.groupBy({
         by: ['category'],
         _sum: { amount: true },
@@ -76,37 +69,15 @@ export default async function DashboardAppendage({
       prisma.expense.groupBy({
         by: ['category'],
         _sum: { amount: true },
-        where: { schoolId, date: { gte: startDate, lt: endDate } }
+        where: { schoolId, category: { not: "Deferred Revenue Gap" }, date: { gte: startDate, lt: endDate } }
       }),
-      prisma.$queryRaw`
-        SELECT to_char(date, ${Prisma.raw(`'${formatStr}'`)}) as "monthKey", SUM(amount) as total
-        FROM "Income"
-        WHERE "schoolId" = ${schoolId} AND date >= ${trendStartDate} AND date <= ${trendEndDate}
-        GROUP BY 1
-      `,
-      prisma.$queryRaw`
-        SELECT to_char(date, ${Prisma.raw(`'${formatStr}'`)}) as "monthKey", SUM(amount) as total
-        FROM "Expense"
-        WHERE "schoolId" = ${schoolId} AND date >= ${trendStartDate} AND date <= ${trendEndDate}
-        GROUP BY 1
-      `
+      prisma.$queryRaw<FinanceBucket[]>(dashboardTrendQuery(schoolId, trendStartDate, endDate))
     ]);
-
-    const incomeTrendMap: Record<string, number> = {};
-    const expenseTrendMap: Record<string, number> = {};
-
-    (rawIncomes as any[]).forEach(i => {
-      incomeTrendMap[i.monthkey || i.monthKey] = Number(i.total);
-    });
-    (rawExpenses as any[]).forEach(e => {
-      expenseTrendMap[e.monthkey || e.monthKey] = Number(e.total);
-    });
 
     return {
       income_categories: incCats.map(c => ({ category: c.category, total: c._sum.amount || 0 })),
       expense_categories: expCats.map(c => ({ category: c.category, total: c._sum.amount || 0 })),
-      income_trend: Object.entries(incomeTrendMap).map(([k, v]) => ({ monthKey: k, total: v })),
-      expense_trend: Object.entries(expenseTrendMap).map(([k, v]) => ({ monthKey: k, total: v }))
+      trend
     };
   };
 
@@ -119,10 +90,10 @@ export default async function DashboardAppendage({
           c.name as "className",
           pay.status as "paymentStatus", pay.amount as "paymentAmount", pay."deferredAmount"
         FROM "Student" s
-        LEFT JOIN "Level" l ON s."levelId" = l.id
-        LEFT JOIN "Class" c ON s."classId" = c.id
-        LEFT JOIN "Parent" p ON s."parentId" = p.id
-        LEFT JOIN "Payment" pay ON s.id = pay."studentId" 
+        LEFT JOIN "Level" l ON s."levelId" = l.id AND l."schoolId" = s."schoolId"
+        LEFT JOIN "Class" c ON s."classId" = c.id AND c."schoolId" = s."schoolId"
+        LEFT JOIN "Parent" p ON s."parentId" = p.id AND p."schoolId" = s."schoolId"
+        LEFT JOIN "Payment" pay ON s.id = pay."studentId" AND pay."schoolId" = s."schoolId"
           AND pay.month = ${activeMonth} 
           AND pay.year = ${activeYear}
         WHERE s."schoolId" = ${schoolId}
@@ -136,7 +107,7 @@ export default async function DashboardAppendage({
           t.id, t.name, t.surname, t.phone, t.salary, t."hourlyRate", t."hoursPerMonth",
           pay.status as "paymentStatus", pay.amount as "paymentAmount", pay."deferredAmount", pay."missedHours", pay."overtimeHours", pay."overtimeRate", pay."overtimeFixedAmount", pay.img as "paymentMeta"
         FROM "Teacher" t
-        LEFT JOIN "Payment" pay ON t.id = pay."teacherId" 
+        LEFT JOIN "Payment" pay ON t.id = pay."teacherId" AND pay."schoolId" = t."schoolId"
           AND pay.month = ${activeMonth} 
           AND pay.year = ${activeYear}
         WHERE t."schoolId" = ${schoolId} 
@@ -150,7 +121,7 @@ export default async function DashboardAppendage({
           s.id, s.name, s.surname, s.phone, s.salary, s.role,
           pay.status as "paymentStatus", pay.amount as "paymentAmount", pay."deferredAmount", pay."missedHours"
         FROM "Staff" s
-        LEFT JOIN "Payment" pay ON s.id = pay."staffId" 
+        LEFT JOIN "Payment" pay ON s.id = pay."staffId" AND pay."schoolId" = s."schoolId"
           AND pay.month = ${activeMonth} 
           AND pay.year = ${activeYear}
         WHERE s."schoolId" = ${schoolId} 
@@ -164,17 +135,11 @@ export default async function DashboardAppendage({
     return { unpaidStudents, unpaidTeachers, unpaidStaff };
   };
 
-  const [secondaryStats, recentAuditLogs, uncollectedData] = await Promise.all([
-    getCachedTenantData(schoolId, 'dashboard', ['secondaryStats', startDate.toISOString(), endDate.toISOString()], () => 
-      safeFetch(getSecondaryStats(), {
-        income_categories: [], expense_categories: [], income_trend: [], expense_trend: []
-      }), 600
-    ),
-    getCachedTenantData(schoolId, 'dashboard', ['recentAuditLogs'], () => 
-      safeFetch(prisma.auditLog.findMany({ take: 10, orderBy: { timestamp: 'desc' }, select: { action: true, description: true, performedBy: true, timestamp: true } }), []),
-      60
-    ),
-    getCachedTenantData(schoolId, 'dashboard', ['uncollectedData-v2-all', String(activeMonth), String(activeYear)], () =>
+  const [secondaryStats, uncollectedData] = await Promise.all([
+    getCachedTenantData(schoolId, 'dashboard', ['secondaryStats-v2', startDate.toISOString(), endDate.toISOString(), trendStartDate.toISOString()],
+      getSecondaryStats, 120
+    ).catch(() => null),
+    getCachedTenantData(schoolId, 'dashboard', ['uncollectedData-v3-all', String(activeMonth), String(activeYear)], () =>
       safeFetch(getUncollectedData(), { unpaidStudents: [], unpaidTeachers: [], unpaidStaff: [] }),
       120
     ),
@@ -264,61 +229,9 @@ export default async function DashboardAppendage({
 
   const unpaidEmployees = [...unpaidTeachersMapped, ...unpaidStaffMapped];
 
-  // Calculate trends
-  const trendData = [];
-  const useDays = durationDays <= 60 && !isAllTime;
-
-  const shortMonths = locale === 'fr' 
-    ? ["Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc"]
-    : locale === 'en'
-    ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    : ["جانفي", "فيفري", "مارس", "أفريل", "ماي", "جوان", "جويلية", "أوت", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
-
-  if (isAllTime) {
-    const currentYear = now.getFullYear();
-    for (let m = 0; m < 12; m++) {
-      const monthNum = m + 1;
-      const monthKey = `${currentYear}-${String(monthNum).padStart(2, '0')}`;
-      const label = `${shortMonths[m]} ${currentYear}`;
-      
-      const inc = (secondaryStats.income_trend || []).find((x: any) => x.monthKey === monthKey)?.total || 0;
-      const exp = (secondaryStats.expense_trend || []).find((x: any) => x.monthKey === monthKey)?.total || 0;
-      trendData.push({ month: label, income: inc, expense: exp });
-    }
-  } else if (useDays) {
-    // Generate daily points
-    for (let d = new Date(startDate); d < endDate; d.setDate(d.getDate() + 1)) {
-      const year = d.getFullYear();
-      const month = d.getMonth() + 1;
-      const date = d.getDate();
-      const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
-      const label = `${date} ${shortMonths[d.getMonth()]}`;
-      
-      const inc = (secondaryStats.income_trend || []).find((x: any) => x.monthKey === dateKey)?.total || 0;
-      const exp = (secondaryStats.expense_trend || []).find((x: any) => x.monthKey === dateKey)?.total || 0;
-      trendData.push({ month: label, income: inc, expense: exp });
-    }
-  } else {
-    // Generate monthly points
-    let current = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
-    const endMonth = new Date(endDate.getFullYear(), endDate.getMonth(), 1);
-    if (endDate.getDate() > 1) {
-      endMonth.setMonth(endMonth.getMonth() + 1);
-    }
-    
-    while (current < endMonth) {
-      const year = current.getFullYear();
-      const month = current.getMonth() + 1;
-      const monthKey = `${year}-${String(month).padStart(2, '0')}`;
-      const label = `${shortMonths[current.getMonth()]} ${year}`;
-      
-      const inc = (secondaryStats.income_trend || []).find((x: any) => x.monthKey === monthKey)?.total || 0;
-      const exp = (secondaryStats.expense_trend || []).find((x: any) => x.monthKey === monthKey)?.total || 0;
-      trendData.push({ month: label, income: inc, expense: exp });
-      
-      current.setMonth(current.getMonth() + 1);
-    }
-  }
+  const trendData = secondaryStats
+    ? dashboardPoints(trendStartDate, endDate, secondaryStats.trend, locale)
+    : [];
 
   const normalize = (name: string) => {
     const n = name.trim().toLowerCase();
@@ -327,8 +240,8 @@ export default async function DashboardAppendage({
     return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
   };
 
-  const incomeBreakdown = (secondaryStats.income_categories || []).map((cat: any) => ({ name: normalize(cat.category), value: cat.total || 0, type: 'income' as const }));
-  const expenseBreakdown = (secondaryStats.expense_categories || []).map((cat: any) => ({ name: normalize(cat.category), value: cat.total || 0, type: 'expense' as const }));
+  const incomeBreakdown = (secondaryStats?.income_categories || []).map((cat: any) => ({ name: incomeCategoryLabel(cat.category.toLowerCase() === "fees" ? "TUITION" : cat.category, t, locale), value: cat.total || 0, type: 'income' as const }));
+  const expenseBreakdown = (secondaryStats?.expense_categories || []).map((cat: any) => ({ name: t.categories[cat.category.toUpperCase() as keyof typeof t.categories] ?? normalize(cat.category), value: cat.total || 0, type: 'expense' as const }));
 
   return (
     <>
@@ -338,7 +251,7 @@ export default async function DashboardAppendage({
             data={trendData} 
             currentIncome={currentIncome} 
             currentExpense={currentExpense} 
-            is12Months={isAllTime}
+            is12Months={is12Months}
           />
         </section>
         <FiscalDistribution incomeData={incomeBreakdown} expenseData={expenseBreakdown} />

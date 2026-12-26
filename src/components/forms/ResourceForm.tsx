@@ -116,13 +116,13 @@ export default function ResourceForm({ type, data, onClose, onBusyChange }: {
   });
 
   return (
-    <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" aria-busy={busy}>
+    <form lang={locale} noValidate onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col" aria-busy={busy}>
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <fieldset disabled={busy} className="space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label htmlFor={`${formId}-class`} className="ss-label block">{copy.classLabel} <span aria-hidden="true">*</span></label>
-              <select id={`${formId}-class`} required className={fieldClass} disabled={busy || classesQuery.isPending || classesQuery.isError} value={selectedClassId} onChange={event => {
+              <select id={`${formId}-class`} aria-required="true" className={fieldClass} disabled={busy || classesQuery.isPending || classesQuery.isError} value={selectedClassId} onChange={event => {
                 setSelectedClassId(event.target.value);
                 setValue("lessonId", "", { shouldDirty: true, shouldValidate: false });
                 setSaveError("");

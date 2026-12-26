@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, useRef } from "react";
+import { amountHint, parseExpenseAmount } from "@/lib/expenseAmount";
+import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { addFinanceEntry } from "./actions";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import { toast } from "react-toastify";
 
 export default function AddFinanceEntryModal() {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -14,16 +16,25 @@ export default function AddFinanceEntryModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formRef.current) return;
-    setLoading(true);
     const formData = new FormData(formRef.current);
-    const result = await addFinanceEntry(formData);
-    setLoading(false);
+    if (parseExpenseAmount(formData.get("amount")) === null) {
+      toast.error(amountHint[locale]);
+      return;
+    }
+    if (!String(formData.get("title") ?? "").trim()) {
+      toast.error(locale === "fr" ? "Indiquez une description." : locale === "ar" ? "أدخل وصفًا." : "Enter a description.");
+      return;
+    }
+    setLoading(true);
+    const result = await addFinanceEntry(formData)
+      .catch(() => ({ success: false, error: t.toasts.operationFailed }))
+      .finally(() => setLoading(false));
     if (result.success) {
       setIsOpen(false);
       formRef.current.reset();
       toast.success(t.toasts.publishedSuccess);
     } else {
-      toast.error(result.error || t.toasts.operationFailed);
+      toast.error(t.toasts.operationFailed);
     }
   };
 
@@ -42,7 +53,7 @@ export default function AddFinanceEntryModal() {
             <h2 className="text-xl font-bold text-slate-800 mb-6">
               {t.crud.add}
             </h2>
-            <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <form noValidate ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-600 mb-1">{t.incomesPage.table.description}</label>
                 <input
@@ -56,9 +67,8 @@ export default function AddFinanceEntryModal() {
                 <label className="block text-sm font-medium text-slate-600 mb-1">{t.incomesPage.table.amount} (DT)</label>
                 <input
                   name="amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
                   required
                   placeholder="0.00"
                   className="w-full border border-slate-300 rounded-md p-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaSky"
@@ -79,12 +89,12 @@ export default function AddFinanceEntryModal() {
                   required
                   className="w-full border border-slate-300 rounded-md p-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaSky"
                 >
-                  <option value="SALARY">SALAIRE</option>
-                  <option value="TUITION">SCOLARITÉ</option>
-                  <option value="UTILITIES">SERVICES</option>
-                  <option value="MAINTENANCE">MAINTENANCE</option>
-                  <option value="DONATION">DON</option>
-                  <option value="OTHER">AUTRE</option>
+                  <option value="SALARY">{t.categories.SALARY}</option>
+                  <option value="TUITION">{t.categories.TUITION}</option>
+                  <option value="UTILITIES">{t.categories.UTILITIES}</option>
+                  <option value="MAINTENANCE">{t.categories.MAINTENANCE}</option>
+                  <option value="DONATION">{t.categories.DONATION}</option>
+                  <option value="OTHER">{t.categories.OTHER}</option>
                 </select>
               </div>
               <div>
@@ -92,7 +102,7 @@ export default function AddFinanceEntryModal() {
                 <input
                   name="date"
                   type="date"
-                  defaultValue={new Date().toISOString().split("T")[0]}
+                  defaultValue={schoolDate()}
                   className="w-full border border-slate-300 rounded-md p-2 text-sm focus:outline-none focus:ring-2 focus:ring-lamaSky"
                 />
               </div>

@@ -85,6 +85,26 @@ function buildActionCardContent(
     fields: [{ label: 'Description', value: args.query || 'Dépense sélectionnée' }, { label: 'Montant', value: args.amount > 0 ? `${args.amount} DT` : 'À vérifier' }],
   };
 
+  if (toolName === 'create_parent' || toolName === 'update_parent') {
+    const creating = toolName === 'create_parent';
+    return {
+      toolCallId, toolName, confirmText, status: 'PENDING', arguments: args, actionType: 'generic',
+      actionTitle: creating ? 'Ajouter un parent' : 'Modifier l’adresse du parent',
+      fields: creating ? [
+        { label: 'Prénom', value: args.name },
+        { label: 'Nom de famille', value: args.surname },
+        { label: 'Téléphone', value: args.phone },
+        { label: 'Adresse', value: args.address || 'Non renseignée' },
+        { label: 'Identifiant du compte', value: 'parent_' + args.phone },
+      ] : [
+        { label: 'Parent', value: args.targetName ?? args.parentNameOrId },
+        ...(args.targetPhoneSuffix ? [{ label: 'Téléphone', value: '••••' + args.targetPhoneSuffix }] : []),
+        { label: 'Adresse actuelle', value: args.previousAddress || 'Non renseignée' },
+        { label: 'Nouvelle adresse', value: args.address },
+      ],
+    };
+  }
+
   if (toolName === "add_expense") {
     return {
       toolCallId,
@@ -98,6 +118,7 @@ function buildActionCardContent(
         { label: "Montant", value: `${args.amount || 0} DT` },
         { label: "Catégorie", value: args.category || "Général" },
         { label: "Description", value: args.title || args.description || "Facture / Dépense" },
+        ...(args.img ? [{ label: "Justificatif", value: "Pièce jointe" }] : []),
         { label: "Date", value: args.date || today },
       ],
     };

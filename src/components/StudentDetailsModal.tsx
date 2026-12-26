@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from "@/lib/translations/LanguageContext";
 import { useState } from "react";
 import { Eye, X, ExternalLink } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -44,12 +45,15 @@ export default function StudentDetailsModal({
 }: StudentDetailsModalProps) {
   const [open, setOpen] = useState(false);
 
-  // Date Formatting Helper
-  const formatDate = (dateVal: Date | string | null) => {
+  const { locale, t } = useLanguage();
+  const tr = (fr: string, en: string, ar: string) => locale === "fr" ? fr : locale === "ar" ? ar : en;
+
+  // Dates of birth are UTC calendar dates, enrollment timestamps use school time.
+  const formatDate = (dateVal: Date | string | null, birthday = false) => {
     if (!dateVal) return "—";
     try {
       const d = new Date(dateVal);
-      return new Intl.DateTimeFormat("en-GB").format(d);
+      return new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : locale === "fr" ? "fr-FR" : "en-GB", { timeZone: birthday ? "UTC" : "Africa/Tunis" }).format(d);
     } catch {
       return "-";
     }
@@ -61,14 +65,14 @@ export default function StudentDetailsModal({
       <button
         onClick={() => setOpen(true)}
         className="w-8 h-8 flex items-center justify-center rounded-[6px] bg-[#ffffff] border border-[#dddddd] shadow-sm hover:bg-[#f8fafc] transition-colors text-[#41454d]"
-        title="View Student Details"
+        title={tr("Fiche de l’élève", "Student details", "تفاصيل التلميذ")}
       >
         <Eye size={16} strokeWidth={2} />
       </button>
 
       <AnimatePresence>
         {open && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir="rtl">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
             {/* BACKDROP */}
             <motion.div
               initial={{ opacity: 0 }}
@@ -83,16 +87,16 @@ export default function StudentDetailsModal({
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-[12px] w-full max-w-3xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden z-10 text-right"
+              className="bg-white rounded-[12px] w-full max-w-3xl shadow-xl flex flex-col max-h-[90vh] overflow-hidden z-10 text-start"
             >
               {/* HEADER */}
               <div className="px-6 py-4 border-b border-[#dddddd] flex items-center justify-between">
                 <div>
                   <h3 className="text-[20px] font-medium text-[#181d26] tracking-tight leading-none mb-1.5">
-                    تفاصيل الطالب
+                    {tr("Fiche de l’élève", "Student details", "تفاصيل الطالب")}
                   </h3>
                   <div className="flex items-center gap-2 text-[13px] font-normal text-[#41454d]">
-                    <span>الطلاب</span>
+                    <span>{tr("Élèves", "Students", "الطلاب")}</span>
                     <span className="text-[#9297a0]">/</span>
                     <Link
                       href={`/list/students/${student.id}`}
@@ -105,6 +109,7 @@ export default function StudentDetailsModal({
                 </div>
                 <button
                   onClick={() => setOpen(false)}
+                  aria-label={t.crud.cancel}
                   className="w-10 h-10 flex items-center justify-center rounded-full hover:bg-[#f8fafc] text-[#181d26] transition-colors"
                 >
                   <X size={20} />
@@ -131,51 +136,51 @@ export default function StudentDetailsModal({
                         {student.name} {student.surname}
                       </span>
                       <span className="text-[13px] font-normal text-[#41454d] mt-1">
-                        طالب / {className}
+                        {tr("Élève /", "Student /", "طالب /")} {className}
                       </span>
                     </div>
                   </div>
 
                   <div className="border-t border-[#dddddd] pt-5">
                     <h4 className="text-[18px] font-medium text-[#181d26] mb-5">
-                      معلومات عامة
+                      {tr("Informations générales", "General information", "معلومات عامة")}
                     </h4>
                     
                     <div className="grid grid-cols-2 gap-y-5 gap-x-5">
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">الاسم</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Prénom", "First name", "الاسم")}</span>
                         <span className="text-[14px] font-medium text-[#181d26]">{student.name}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">اللقب</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Nom de famille", "Last name", "اللقب")}</span>
                         <span className="text-[14px] font-medium text-[#181d26]">{student.surname}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">تاريخ الولادة</span>
-                        <span className="text-[14px] font-medium text-[#181d26]">{formatDate(student.birthday)}</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Date de naissance", "Date of birth", "تاريخ الولادة")}</span>
+                        <span className="text-[14px] font-medium text-[#181d26]">{formatDate(student.birthday, true)}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">الجنس</span>
-                        <span className="text-[14px] font-medium text-[#181d26] capitalize">{student.sex === "MALE" ? "ذكر" : "أنثى"}</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Sexe", "Sex", "الجنس")}</span>
+                        <span className="text-[14px] font-medium text-[#181d26] capitalize">{student.sex === "MALE" ? tr("Garçon", "Male", "ذكر") : tr("Fille", "Female", "أنثى")}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">القسم</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Classe", "Class", "القسم")}</span>
                         <span className="text-[14px] font-medium text-[#181d26]">{className}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">تاريخ التسجيل</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Date d’inscription", "Enrollment date", "تاريخ التسجيل")}</span>
                         <span className="text-[14px] font-medium text-[#181d26]">{formatDate(student.createdAt)}</span>
                       </div>
                       {student.nationalId && (
                         <div className="flex flex-col col-span-2 bg-blue-50/70 p-3 rounded-lg border border-blue-200">
-                          <span className="text-[12px] font-bold text-blue-800 mb-0.5">المعرف التربوي (الوطني)</span>
+                          <span className="text-[12px] font-bold text-blue-800 mb-0.5">{tr("Identifiant unique", "National student ID", "المعرف التربوي (الوطني)")}</span>
                           <span className="text-[15px] font-mono font-bold text-blue-900 tracking-wider">
                             🆔 {student.nationalId}
                           </span>
                         </div>
                       )}
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">معرف الطالب</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Identifiant élève", "Student ID", "معرف الطالب")}</span>
                         <span className="text-[14px] font-medium text-[#181d26] truncate" title={student.id}>
                           {student.id.substring(0, 8)}...
                         </span>
@@ -188,34 +193,27 @@ export default function StudentDetailsModal({
                 <div className="flex-1 bg-[#f8fafc] p-5 rounded-[12px] flex flex-col gap-5">
                   <div>
                     <h4 className="text-[18px] font-medium text-[#181d26] mb-1">
-                      معلومات الاتصال
+                      {tr("Coordonnées", "Contact details", "معلومات الاتصال")}
                     </h4>
                     <span className="text-[13px] font-normal text-[#41454d]">
-                      قنوات الاتصال الأساسية
+                      {tr("Moyens de contact", "Contact information", "قنوات الاتصال الأساسية")}
                     </span>
                   </div>
 
                   <div className="border-t border-[#dddddd] pt-5 flex flex-col gap-5">
                     <div className="grid grid-cols-2 gap-y-5 gap-x-5">
                       <div className="flex flex-col col-span-2">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">هاتف الطالب</span>
-                        <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: "right"}}>{student.phone || "-"}</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Téléphone de l’élève", "Student phone", "هاتف الطالب")}</span>
+                        <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: locale === "ar" ? "right" : "left"}}>{student.phone || "-"}</span>
                       </div>
                       <div className="flex flex-col col-span-2">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-1">عنوان السكن</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Adresse", "Home address", "عنوان السكن")}</span>
                         <span className="text-[14px] font-medium text-[#181d26] leading-snug">{student.address || "-"}</span>
                       </div>
                       <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-2">اسم المستخدم</span>
+                        <span className="text-[12px] font-medium text-[#41454d] mb-2">{tr("Identifiant", "Username", "اسم المستخدم")}</span>
                         <span className="font-medium text-[#1b61c9] bg-[#f8fafc] border border-[#dddddd] px-2.5 py-1 rounded-[6px] text-[13px] w-fit" dir="ltr">
                           @{student.username}
-                        </span>
-                      </div>
-                      <div className="flex flex-col">
-                        <span className="text-[12px] font-medium text-[#41454d] mb-2">الحالة</span>
-                        <span className="font-medium text-[#006400] bg-[#f8fafc] border border-[#dddddd] px-2.5 py-1 rounded-[6px] text-[13px] w-fit flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#006400]"></span>
-                          نشط
                         </span>
                       </div>
                     </div>
@@ -228,25 +226,25 @@ export default function StudentDetailsModal({
                 <div className="px-5 pb-5">
                   <div className="bg-[#f8fafc] p-5 rounded-[12px] flex flex-col gap-5">
                     <div>
-                      <h4 className="text-[18px] font-medium text-[#181d26] mb-1">الولي</h4>
-                      <span className="text-[13px] font-normal text-[#41454d]">تفاصيل الاتصال بالولي</span>
+                      <h4 className="text-[18px] font-medium text-[#181d26] mb-1">{tr("Parent", "Guardian", "الولي")}</h4>
+                      <span className="text-[13px] font-normal text-[#41454d]">{tr("Coordonnées du parent", "Guardian contact details", "تفاصيل الاتصال بالولي")}</span>
                     </div>
                     <div className="border-t border-[#dddddd] pt-5">
                       <div className="grid grid-cols-2 md:grid-cols-4 gap-y-5 gap-x-5">
                         <div className="flex flex-col">
-                          <span className="text-[12px] font-medium text-[#41454d] mb-1">الاسم الكامل</span>
-                          <span className="text-[14px] font-medium text-[#181d26]">{student.parent ? `${student.parent.name} ${student.parent.surname}` : "غير مدرج"}</span>
+                          <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Nom complet", "Full name", "الاسم الكامل")}</span>
+                          <span className="text-[14px] font-medium text-[#181d26]">{student.parent ? `${student.parent.name} ${student.parent.surname}` : tr("Non renseigné", "Not provided", "غير مدرج")}</span>
                         </div>
                         <div className="flex flex-col">
-                          <span className="text-[12px] font-medium text-[#41454d] mb-1">رقم الهاتف</span>
-                          <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: "right"}}>{student.parent?.phone || "-"}</span>
+                          <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Téléphone", "Phone", "رقم الهاتف")}</span>
+                          <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: locale === "ar" ? "right" : "left"}}>{student.parent?.phone || "-"}</span>
                         </div>
                         <div className="flex flex-col">
-                          <span className="text-[12px] font-medium text-[#41454d] mb-1">اسم المستخدم</span>
-                          <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: "right"}}>{student.parent?.username ? `@${student.parent.username}` : "-"}</span>
+                          <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Identifiant", "Username", "اسم المستخدم")}</span>
+                          <span className="text-[14px] font-medium text-[#181d26]" dir="ltr" style={{textAlign: locale === "ar" ? "right" : "left"}}>{student.parent?.username ? `@${student.parent.username}` : "-"}</span>
                         </div>
                         <div className="flex flex-col">
-                          <span className="text-[12px] font-medium text-[#41454d] mb-1">العنوان</span>
+                          <span className="text-[12px] font-medium text-[#41454d] mb-1">{tr("Adresse", "Address", "العنوان")}</span>
                           <span className="text-[14px] font-medium text-[#181d26]">{student.parent?.address || "-"}</span>
                         </div>
                       </div>
@@ -258,10 +256,10 @@ export default function StudentDetailsModal({
                 <div className="px-5 pb-5">
                   <div className="bg-[#f8fafc] p-5 rounded-[12px] flex flex-col gap-5">
                     <div>
-                      <h4 className="text-[18px] font-medium text-[#181d26] mb-1">السجل المالي</h4>
-                      <span className="text-[13px] font-normal text-[#41454d]">الجدول الزمني للأقساط للسنة الدراسية الحالية</span>
+                      <h4 className="text-[18px] font-medium text-[#181d26] mb-1">{tr("Historique des paiements", "Payment history", "السجل المالي")}</h4>
+                      <span className="text-[13px] font-normal text-[#41454d]">{tr("Échéancier de l’année scolaire en cours", "Current school year installments", "الجدول الزمني للأقساط للسنة الدراسية الحالية")}</span>
                     </div>
-                    <div className="border-t border-[#dddddd] pt-5">
+                    <div className="overflow-x-auto border-t border-[#dddddd] pt-5">
                       {student.payments && student.payments.length > 0 ? (
                         <PaymentTimeline 
                           payments={student.payments} 
@@ -270,7 +268,7 @@ export default function StudentDetailsModal({
                           adminName={adminName}
                         />
                       ) : (
-                        <span className="text-[14px] text-[#41454d]">لم يتم العثور على سجلات دفع.</span>
+                        <span className="text-[14px] text-[#41454d]">{tr("Aucun paiement enregistré.", "No payments recorded.", "لم يتم العثور على سجلات دفع.")}</span>
                       )}
                     </div>
                   </div>
@@ -283,14 +281,14 @@ export default function StudentDetailsModal({
                   href={`/list/students/${student.id}`}
                   className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-[10px] text-[13px] font-medium transition-colors shadow-sm flex items-center gap-2"
                 >
-                  <span>الملف الشخصي الكامل</span>
+                  <span>{tr("Profil complet", "Full profile", "الملف الشخصي الكامل")}</span>
                   <ExternalLink size={15} />
                 </Link>
                 <button
                   onClick={() => setOpen(false)}
                   className="px-5 py-2.5 bg-[#181d26] text-white hover:bg-[#0d1218] rounded-[10px] text-[14px] font-medium transition-colors shadow-sm"
                 >
-                  إغلاق
+                  {tr("Fermer", "Close", "إغلاق")}
                 </button>
               </div>
             </motion.div>

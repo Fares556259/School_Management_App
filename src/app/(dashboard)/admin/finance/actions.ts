@@ -2,55 +2,46 @@
 
 import prisma from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/utils/supabase/server";
+import { getAuthenticatedUser } from "@/utils/supabase/server";
+import { getStudentAdminSchool } from "@/lib/studentProfile";
+import { amountHint, parseExpenseAmount } from "@/lib/expenseAmount";
 
 export const addFinanceEntry = async (formData: FormData) => {
-  const title = formData.get("title") as string;
-  const amount = parseFloat(formData.get("amount") as string);
-  const category = formData.get("category") as string;
-  const type = formData.get("type") as string;
-  const dateStr = formData.get("date") as string;
-  const date = dateStr ? new Date(dateStr) : new Date();
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const userId = user?.id;
-
-  if (!category) {
-    return { success: false, error: "Category is missing from the form data." };
+  const user = await getAuthenticatedUser();
+  if (!user) return { success: false, error: "Forbidden" };
+  const schoolId = await getStudentAdminSchool().catch(() => null);
+  if (!schoolId) return { success: false, error: "Forbidden" };
+  const title = String(formData.get("title") ?? "").trim();
+  const amount = parseExpenseAmount(formData.get("amount"));
+  const category = String(formData.get("category") ?? "").trim();
+  const type = formData.get("type");
+  const dateStr = formData.get("date");
+  const date = dateStr ? new Date(String(dateStr)) : new Date();
+  if (amount === null) return { success: false, error: amountHint.fr };
+  if (!title || !category || !Number.isFinite(date.getTime()) || (type !== "income" && type !== "expense")) {
+    return { success: false, error: "Invalid finance entry" };
   }
 
-  // Get the active school ID
-  const { getSchoolId } = await import("@/lib/school");
-  const schoolId = await getSchoolId();
-
   try {
-    if (type === "income") {
-      const income = await prisma.income.create({ data: { schoolId, title, amount, category, date } });
-      await prisma.auditLog.create({
+    await prisma.$transaction(async tx => {
+      const data = { schoolId, title, amount, category, date };
+      const entry = type === "income"
+        ? await tx.income.create({ data })
+        : await tx.expense.create({ data });
+      await tx.auditLog.create({
         data: {
           schoolId,
-          action: "ADD_INCOME",
-          performedBy: userId || "unknown",
+          action: type === "income" ? "ADD_INCOME" : "ADD_EXPENSE",
+          amount,
+          type,
+          performedBy: user.id,
           entityType: "Finance",
-          entityId: income.id.toString(),
-          description: `Manually added income: "${title}" — $${amount} [${category}]`,
-          newValues: income as any,
+          entityId: entry.id.toString(),
+          description: `Manually added ${type} "${title}" — ${amount} DT [${category}]`,
+          newValues: { ...entry, date: date.toISOString() },
         },
       });
-    } else {
-      const expense = await prisma.expense.create({ data: { schoolId, title, amount, category, date } });
-      await prisma.auditLog.create({
-        data: {
-          schoolId,
-          action: "ADD_EXPENSE",
-          performedBy: userId || "unknown",
-          entityType: "Finance",
-          entityId: expense.id.toString(),
-          description: `Manually added expense: "${title}" — $${amount} [${category}]`,
-          newValues: expense as any,
-        },
-      });
-    }
+    });
     const { invalidateTenantTags } = await import("@/lib/cache");
     invalidateTenantTags(schoolId, "dashboard", "finance", "incomes", "expenses");
 
@@ -59,8 +50,7 @@ export const addFinanceEntry = async (formData: FormData) => {
     revalidatePath("/list/incomes");
     revalidatePath("/list/expenses");
     return { success: true };
-  } catch (err) {
-    console.error(err);
+  } catch {
     return { success: false, error: "Failed to add entry." };
   }
 };

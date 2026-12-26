@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { auditAmount } from "@/lib/auditAmount";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 // ── Readable field label map ─────────────────────────────────────────────────
@@ -134,7 +135,7 @@ const AuditLogDetails: React.FC<AuditLogDetailsProps> = ({ log, onClose }) => {
 
   if (!log) return null;
 
-  const isIncome = log.type === "income";
+  const audit = auditAmount(log, locale);
   const performer = log.performer;
   const isAI =
     log.performedBy.toLowerCase().includes("ai") ||
@@ -146,7 +147,7 @@ const AuditLogDetails: React.FC<AuditLogDetailsProps> = ({ log, onClose }) => {
   const meta = extractMeta(log.description, locale);
 
   // Strip dollar signs, trim trailing "Status: X" from visible text
-  const cleanDesc = log.description
+  const cleanDesc = audit.title || log.description
     .replace(/\$(\d+(\.\d+)?)/g, "$1 DT")
     .replace(/[\.\s]*status[:\s]+\w+[\.\s]*/gi, " ")
     .trim()
@@ -191,7 +192,7 @@ const AuditLogDetails: React.FC<AuditLogDetailsProps> = ({ log, onClose }) => {
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className={`text-xs font-black uppercase tracking-wider px-2.5 py-1 rounded-lg border ${actionStyle.bg} ${actionStyle.color} ${actionStyle.border}`}>
-                      {(t as any).auditLogPage?.actions?.[log.action] || log.action.replace(/_/g, " ")}
+                      {audit.action || (t as any).auditLogPage?.actions?.[log.action] || log.action.replace(/_/g, " ")}
                     </span>
                     <span className="text-[11px] text-slate-400 font-semibold">{(t as any).auditLogPage?.entities?.[log.entityType] || log.entityType}</span>
                   </div>
@@ -217,23 +218,14 @@ const AuditLogDetails: React.FC<AuditLogDetailsProps> = ({ log, onClose }) => {
 
             {/* ① AMOUNT — biggest visual, shown first */}
             {log.amount !== null && (
-              <div className={`mx-5 mt-4 px-5 py-4 rounded-2xl border flex items-center justify-between ${
-                isIncome ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200"
-              }`}>
+              <div className="mx-5 mt-4 px-5 py-4 rounded-2xl border flex items-center justify-between bg-slate-50 border-slate-200">
                 <div>
-                  <p className={`text-[10px] font-black uppercase tracking-widest ${isIncome ? "text-emerald-600" : "text-rose-600"}`}>
-                    {isIncome ? ((t as any).auditLogPage?.details?.income || "Income") : ((t as any).auditLogPage?.details?.expense || "Expense")}
-                  </p>
-                  <p className={`text-4xl font-black tracking-tight mt-0.5 ${isIncome ? "text-emerald-700" : "text-rose-700"}`}>
-                    {isIncome ? "+" : "−"}{log.amount.toLocaleString()}
-                    <span className="text-xl font-bold ml-1.5">DT</span>
+                  <p className="text-xs font-bold text-slate-600">{audit.label}</p>
+                  <p className="text-3xl font-black tracking-tight mt-0.5 text-slate-900">
+                    <bdi>{log.amount.toLocaleString(dateLocale, { maximumFractionDigits: 3 })} DT</bdi>
                   </p>
                 </div>
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center border ${
-                  isIncome ? "bg-emerald-100 border-emerald-200 text-emerald-600" : "bg-rose-100 border-rose-200 text-rose-600"
-                }`}>
-                  <Banknote size={22} />
-                </div>
+                <Banknote size={22} className="text-slate-500" />
               </div>
             )}
 

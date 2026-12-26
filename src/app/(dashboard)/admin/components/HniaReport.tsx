@@ -86,8 +86,8 @@ export default function HniaReport({ report: initial, active, busy, send, select
           ? tr("Aucun appel enregistré pour cette date. La présence des élèves reste à vérifier.", "No roll call recorded for this date. Attendance is unverified.", "لم يتم تسجيل الحضور لهذا التاريخ. لا يمكن تأكيد حضور التلاميذ.")
           : tr("Appel incomplet. Les totaux portent sur les élèves dont la présence a été relevée.", "Roll call is incomplete. Totals only cover recorded attendance.", "سجل الحضور غير مكتمل. تشمل الأعداد التلاميذ المسجّلين فقط.")}
       </p>}
-      {!rows.length && !metrics?.length && <p className="border-t border-ink-100 px-4 py-3 text-sm text-ink-600">
-        {tr("Aucun résultat pour cette recherche.", "No results for this search.", "لا توجد نتائج لهذا البحث.")}
+      {!rows.length && (!metrics?.length || report.empty) && <p className="border-t border-ink-100 px-4 py-3 text-sm text-ink-600">
+        {report.empty || tr("Aucun résultat pour cette recherche.", "No results for this search.", "لا توجد نتائج لهذا البحث.")}
       </p>}
       <div role="group" aria-label={tr("Suggestions de Hnia", "Hnia suggestions", "اقتراحات هنية")}>
         {rows.slice(0, expanded ? rows.length : limit).map((row, index) => {

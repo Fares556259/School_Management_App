@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, CircleCheck, ClipboardList, Pencil } from "lucide-react";
+import { amountHint, parseExpenseAmount } from "@/lib/expenseAmount";
 import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { birthdayIssue, birthdayMessage } from "@/lib/agent/enrollmentValidation";
 import { enrollmentFields } from "@/lib/agent/enrollmentFields";
@@ -16,6 +17,8 @@ const METHODS = ["Espèces", "Chèque", "Virement", "Carte"] as const;
 export type HniaEdits = { amount: number; title?: string; category?: string; date?: string }
   | { date: string; status: "ABSENT" | "LATE" | "PRESENT"; note: string }
   | { name: string; capacity: number }
+  | { name: string; surname: string; phone: string; address: string }
+  | { address: string }
   | EnrollmentEdits
   | { items: Line[]; paymentMethod: typeof METHODS[number]; paidOn: string };
 
@@ -54,7 +57,8 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
   const newClass = card.toolName === "create_class";
   const incomplete = enrollment && (!card.arguments?.name || !card.arguments?.surname || !card.arguments?.sex);
   const attendance = card.toolName === "mark_attendance";
-  const editable = attendance || enrollment || newClass || Boolean(choices?.length) || ledger || card.toolName === "record_parent_payment";
+  const parent = ["create_parent", "update_parent"].includes(card.toolName);
+  const editable = parent || attendance || enrollment || newClass || Boolean(choices?.length) || ledger || card.toolName === "record_parent_payment";
   const needsAmount = (card.toolName === "record_payment" && !card.arguments?.items?.length)
     || (card.toolName === "record_parent_payment" && !card.arguments?.amount);
   const pending = card.status === "PENDING";
@@ -84,6 +88,13 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
           event.preventDefault();
           if (busy) return;
           const form = new FormData(event.currentTarget);
+          if (parent) {
+            const value = (key: string) => String(form.get(key) ?? "").trim();
+            decide("confirm", card.toolName === "create_parent"
+              ? { name: value("name"), surname: value("surname"), phone: value("phone"), address: value("address") }
+              : { address: value("address") }, setIssue);
+            return;
+          }
           if (attendance) {
             decide("confirm", { date: String(form.get("date")), status: form.get("status") as "ABSENT" | "LATE" | "PRESENT", note: String(form.get("note")).trim() });
           } else if (newClass) {
@@ -103,12 +114,17 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
               items, paymentMethod: form.get("paymentMethod") as typeof METHODS[number], paidOn: String(form.get("paidOn")),
             });
           } else {
-            const amount = Number(form.get("amount"));
+            const amount = card.toolName === "add_expense" ? parseExpenseAmount(form.get("amount")) : Number(form.get("amount"));
+            if (amount == null) {
+              setIssue({ field: 'amount', message: tr(amountHint.fr, amountHint.en, amountHint.ar) });
+              return;
+            }
             decide("confirm", ledger ? { amount, title: String(form.get("title")).trim(),
               category: String(form.get("category")).trim(), date: String(form.get("date")) } : { amount });
           }
           setEditing(false);
         }} onInput={event => event.currentTarget.querySelector("input")?.setCustomValidity("")}>
+          {issue && <p role="alert" className="text-sm text-red-700">{issue.message}</p>}
           {card.paymentReview?.beneficiary && <p className="font-semibold"><bdi>{card.paymentReview.beneficiary}</bdi></p>}
           {!!choices?.length && <p className="text-[13px] text-ink-600">
             {tr("Touchez un solde pour le reprendre ou saisissez le montant reçu.", "Tap a balance to fill it in or enter the amount received.", "اختر الرصيد أو اكتب المبلغ المستلم.")}
@@ -116,7 +132,22 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
           {ledger && <label className="block">{tr("Description", "Description", "الوصف")}
             <input required name="title" pattern=".*\S.*" maxLength={250} defaultValue={card.arguments?.title || card.arguments?.description} className="ss-field mt-1" />
           </label>}
-          {attendance ? <div className="grid gap-3 sm:grid-cols-2">
+          {parent ? <div className="grid gap-3 sm:grid-cols-2">
+            {card.toolName === 'create_parent' ? <>
+              <label>{tr("Prénom", "First name", "الاسم")}
+                <input required name="name" maxLength={100} className="ss-field mt-1" defaultValue={card.arguments?.name} />
+              </label>
+              <label>{tr("Nom de famille", "Last name", "اللقب")}
+                <input required name="surname" maxLength={100} className="ss-field mt-1" defaultValue={card.arguments?.surname} />
+              </label>
+              <label>{tr("Téléphone", "Phone", "الهاتف")}
+                <input required type="tel" name="phone" maxLength={40} className="ss-field mt-1" defaultValue={card.arguments?.phone} />
+              </label>
+            </> : <p className="font-semibold sm:col-span-2"><bdi>{card.arguments?.targetName}</bdi></p>}
+            <label>{tr("Adresse", "Address", "العنوان")}
+              <input required={card.toolName === 'update_parent'} name="address" maxLength={250} className="ss-field mt-1" defaultValue={card.arguments?.address} />
+            </label>
+          </div> : attendance ? <div className="grid gap-3 sm:grid-cols-2">
             <label>{tr("Statut", "Status", "الحالة")}
               <select className="ss-field mt-1" name="status" defaultValue={card.arguments?.status}>
                 <option value="ABSENT">{tr("Absent", "Absent", "غائب")}</option>
@@ -157,7 +188,7 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
                   step="0.001" defaultValue={selected?.amount} className="ss-field max-w-24 text-end tabular-nums" />
               </div>;
             }) : <label className="block">{tr("Montant", "Amount", "المبلغ")} (DT)
-              <input required name="amount" type="number" step="0.001" min="0.001" defaultValue={card.arguments?.amount || ""} className="ss-field mt-1" />
+              <input required name="amount" type={card.toolName === "add_expense" ? "text" : "number"} inputMode="decimal" step="0.001" min="0.001" defaultValue={card.arguments?.amount || ""} className="ss-field mt-1" />
             </label>}
           </div>}
           {ledger && <div className="grid gap-3 sm:grid-cols-2">
@@ -189,6 +220,10 @@ export default function HniaActionCard({ card, busy, decide, recover, startEditi
             <dt className="max-w-[45%] shrink-0 text-ink-500">{attendance && field.label === "Bénéficiaire" ? tr("Élève", "Student", "التلميذ") : field.label}</dt><dd className="min-w-0 text-end font-semibold tabular-nums"><bdi>{field.value}</bdi></dd>
           </div>)}
         </dl>
+        {card.status === "EXECUTED" && (enrollment || parent || card.toolName === "add_expense") &&
+          <p className="border-t border-ink-100 px-4 py-2 text-xs text-ink-600">
+            {tr("Référence", "Reference", "المرجع")} <bdi className="break-all">{card.reference || 'ACT-' + card.toolCallId}</bdi>
+          </p>}
         {card.status === "EXECUTED" && card.toolName === "record_payment" &&
           <div className="flex justify-end border-t border-ink-100 px-4 py-3">
             <HniaPrint actionId={card.toolCallId} />

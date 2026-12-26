@@ -1,5 +1,7 @@
 "use client";
 
+import { incomeCategories, incomeCategoryLabel } from "@/lib/incomeCategories";
+import { amountHint, parseExpenseAmount } from "@/lib/expenseAmount";
 import { schoolDate } from "@/lib/agent/dataAccuracy";
 import { useState, useTransition, useEffect, useCallback, useRef, useId } from "react";
 import { createClient } from "@/utils/supabase/client";
@@ -195,6 +197,7 @@ export default function CrudFormModal({
   trigger,
   relatedData,
   onSuccess,
+  registration,
   waitForSave = false,
 }: {
   entity: EntityType;
@@ -203,6 +206,7 @@ export default function CrudFormModal({
   id?: string | number;
   trigger?: React.ReactNode;
   relatedData?: Record<string, { value: string; label: string }[]>;
+  registration?: ReturnType<typeof import("@/lib/studentCharges").annualRegistrationPreview>;
   waitForSave?: boolean;
   onSuccess?: (values: any, mode: "create" | "update" | "delete", id?: string | number) => void;
 }) {
@@ -211,7 +215,8 @@ export default function CrudFormModal({
   const [saving, setSaving] = useState(false);
   const formId = useId();
   const triggerRef = useRef<HTMLDivElement>(null);
-  const saveBeforeClose = entity === "student" || entity === "parent" || waitForSave;
+  const isFinanceForm = entity === "expense" || entity === "income";
+  const saveBeforeClose = isFinanceForm || entity === "student" || entity === "parent" || waitForSave;
   const isStudentForm = entity === "student" && mode !== "delete";
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -309,6 +314,10 @@ export default function CrudFormModal({
         options = relatedData[f.name];
       }
     }
+    if (entity === "income" && f.name === "category" && options) {
+      const unique = incomeCategories(options.map(o => o.value), data?.category);
+      options = Array.from(unique.values(), value => ({ value, label: incomeCategoryLabel(value, t, locale) }));
+    }
     // For Class dropdown in update mode, ensure current name is in the list
     if (entity === "class" && f.name === "name" && data?.name) {
       const opts = options || [];
@@ -330,13 +339,29 @@ export default function CrudFormModal({
 
     let hasValidationError = false;
     fields.forEach((f) => {
+      if (hasValidationError) return;
       if (f.type === "image") return; // Manual handle
       if (f.type === "multi-select") {
         const vals = formData.getAll(f.name);
         values[f.name] = vals.map(v => f.parseAsNumber ? parseInt(v as string, 10) : v);
       } else {
         const val = formData.get(f.name) as string;
-        if (entity === "student" && f.name === "nationalId") {
+        if (isFinanceForm && f.name === "amount") {
+          const amount = parseExpenseAmount(val);
+          if (amount === null) {
+            hasValidationError = true;
+            setError(amountHint[locale]);
+          } else {
+            values.amount = amount;
+          }
+        } else if (entity === "student" && f.name === "birthday") {
+          // Omission preserves the original value, including when an unrelated edit is saved.
+          if (val !== null && (mode === "create" || val !== formatDate(data?.birthday))) values.birthday = val || null;
+        } else if ((isFinanceForm || isStudentForm) && f.required && !val?.trim()) {
+          hasValidationError = true;
+          const field = t.crud.fields[f.label as keyof typeof t.crud.fields] || f.label;
+          setError(locale === "fr" ? `Renseignez le champ « ${field} ».` : locale === "ar" ? `يرجى إدخال ${field}.` : `Please fill in ${field}.`);
+        } else if (entity === "student" && f.name === "nationalId") {
           values.nationalId = val?.trim() || null;
         } else if (entity === "student" && ["parentId", "phone"].includes(f.name) && !val) {
           values[f.name] = null;
@@ -370,6 +395,7 @@ export default function CrudFormModal({
         parsedOverrides[period] = amount;
       }
       values.tuitionOverrides = parsedOverrides;
+      values.registration = registration;
     }
 
     // Guard against duplicate phone numbers
@@ -487,7 +513,7 @@ export default function CrudFormModal({
     if (!val) return "";
     const d = new Date(val);
     if (isNaN(d.getTime())) return "";
-    return entity === "income" ? schoolDate(d) : d.toISOString().split("T")[0];
+    return isFinanceForm ? schoolDate(d) : d.toISOString().split("T")[0];
   };
 
   const defaultTrigger = (() => {
@@ -535,7 +561,9 @@ export default function CrudFormModal({
           {/* <option value="">Select...</option> */}
           {f.options?.map((o) => (
             <option key={o.value} value={o.value}>
-              {t.crud.fields[o.label as keyof typeof t.crud.fields] || o.label}
+              {entity === "student" && f.name === "classId" && o.value === "null"
+                ? t.students.noClass
+                : t.crud.fields[o.label as keyof typeof t.crud.fields] || o.label}
             </option>
           ))}
         </select>
@@ -844,6 +872,7 @@ export default function CrudFormModal({
             id={`${formId}-${f.name}`}
             aria-describedby={entity === "student" && f.name === "nationalId" ? `${formId}-nationalId-hint` : undefined}
             autoComplete={f.name === "nationalId" ? "off" : undefined}
+            max={entity === "student" && f.name === "birthday" ? schoolDate(new Date()) : undefined}
             dir={f.name === "nationalId" ? "ltr" : undefined}
             name={f.name}
             type={f.type === "number" ? "text" : f.type}
@@ -860,7 +889,6 @@ export default function CrudFormModal({
               if (f.placeholder === "e.g. Secretary, Guard, Janitor") return t.placeholders?.staffRole || f.placeholder;
               return t.crud.fields[f.placeholder as keyof typeof t.crud.fields] || f.placeholder;
             })()}
-            step={f.type === "number" ? "0.01" : undefined}
             onChange={
               (entity === "parent" || entity === "teacher" || entity === "staff") && f.name === "phone"
                 ? (e) => handlePhoneChange(e.target.value, entity, mode === "create" ? "create" : "update", id)
@@ -874,7 +902,7 @@ export default function CrudFormModal({
                 : "border-[#dddddd] focus:border-[#458fff] focus:ring-[#458fff]"
             } rounded-[6px] px-4 py-2 text-[14px] font-normal text-[#181d26] bg-white h-[44px] focus:outline-none focus:ring-1 transition-colors shadow-sm placeholder-[#9297a0]`}
             onInput={(e) => {
-              if (f.type === "number") {
+              if (f.type === "number" && !isFinanceForm) {
                 const target = e.target as HTMLInputElement;
                 target.value = target.value.replace(/[^0-9.,]/g, '');
               }
@@ -915,7 +943,15 @@ export default function CrudFormModal({
   );
 
   const renderForm = () => (
-    <form onSubmit={handleSubmit} className={isStudentForm ? "flex min-h-0 flex-1 flex-col" : "flex flex-col gap-6"}>
+    <form onSubmit={handleSubmit} lang={locale} noValidate={isFinanceForm}
+      onInvalidCapture={isStudentForm ? event => {
+        const target = event.target as HTMLInputElement;
+        target.setCustomValidity(target.name === "birthday"
+          ? (locale === "fr" ? "Saisissez une date de naissance valide, non future." : locale === "ar" ? "أدخل تاريخ ميلاد صحيحًا لا يتجاوز اليوم." : "Enter a valid date of birth no later than today.")
+          : (locale === "fr" ? "Ce champ est obligatoire." : locale === "ar" ? "هذا الحقل مطلوب." : "This field is required."));
+      } : undefined}
+      onInputCapture={isStudentForm ? event => (event.target as HTMLInputElement).setCustomValidity?.("") : undefined}
+      className={isStudentForm ? "flex min-h-0 flex-1 flex-col" : "flex flex-col gap-6"}>
       <div className={isStudentForm ? "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-6 sm:px-7" : "contents"}>
         <fieldset disabled={saving} className="min-w-0">
         {isStudentForm ? (
@@ -1021,6 +1057,16 @@ export default function CrudFormModal({
       <div className={isStudentForm ? "shrink-0 border-t border-slate-200 bg-slate-50/70 px-5 py-4 sm:px-7" : "mt-4 border-t border-[#dddddd] pt-6"}>
         {error && <p role="alert" className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
         <div className="flex flex-wrap items-center justify-end gap-3">
+        {isStudentForm && mode === "create" && registration && (
+          <p className="w-full text-sm text-slate-800">
+            {locale === "fr" ? "Frais d’inscription annuels" : locale === "ar" ? "معلوم التسجيل السنوي" : "Annual registration fee"}
+            {" "}<bdi>{registration.academicYear}</bdi>{" · "}
+            <strong><bdi>{new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(registration.amount)} TND</bdi></strong>
+            {" · "}{registration.dueNow
+              ? (locale === "fr" ? "Échéance automatique à la création, hors transport." : locale === "ar" ? "تُحتسب تلقائيًا عند التسجيل دون النقل." : "Charged automatically on creation, excluding transport.")
+              : (locale === "fr" ? "Échéance automatique à la rentrée, hors transport." : locale === "ar" ? "تُحتسب تلقائيًا عند بداية السنة دون النقل." : "Charged automatically at the start of school, excluding transport.")}
+          </p>
+        )}
         {isStudentForm && <p className="me-auto text-xs text-slate-500">{t.crud.studentProfile.requiredHint}</p>}
         <button
           type="button"

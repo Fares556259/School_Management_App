@@ -4,6 +4,7 @@ import { transitionContinuation, type Continuation } from "./continuation";
 import { normalizeEntityName } from "./entityResolution";
 import { paymentQuestionBody } from "./paymentDraft";
 import { schoolDate } from "./dataAccuracy";
+import { normalizeSpokenText } from "./semanticIntent";
 import { outputText } from "./outputLanguage";
 import { executeFreshSchoolRead } from "./schoolRead";
 import { buildWebReport, type WebReport } from "./webReports";
@@ -47,7 +48,7 @@ export async function previousWebRead(conversationId: string, context: ToolConte
       conversation: { status: "ACTIVE", adminId: context.adminId, admin: { schoolId: context.schoolId, status: "active" } } },
     select: { toolName: true, arguments: true, result: true },
   });
-  const result = row?.result as { scopeSchoolId?: string; studentId?: string; month?: number; year?: number } | null;
+  const result = row?.result as { scopeSchoolId?: string; studentId?: string; month?: number; year?: number; date?: string; hasMore?: boolean; records?: {studentId?: string}[] } | null;
   if (!row || result?.scopeSchoolId !== context.schoolId) return;
   const args = row.arguments as Record<string, unknown>;
   if (row.toolName === "get_classes" && state.operation?.name === "timetable_lookup") {
@@ -55,7 +56,12 @@ export async function previousWebRead(conversationId: string, context: ToolConte
     return { name: row.toolName, args, pickTimetable: typeof day === "string" ? { day } : {} };
   }
   if (row.toolName === "get_student_billing" && result.studentId !== state.studentId) return;
-  if (row.toolName === "get_payments") return { name: row.toolName, args: { ...args, month: result.month, year: result.year } };
+  if (row.toolName === "get_payments") {
+    const only = result.hasMore === false && result.records?.length === 1 ? result.records[0].studentId : undefined;
+    return { name: row.toolName, args: { ...args, month: result.month, year: result.year },
+      ...(only && only === state.studentId && { singleStudentId: only }) };
+  }
+  if (row.toolName === "get_attendance") return { name: row.toolName, args: { ...args, date: result.date } };
   return { name: row.toolName, args };
 }
 
@@ -76,6 +82,19 @@ export async function readWebTuition(studentId: string, conversationId: string, 
 }
 
 export async function webBillingTurn(message: string, conversationId: string, context: ToolContext, state: Continuation | null, previous?: WebRead) {
+  // "This family" refers to the outstanding line in the verified list. Verify
+  // that student's tuition for that period again, never infer a household total.
+  const follow = normalizeSpokenText(message).trim().replace(/[.?!؟\s]+$/u, "");
+  if (/^(?:et |w )?(?:combien (?:reste(?:-t-il)?|il reste)(?: a payer)? (?:pour|a) (?:cette famille|cet eleve)|(?:9adeh|kadeh) (?:b9a|mazel) (?:3lihom|3lih|lel famille)|قداش (?:بقى|مازال) عليهم)$/u.test(follow)) {
+    if (previous?.name === "get_payments" && previous.singleStudentId && state?.period &&
+        state.period === previous.args.year + "-" + String(previous.args.month).padStart(2, "0")) {
+      return readWebTuition(previous.singleStudentId, conversationId, context, state, state.period);
+    }
+    const reply = "De quel élève s’agit-il ? Précisez son nom complet pour vérifier le solde de scolarité.";
+    await prisma.aIMessage.create({ data: { conversationId, role: "assistant", content: reply } });
+    return { success: true as const, conversationId, message: reply, followUpSuggestions: [] };
+  }
+
   // A typed class reply to the name picker must narrow the original search,
   // never open an unfiltered roster or silently reset the requested month.
   const lookup = previous?.name === "get_students" && state?.operation?.name === "tuition_lookup"

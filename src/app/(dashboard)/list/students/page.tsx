@@ -14,6 +14,7 @@ import PaymentTimeline from "@/components/PaymentTimeline";
 import { getMonthKey, MONTHS } from "@/lib/dateUtils";
 import MonthPaymentSummary from "@/components/MonthPaymentSummary";
 import StudentListClient from "./StudentListClient";
+import { annualRegistrationPreview } from "@/lib/studentCharges";
 import { getSchoolId } from "@/lib/school";
 import { getCachedTenantData } from "@/lib/cache";
 
@@ -249,7 +250,15 @@ const StudentListPage = async (
     return (a.name || "").localeCompare(b.name || "");
   });
 
+  // A cached form lookup can be an hour old. Read the charge settings afresh before showing a fee.
+  const registration = role === "admin"
+    ? annualRegistrationPreview(await prisma.institution.findUnique({
+        where: { schoolId },
+        select: { academicYear: true, yearStart: true, halfBoundaryMonths: true, registrationFeeEnabled: true, registrationFee: true },
+      }))
+    : null;
   const studentRelatedData = {
+    registration,
     parentId: safeParents.map((p) => ({
       value: p.id,
       label: `${p.name} ${p.surname}`,

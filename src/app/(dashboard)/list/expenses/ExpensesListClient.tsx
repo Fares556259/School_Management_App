@@ -13,6 +13,7 @@ import { Receipt, Calendar, Info } from "lucide-react";
 import { ProofViewerButton } from "@/components/ProofViewerModal";
 import FinanceDetailsModal from "@/components/FinanceDetailsModal";
 import { useLanguage } from "@/lib/translations/LanguageContext";
+import { ledgerMonth } from "@/lib/dashboardFinance";
 import { MONTHS, getSchoolYearMonths, getMonthKey } from "@/lib/dateUtils";
 
 interface ExpensesListClientProps {
@@ -169,7 +170,7 @@ export default function ExpensesListClient({
       <td className="p-4 hidden md:table-cell whitespace-nowrap">
         <div className="flex items-center gap-2 text-slate-500 text-sm font-medium">
           <Calendar className="w-3.5 h-3.5 opacity-70 shrink-0" />
-          {new Date(item.date).toLocaleDateString(locale === "ar" ? "ar-EG-u-nu-latn" : locale === "fr" ? "fr-FR" : "en-US", { year: 'numeric', month: 'short', day: 'numeric' })}
+          {new Date(item.date).toLocaleDateString(locale === "ar" ? "ar-EG-u-nu-latn" : locale === "fr" ? "fr-FR" : "en-US", { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Africa/Tunis' })}
         </div>
       </td>
       <td className="p-4">
@@ -208,8 +209,7 @@ export default function ExpensesListClient({
   });
 
   // 2. Compute stats from baseFilteredData
-  let targetMonth = new Date().getMonth();
-  let targetYear = new Date().getFullYear();
+  let { monthIndex: targetMonth, year: targetYear } = ledgerMonth();
   if (clientMonthKey) {
     const [mName, yStr] = clientMonthKey.split(" ");
     targetMonth = MONTHS.indexOf(mName);
@@ -221,9 +221,7 @@ export default function ExpensesListClient({
   let ytdTotal = 0;
 
   baseFilteredData.forEach((expense: any) => {
-    const d = new Date(expense.date);
-    const m = d.getMonth();
-    const y = d.getFullYear();
+    const { monthIndex: m, year: y } = ledgerMonth(expense.date);
     
     if (y === targetYear) {
       ytdTotal += expense.amount;
@@ -240,8 +238,8 @@ export default function ExpensesListClient({
   // 3. Table data filter (additionally filter by Month)
   const tableData = baseFilteredData.filter((item: any) => {
     if (!clientMonthKey) return true;
-    const d = new Date(item.date);
-    return d.getMonth() === targetMonth && d.getFullYear() === targetYear;
+    const { monthIndex, year } = ledgerMonth(item.date);
+    return monthIndex === targetMonth && year === targetYear;
   });
 
   const ITEM_PER_PAGE = 10;

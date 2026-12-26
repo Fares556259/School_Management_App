@@ -92,23 +92,41 @@ export function chargeCalendar(
   };
 }
 
+export function annualRegistrationPreview(config: {
+  academicYear: string;
+  yearStart: Date;
+  halfBoundaryMonths: boolean;
+  registrationFeeEnabled: boolean;
+  registrationFee: number;
+} | null, now = new Date()) {
+  if (!config?.registrationFeeEnabled) return null;
+  const { academicYear, start } = chargeCalendar(config, now);
+  return { academicYear, amount: config.registrationFee, start, dueNow: now >= start };
+}
+
 /** Idempotent, school-scoped billing. Existing charges and receipts are immutable here. */
 export async function ensureAnnualRegistration(
   schoolId: string,
   studentId: string,
   now = new Date(),
+  db: Prisma.TransactionClient = prisma,
+  reviewed?: ReturnType<typeof annualRegistrationPreview>,
 ) {
   const [config, student] = await Promise.all([
-    prisma.institution.findUnique({ where: { schoolId } }),
-    prisma.student.findFirst({
+    db.institution.findUnique({ where: { schoolId } }),
+    db.student.findFirst({
       where: { id: studentId, schoolId },
       select: { id: true, createdAt: true },
     }),
   ]);
-  if (!config?.registrationFeeEnabled || !student) return;
-  const calendar = chargeCalendar(config, now);
-  if (now < calendar.start) return;
-  await prisma.studentCharge.createMany({
+  const calendar = annualRegistrationPreview(config, now);
+  if (reviewed !== undefined && (calendar?.amount !== reviewed?.amount ||
+      calendar?.academicYear !== reviewed?.academicYear || calendar?.dueNow !== reviewed?.dueNow ||
+      calendar?.start.toISOString() !== reviewed?.start.toISOString())) {
+    throw new Error("Frais d’inscription modifiés. Actualisez la page avant de créer l’élève.");
+  }
+  if (!calendar?.dueNow || !student) return;
+  await db.studentCharge.createMany({
     data: [
       {
         schoolId,
@@ -116,7 +134,7 @@ export async function ensureAnnualRegistration(
         kind: "REGISTRATION",
         period: calendar.academicYear,
         academicYear: calendar.academicYear,
-        amount: config.registrationFee,
+        amount: calendar.amount,
         dueDate:
           student.createdAt > calendar.start
             ? student.createdAt

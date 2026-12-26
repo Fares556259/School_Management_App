@@ -36,6 +36,9 @@ const decisionSchema = z.object({
   action: z.enum(['confirm', 'cancel']),
   language: z.enum(['fr', 'en', 'ar']).optional(),
   updatedArgs: z.union([
+    z.object({ name: z.string().trim().min(1).max(100), surname: z.string().trim().min(1).max(100),
+      phone: z.string().trim().min(1).max(40), address: z.string().trim().max(250) }).strict(),
+    z.object({ address: z.string().trim().min(1).max(250) }).strict(),
     z.object({ date: z.string().date(), status: z.enum(['ABSENT','LATE','PRESENT']), note: z.string().trim().max(200) }).strict(),
     z.object({
       name: z.string().trim().min(1).max(100), surname: z.string().trim().min(1).max(100),

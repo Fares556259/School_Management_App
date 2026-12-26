@@ -51,6 +51,10 @@ async function main(){
   assert.equal((await collected.json()).finalStatus,'PAID');
   assert.deepEqual(writeOrder,['payment','income']);
   replace(prisma.expense,'create',async({data}:any)=>{assert.equal(data.schoolId,'school-a');assert.equal(data.amount,20);return {id:61};});
+  for(const amount of [-1,0,'','-1','1.0005','2,00,1','1e3',false]){
+    const rejected=await POST(req('',{action:'record_expense',title:'Test',amount}));
+    assert.equal(rejected.status,400);
+  }
   const expense = await POST(req('',{action:'record_expense',title:'Test',amount:20}));
   assert.equal((await expense.json()).expenseId,61);
   console.log('Cash: 130 students, full ledger totals beyond 50-row preview, zero fees/salaries, period validation, tenant scope and no-store.');

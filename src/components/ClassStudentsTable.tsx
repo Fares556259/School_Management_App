@@ -52,7 +52,7 @@ export default function ClassStudentsTable({
   role,
   isModal = false,
 }: ClassStudentsTableProps) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -77,7 +77,7 @@ export default function ClassStudentsTable({
     if (!dateVal) return "—";
     try {
       const d = new Date(dateVal);
-      return new Intl.DateTimeFormat("en-GB").format(d);
+      return new Intl.DateTimeFormat(locale === "ar" ? "ar-TN" : locale === "fr" ? "fr-FR" : "en-GB", { timeZone: "UTC" }).format(d);
     } catch {
       return "-";
     }
@@ -261,7 +261,7 @@ export default function ClassStudentsTable({
             <div className="flex flex-col leading-none">
               <span className="text-[12px] font-medium text-[#41454d] uppercase tracking-wide mb-1.5">{t.classStudents.gradeLevel}</span>
               <span className="text-[18px] font-normal text-[#181d26]">
-                {activeClass.level?.level !== undefined ? (activeClass.level.level === 0 ? "Préscolaire" : `${t.classStudents.classLevel} ${activeClass.level.level}`) : "-"}
+                {activeClass.level?.level !== undefined ? (activeClass.level.level === 0 ? (locale === "fr" ? "Préscolaire" : locale === "ar" ? "تحضيري" : "Preschool") : `${t.classStudents.classLevel} ${activeClass.level.level}`) : "-"}
               </span>
             </div>
           </div>
@@ -316,7 +316,7 @@ export default function ClassStudentsTable({
                   onClick={() => setSelectedIds([])}
                   className="flex-1 sm:flex-none px-4 py-2 hover:bg-white/10 text-slate-300 hover:text-white rounded-[8px] text-[13px] font-medium transition-all"
                 >
-                  Clear Selection
+                  {t.classStudents.clearSelection}
                 </button>
                 {role === "admin" && (
                   <button
@@ -333,8 +333,8 @@ export default function ClassStudentsTable({
                   </button>
                 )}
               </div>
-              <p className="text-[12px] text-slate-400 w-full sm:w-auto text-center sm:text-left">
-                Students will remain in the system — only removed from this class.
+              <p className="text-[12px] text-slate-400 w-full sm:w-auto text-center sm:text-start">
+                {t.classStudents.unenrollNote}
               </p>
             </motion.div>
           )}
@@ -347,10 +347,10 @@ export default function ClassStudentsTable({
           <div className="px-6 py-5 md:px-8 md:py-6 border-b border-[#dddddd] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
             <div>
               <h2 className="text-[24px] font-normal text-[#181d26] tracking-tight leading-none mb-2">
-                Students Information
+                {t.classStudents.studentsInfo}
               </h2>
               <p className="text-[#41454d] text-[14px] font-normal">
-                Manage all student details and enrollments for this class.
+                {t.classStudents.studentsInfoDesc}
               </p>
             </div>
 
@@ -358,7 +358,7 @@ export default function ClassStudentsTable({
             <div className="flex flex-col sm:flex-row items-center gap-3 w-full lg:w-auto">
               {/* Search */}
               <div className="relative w-full sm:w-72">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#41454d]" size={16} />
+                <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 text-[#41454d]" size={16} />
                 <input
                   type="text"
                   placeholder={t.classStudents.searchPlaceholder}
@@ -367,7 +367,7 @@ export default function ClassStudentsTable({
                     setSearch(e.target.value);
                     setCurrentPage(1);
                   }}
-                  className="w-full bg-white border border-[#dddddd] rounded-[8px] pl-10 pr-4 py-2.5 text-[13px] font-medium text-[#181d26] placeholder-[#41454d]/60 focus:outline-none focus:border-[#1b61c9] focus:ring-1 focus:ring-[#1b61c9] transition-all shadow-sm"
+                  className="w-full bg-white border border-[#dddddd] rounded-[8px] ps-10 pe-4 py-2.5 text-[13px] font-medium text-[#181d26] placeholder-[#41454d]/60 focus:outline-none focus:border-[#1b61c9] focus:ring-1 focus:ring-[#1b61c9] transition-all shadow-sm"
                 />
               </div>
             </div>
@@ -375,7 +375,7 @@ export default function ClassStudentsTable({
 
           {/* TABLE SCROLL AREA */}
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[900px]">
+            <table className="w-full text-start border-collapse min-w-[900px]">
               <thead>
                 <tr className="border-b border-[#dddddd] text-[13px] font-medium text-[#41454d] bg-slate-50">
                   <th className="py-4 px-6 text-center w-16 select-none">
@@ -393,7 +393,7 @@ export default function ClassStudentsTable({
                   <th className="py-4 px-6 font-medium">{t.classStudents.address}</th>
                   <th className="py-4 px-6 font-medium">{t.classStudents.dob}</th>
                   <th className="py-4 px-6 font-medium">{t.classStudents.phone}</th>
-                  {role === "admin" && <th className="py-4 px-6 text-right w-28 font-medium">{t.classStudents.action}</th>}
+                  {role === "admin" && <th className="py-4 px-6 text-end w-28 font-medium">{t.classStudents.action}</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#dddddd]">
@@ -476,7 +476,7 @@ export default function ClassStudentsTable({
 
                       {/* Actions */}
                       {role === "admin" && (
-                        <td className="py-4 px-6 text-right">
+                        <td className="py-4 px-6 text-end">
                           <div className="flex items-center justify-end gap-2.5 opacity-80 group-hover:opacity-100 transition-opacity">
                             {/* High-Fidelity view student details modal */}
                             <StudentDetailsModal
@@ -488,7 +488,7 @@ export default function ClassStudentsTable({
                             <button
                               onClick={() => handleSingleRemove(student.id, `${student.name} ${student.surname}`)}
                               className="w-8 h-8 flex items-center justify-center rounded-full bg-white border border-[#dddddd] text-rose-500 hover:bg-rose-50 hover:border-rose-200 transition-colors"
-                              title="Unenroll from this class (student stays in the system)"
+                              title={t.classStudents.unenrollFromClass}
                             >
                               <X size={14} strokeWidth={2.5} />
                             </button>
@@ -509,12 +509,12 @@ export default function ClassStudentsTable({
                         </div>
                         <div>
                           <h3 className="text-sm font-black text-slate-700 uppercase tracking-wider mb-1">
-                            No Students Found
+                            {t.classStudents.noStudentsTitle}
                           </h3>
                           <p className="text-xs font-semibold text-slate-400 max-w-xs mx-auto">
                             {search 
-                              ? "Try adjusting your search filters to find enrolled students."
-                              : "Click '+ Add Students' at the top right to assign existing students to this class."}
+                              ? (locale === "fr" ? "Essayez une autre recherche." : locale === "ar" ? "غيّر كلمات البحث." : "Try a different search.")
+                              : t.classStudents.noStudentsDesc}
                           </p>
                         </div>
                         {role === "admin" && !search && (
@@ -595,7 +595,7 @@ export default function ClassStudentsTable({
               {/* Page size options */}
               <div className="flex items-center gap-3">
                 <span className="text-[13px] font-medium text-[#41454d]">
-                  Showing {(safeCurrentPage - 1) * pageSize + 1} to {Math.min(safeCurrentPage * pageSize, totalItems)} of {totalItems} items
+                  <bdi>{(safeCurrentPage - 1) * pageSize + 1}–{Math.min(safeCurrentPage * pageSize, totalItems)} / {totalItems}</bdi> {t.classStudents.studentsText}
                 </span>
 
                 <select
@@ -606,10 +606,10 @@ export default function ClassStudentsTable({
                   }}
                   className="bg-white border border-[#dddddd] text-[#181d26] rounded-[8px] px-3 py-1.5 text-[13px] font-medium focus:outline-none focus:border-[#181d26] cursor-pointer"
                 >
-                  <option value={5}>5 / page</option>
-                  <option value={10}>10 / page</option>
-                  <option value={20}>20 / page</option>
-                  <option value={50}>50 / page</option>
+                  <option value={5}>5 / {locale === "ar" ? "صفحة" : "page"}</option>
+                  <option value={10}>10 / {locale === "ar" ? "صفحة" : "page"}</option>
+                  <option value={20}>20 / {locale === "ar" ? "صفحة" : "page"}</option>
+                  <option value={50}>50 / {locale === "ar" ? "صفحة" : "page"}</option>
                 </select>
               </div>
 
@@ -627,7 +627,7 @@ export default function ClassStudentsTable({
         onConfirm={confirmModal.onConfirm}
         onClose={() => setConfirmModal((prev) => ({ ...prev, isOpen: false }))}
         isPending={isPending}
-        confirmText="Remove"
+        confirmText={t.classStudents.unenrollFromClass}
         variant="danger"
       />
     </div>

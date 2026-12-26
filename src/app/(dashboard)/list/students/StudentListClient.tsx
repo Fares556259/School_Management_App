@@ -109,8 +109,8 @@ export default function StudentListClient({
 
   const classList = [
     { id: "unassigned", name: locale === 'ar' ? 'غير موزع على قسم' : (t.students?.noClass || 'Non classé') },
-    ...(relatedData?.classId || []).map((c: any) => ({
-      id: c.value === "null" ? "null" : parseInt(c.value, 10),
+    ...(relatedData?.classId || []).filter((c: any) => c.value !== "null").map((c: any) => ({
+      id: parseInt(c.value, 10),
       name: c.label,
     }))
   ];
@@ -319,7 +319,7 @@ export default function StudentListClient({
           <div className="flex items-center gap-2">
             <StudentDetailsModal 
               student={item} 
-              className={item.class?.name ?? "No class"} 
+              className={item.class?.name ?? t.students.noClass}
               schoolName={relatedData?.schoolName || "SnapSchool"}
               adminName={relatedData?.adminName || "Administration"}
             />
@@ -474,7 +474,7 @@ export default function StudentListClient({
                 <Share2 size={15} className="text-emerald-600 group-hover:scale-110 transition-transform" />
                 <span>{locale === 'ar' ? 'تحميل التطبيق' : locale === 'fr' ? 'Télécharger l’app' : 'Download app'}</span>
               </button>
-              <CrudFormModal entity="student" mode="create" relatedData={relatedData} />
+              <CrudFormModal entity="student" mode="create" relatedData={relatedData} registration={relatedData.registration} />
             </div>
           )}
         </div>

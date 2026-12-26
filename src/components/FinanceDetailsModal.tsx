@@ -5,6 +5,7 @@ import { Eye, X, Receipt, Calendar, Tag, FileText, DollarSign, Image as ImageIco
 import { motion, AnimatePresence } from "framer-motion";
 import Image from "next/image";
 import { ProofViewerModal, ProofViewerButton } from "@/components/ProofViewerModal";
+import { incomeCategoryLabel } from "@/lib/incomeCategories";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 
 interface FinanceDetailsModalProps {
@@ -43,9 +44,11 @@ export default function FinanceDetailsModal({ type, item }: FinanceDetailsModalP
     ? (t.crud as any)?.incomeDetails || (locale === "ar" ? "تفاصيل الدخل" : locale === "fr" ? "Détails du revenu" : "Income Details")
     : (t.crud as any)?.expenseDetails || (locale === "ar" ? "تفاصيل المصروف" : locale === "fr" ? "Détails de la dépense" : "Expense Details");
 
+  const categoryLabel = isIncome ? incomeCategoryLabel(item.category, t, locale)
+    : t.categories[item.category.toUpperCase() as keyof typeof t.categories] || item.category;
   const formattedDate = new Date(item.date).toLocaleDateString(
     locale === "ar" ? "ar-EG-u-nu-latn" : locale === "fr" ? "fr-FR" : "en-US",
-    { year: "numeric", month: "long", day: "numeric" }
+    { year: "numeric", month: "long", day: "numeric", timeZone: "Africa/Tunis" }
   );
 
   return (
@@ -115,7 +118,7 @@ export default function FinanceDetailsModal({ type, item }: FinanceDetailsModalP
                 </div>
 
                 <span className={`inline-block px-3 py-1.5 rounded-lg text-xs font-bold border uppercase tracking-wider ${getCategoryColor(item.category)}`}>
-                  {t.categories[item.category.toUpperCase() as keyof typeof t.categories] || item.category}
+                  {categoryLabel}
                 </span>
               </div>
 
@@ -155,7 +158,7 @@ export default function FinanceDetailsModal({ type, item }: FinanceDetailsModalP
                         {t.crud.fields["Category"] || "Category"}
                       </span>
                       <span className="text-sm font-medium text-slate-700">
-                        {t.categories[item.category.toUpperCase() as keyof typeof t.categories] || item.category}
+                        {categoryLabel}
                       </span>
                     </div>
                   </div>
