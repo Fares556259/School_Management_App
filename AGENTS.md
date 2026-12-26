@@ -160,4 +160,4 @@ These instructions govern this web repository. They do not automatically update 
 
 2026-12-26 — [Hnia conversation fixes](docs/agents/change-log.md) cover Derja payment filters, class-first recovery, parent and enrollment previews, and safe web Markdown. Verified with synthetic data only.
 
-2026-12-26 — [Offline CI](docs/agents/change-log.md) uses the TypeScript runner with loopback Prisma URLs scoped to the unit step. Check Actions and both Vercel aliases for release status.
+2026-12-26 — [Web CI](docs/agents/change-log.md) uses separate loopback settings for the offline TypeScript tests and the application build. Vercel builds from source with its project settings. Check Actions and both aliases for release status.

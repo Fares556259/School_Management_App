@@ -162,4 +162,4 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 
 2026-12-26 — Branch `hnia/conversation-regressions-20261226` uses the last verified class payment read for French and Tunisian Latin filters. A fully scoped request can recover independently after a failed lookup. Parent drafts need a first name, surname and phone. Child linkage is separate. Enrollment previews keep supplied birth dates and sex. Web replies preserve fenced code and wrap at narrow widths. The checks use synthetic records and a mocked or disabled provider.
 
-2026-12-26 — Web CI runs `npm run test:unit` with loopback URLs so Prisma can initialize without database access. Database integrations and Chromium tests remain separate. See the [change log](change-log.md) for validation.
+2026-12-26 — Web CI runs `npm run test:unit` and `npm run build` with isolated, step-specific settings. Vercel does its own build. Database integrations and Chromium tests remain separate. See the [change log](change-log.md) for validation.

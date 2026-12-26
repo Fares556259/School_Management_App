@@ -42,8 +42,9 @@ jobs:
 
       - name: Build application
         run: npm run build
+        # CI only validates the build. Vercel builds separately with project settings.
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DIRECT_URL: ${{ secrets.DIRECT_URL }}
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          DATABASE_URL: postgresql://127.0.0.1:1/snapschool_ci_build
+          DIRECT_URL: postgresql://127.0.0.1:1/snapschool_ci_build
+          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:1
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-only-no-access

@@ -456,3 +456,9 @@ Backend accuracy and confirmation checks, 87 offline scenarios, 115 mobile tests
 - [GitHub Actions run 60](https://github.com/Fares556259/School_Management_App/actions/runs/51988121587) failed in 38 test files because Prisma received an undefined datasource at import. The release stopped before production staging.
 - In `.github/workflows/ci.yml`, only the unit step now sets both database URLs to a credential-free loopback endpoint on port 1. The runner, tests and build environment are unchanged.
 - Verified the resolved Prisma host and ran the same command in a clean copy with network access denied. All 157 tests passed with none skipped. No database or credential changes. Verify the next Node 22 run before staging.
+
+## 2026-12-26 — Isolate the GitHub application build
+
+- [Run 61](https://github.com/Fares556259/School_Management_App/actions/runs/51988847897) passed all 157 tests and failed during page data collection. Varying one synthetic setting at a time reproduced the invalid URL in the compiled absence-alert module only with a malformed Prisma database URL.
+- Only the build environment in `.github/workflows/ci.yml` changed. It uses loopback Prisma and Supabase endpoints and a non-secret test key. No CI output is deployed.
+- With network disabled, 157 tests and 88 mocked Hnia cases passed. The report-card font needs network access. The standard build with font access generated all 72 static pages and included the absence-alert and Hnia routes. No credentials, security settings or database records changed. Verify the full workflow and Vercel deployment separately.
