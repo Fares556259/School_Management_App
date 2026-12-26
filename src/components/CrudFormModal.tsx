@@ -95,7 +95,6 @@ const entityFields: Record<EntityType, FieldDef[]> = {
   parent: [
     { name: "name", label: "First Name", type: "text", required: true },
     { name: "surname", label: "Last Name", type: "text", required: true },
-    { name: "sex", label: "Sex", type: "select", required: true, options: [{ value: "MALE", label: "Father / Male" }, { value: "FEMALE", label: "Mother / Female" }] },
     { name: "phone", label: "Phone", type: "text", required: true },
     { name: "address", label: "Address", type: "text", required: false },
     { name: "img", label: "Profile Photo", type: "image" },
@@ -549,12 +548,7 @@ export default function CrudFormModal({
         <select
           id={`${formId}-${f.name}`}
           name={f.name}
-          defaultValue={
-            data?.[f.name] ||
-            (entity === "parent" && f.name === "sex"
-              ? (data?.img?.includes("female") ? "FEMALE" : "MALE")
-              : "")
-          }
+          defaultValue={data?.[f.name] ?? ""}
           required={f.required}
           className="w-full border border-[#dddddd] rounded-[6px] px-4 py-2.5 text-[14px] font-normal text-[#181d26] bg-white h-[44px] focus:outline-none focus:border-[#458fff] focus:ring-1 focus:ring-[#458fff] transition-colors shadow-sm"
         >

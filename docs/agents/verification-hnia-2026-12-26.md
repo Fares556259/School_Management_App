@@ -175,3 +175,12 @@ Les 82 fichiers de code et de test ci-dessous sont relatifs à SnapSchool_Web. L
 - `docs/agents/current-state.md`
 - `docs/agents/feature-map.md`
 - `docs/agents/verification-hnia-2026-12-26.md`
+
+## Complément du 26 décembre — Vérification avant publication
+
+Les résultats ci-dessus correspondent à la première revue. Le contrôle suivant a utilisé une base synthétique distincte et aucun modèle distant. Les 94 tests hors ligne, 8 tests PostgreSQL, 87 scénarios de fiabilité et 4 contrôles d’import ont réussi. Trois scripts Chromium ont vérifié les cartes, la liste des élèves, le planning et le graphique. Le typage, le lint et la compilation Next.js ont réussi avec des avertissements.
+
+- La date de naissance et le sexe explicite restent séparés pendant la saisie, la correction et la confirmation. Le test relit le dossier enregistré. Une date invalide bloque la création.
+- La table des parents ne stocke pas de sexe. Le formulaire déduisait une valeur de la photo. Les champs obligatoires restent le prénom, le nom et le téléphone. La photo reste facultative.
+- Les deux séances de 50 et 75 minutes donnent 2 h 05 min. Le contrôle du graphique vérifie les jours de Tunis au changement d’année et les totaux de 35,679 DT de recettes, 9,356 DT de dépenses et 26,323 DT de solde.
+- Ces essais ne valident ni un compte Horizon connecté en production, ni les réponses d’un modèle réel. La publication se vérifie séparément dans Vercel.

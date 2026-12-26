@@ -851,6 +851,14 @@ export const deleteStaff = async (id: string) => {
 };
 
 // ===================== PARENT =====================
+// Parent has no sex column. Legacy callers can explicitly choose an avatar,
+// but no choice must leave the image unset.
+function parentAvatar(sex?: string) {
+  if (sex === "FEMALE") return "/avatars/parent_female.jpg";
+  if (sex === "MALE") return "/avatars/parent_male.jpg";
+  return null;
+}
+
 export const createParent = async (data: {
   username?: string;
   name: string;
@@ -893,7 +901,7 @@ export const createParent = async (data: {
     const finalUsername = data.username || 
       `${data.name.toLowerCase()}.${data.surname.toLowerCase()}.${cleanPhone.slice(-4)}`;
 
-    const defaultImg = data.sex === "FEMALE" ? "/avatars/parent_female.jpg" : "/avatars/parent_male.jpg";
+    const defaultImg = parentAvatar(data.sex);
 
     await prisma.parent.create({
       data: {
@@ -965,8 +973,9 @@ export const updateParent = async (
       restData.phone = cleanPhone;
     }
 
-    if (sex && (!restData.img || restData.img.startsWith("/avatars/parent_"))) {
-      restData.img = sex === "FEMALE" ? "/avatars/parent_female.jpg" : "/avatars/parent_male.jpg";
+    const chosenAvatar = parentAvatar(sex);
+    if (chosenAvatar && (!restData.img || restData.img.startsWith("/avatars/parent_"))) {
+      restData.img = chosenAvatar;
     }
 
     await prisma.parent.update({ where: { id, schoolId }, data: restData });
@@ -1791,7 +1800,7 @@ export const enrollFamily = async (parentData: any, children: any[]) => {
         throw new Error("Ce numéro de téléphone existe déjà dans le système.");
       }
 
-      const parentDefaultImg = parentData.sex === "FEMALE" ? "/avatars/parent_female.jpg" : "/avatars/parent_male.jpg";
+      const parentDefaultImg = parentAvatar(parentData.sex);
 
       if (!parent) {
         // Generate a clean username if not provided
@@ -1812,7 +1821,7 @@ export const enrollFamily = async (parentData: any, children: any[]) => {
         });
       } else {
         // If parent already exists in this school but doesn't have an img, or has a default avatar
-        if (!parent.img || parent.img.startsWith("/avatars/parent_")) {
+        if ((parentData.img || parentDefaultImg) && (!parent.img || parent.img.startsWith("/avatars/parent_"))) {
           await tx.parent.update({
             where: { id: parent.id },
             data: { img: parentData.img || parentDefaultImg }

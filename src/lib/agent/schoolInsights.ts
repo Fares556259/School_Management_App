@@ -16,27 +16,7 @@ export function classCounts<T extends { studentCount: number }>(classes: T[], un
   };
 }
 
-// TimetableSlot stores local wall times (HH:mm), not instants. Never use Lesson
-// date placeholders or a default slot duration to fill in missing times.
-export function scheduleMinutes(slots: readonly { startTime: string; endTime: string }[]) {
-  if (!slots.length) return;
-  const clock = (value: string) => {
-    const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value);
-    return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
-  };
-  let total = 0;
-  for (const row of slots) {
-    const duration = clock(row.endTime) - clock(row.startTime);
-    if (!(duration > 0)) return;
-    total += duration;
-  }
-  return total;
-}
-
-export function durationLabel(minutes?: number) {
-  return minutes == null ? "Durée non vérifiable" :
-    [minutes >= 60 && Math.floor(minutes / 60) + " h", minutes % 60 && minutes % 60 + " min"].filter(Boolean).join(" ");
-}
+export { durationLabel, scheduleMinutes } from "../timetableDuration";
 
 export function subjectMatches(name: string | undefined, requested: string) {
   const value = normalizeSpokenText(name || "").trim();

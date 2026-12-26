@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ambiguousRead, schoolFollowup as read, tuitionPeriod } from '../lib/agent/webReadQueries';
+import { classScheduleSummary } from '../lib/timetableDuration';
 import { classCounts, durationLabel, payrollRequest, scheduleMinutes, subjectMatches } from '../lib/agent/schoolInsights';
 import { buildWebReport } from '../lib/agent/webReports';
 import { calendarDay } from '../lib/agent/schoolCalendar';
 import { getExactSchoolRead } from '../lib/agent/schoolRead';
+
+test('weekly grid and Hnia use 125 minutes even when both duration fields default to 120', () => {
+  const first = { day: 'MONDAY', slotNumber: 1, startTime: '08:00', endTime: '08:50', duration: 120 };
+  const second = { ...first, slotNumber: 2, startTime: '09:30', endTime: '10:45' };
+  const summary = classScheduleSummary([first, second]);
+  assert.deepEqual(summary, { sessions: 2, minutes: 125 });
+  assert.equal(durationLabel(summary.minutes), '2 h 05 min');
+  assert.deepEqual(classScheduleSummary([first, second, {...first, endTime: '08:30'}]), summary);
+  assert.equal(classScheduleSummary([first, {...first, day: 'TUESDAY'}]).minutes, 100);
+  assert.equal(classScheduleSummary([{...first, endTime: '08:00'}]).minutes, undefined);
+});
 
 test('FR and derja payment refinements preserve status, month, year and match explicit requests', () => {
   for (const [start, follow, explicit] of [

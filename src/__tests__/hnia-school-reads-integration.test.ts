@@ -125,7 +125,7 @@ test('Hnia web reads use verified per-conversation school data without a model o
   await teacher('Mina');
   assert.match((await fresh(time)).message, /Plusieurs enseignants/);
   const hours = await fresh("Combien d'heures de cours la 1A a-t-elle dans la semaine ?");
-  assert.equal(hours.webReport?.highlight, '2 h 5 min');
+  assert.equal(hours.webReport?.highlight, '2 h 05 min');
   const monday = await fresh('Planning 1A lundi');
   assert.equal(monday.webReport?.rows.length, 2);
   const elsewhere = await reply(monday.conversationId, 'Et seulement en 2A ?');

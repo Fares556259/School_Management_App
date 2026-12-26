@@ -99,3 +99,5 @@ Hnia enrollment follow-ups (2026-12-26) — src/lib/agent/enrollmentDraft.ts par
 - For school-day aggregates and manual finance, see `src/lib/dashboardFinance.ts`, `dashboardTrendQuery.ts`, `expenseAmount.ts`, `incomeCategories.ts` and `auditAmount.ts`.
 - For profiles, fees, visibility and attachments, see `src/lib/crudActions.ts`, `studentCharges.ts`, `teacherDirectory.ts`, `noticeScope.ts` and `attachment.ts`. See the [full path list and tests](verification-hnia-2026-12-26.md).
 - `vercel.json` excludes only `hnia/school-workflows-20261226` from Git deployments for this review.
+- Student field collection lives in `src/lib/agent/schoolActionDraft.ts`. Parent form and avatar behavior live in `src/components/CrudFormModal.tsx`, `src/lib/avatar.ts` and `src/lib/crudActions.ts`. The Parent model has no sex column.
+- `src/lib/timetableDuration.ts` supplies actual elapsed minutes for the timetable grid and agent tools. Run `node --import tsx src/__tests__/school-summaries.browser.ts` for offline planning header and dashboard tooltip coverage. Pair it with `dashboard-finance-integration.test.ts` against an isolated local test database.

@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
-import { scheduleMinutes, subjectMatches } from "@/lib/agent/schoolInsights";
+import { classScheduleSummary, scheduleMinutes, slotMinutes } from "@/lib/timetableDuration";
+import { subjectMatches } from "@/lib/agent/schoolInsights";
 import { normalizeEntityName } from "@/lib/agent/entityResolution";
 import { calendarDay } from "@/lib/agent/schoolCalendar";
 import { Day } from "@prisma/client";
@@ -135,7 +136,7 @@ export async function getClassTimetableTool(
     where: { classId: targetClass.id, schoolId: context.schoolId },
     orderBy: [{ day: 'asc' }, { slotNumber: 'asc' }, { groupId: 'asc' }],
     select: {
-      day: true, startTime: true, endTime: true, isDraft: true, groupId: true,
+      day: true, slotNumber: true, startTime: true, endTime: true, isDraft: true, groupId: true,
       subject: { select: { name: true, schoolId: true } },
       teacher: { select: { id: true, name: true, surname: true, schoolId: true } },
       room: { select: { name: true, schoolId: true } },
@@ -162,6 +163,7 @@ export async function getClassTimetableTool(
     (!day || DAY_LABELS[slot.day].toLowerCase() === day) &&
     (!teacherId || slot.teacher?.id === teacherId) &&
     (!args.subjectName || (slot.subject?.schoolId === context.schoolId && subjectMatches(slot.subject.name, args.subjectName))));
+  const summary = classScheduleSummary(slots);
   const enrolled = args.includeEnrollment ? await prisma.student.count({
     where: { schoolId: context.schoolId, classId: targetClass.id },
   }) : undefined;
@@ -171,10 +173,10 @@ export async function getClassTimetableTool(
     classId: targetClass.id,
     isDraft,
     ...(day && { selectedDay: day }),
-    totalSessions: slots.length,
+    totalSessions: summary.sessions,
     hasTimetable: version.length > 0,
     ...(args.includeEnrollment && { enrolled }),
-    ...(args.includeDuration && { minutes: scheduleMinutes(slots) }),
+    ...(args.includeDuration && { minutes: summary.minutes }),
     schedule: slots.map((s) => ({
       isDraft: s.isDraft,
       day: DAY_LABELS[s.day],
@@ -437,8 +439,7 @@ export async function getTeacherTimetableTool(
     },
   });
 
-  const totalDurationMinutes = slots.reduce((acc, s) => acc + (s.duration || 120), 0);
-  const totalHours = Math.round((totalDurationMinutes / 60) * 10) / 10;
+  const totalDurationMinutes = slots.length ? scheduleMinutes(slots) : 0;
 
   return {
     found: true,
@@ -446,12 +447,13 @@ export async function getTeacherTimetableTool(
     phone: teacher.phone || "Non renseigné",
     filterDay: args.day || "Toute la semaine",
     totalSessions: slots.length,
-    totalWeeklyHours: totalHours,
+    totalWeeklyMinutes: totalDurationMinutes,
+    totalWeeklyHours: totalDurationMinutes == null ? undefined : totalDurationMinutes / 60,
     schedule: slots.map((s) => ({
       slotId: s.id,
       day: DAY_LABELS[s.day] || s.day,
       time: `${s.startTime} - ${s.endTime}`,
-      duration: `${s.duration || 120} min`,
+      duration: slotMinutes(s) == null ? undefined : `${slotMinutes(s)} min`,
       className: s.class?.name || "Non assigné",
       subject: s.subject?.name || "Non assigné",
       room: s.room?.name || null,

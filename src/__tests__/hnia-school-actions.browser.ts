@@ -7,7 +7,7 @@ import { parseSchoolDraft } from '../lib/agent/schoolActionDraft';
 import { buildActionCardMetadata } from '../lib/agent/actionCards';
 
 async function exerciseEditor() {
-  const draft = parseSchoolDraft('Ajoute un élève de test synthétique : prénom QAÉlève, nom HniaTest, sexe garçon, né le 01/01/2018, classe 1A, parent QA HniaTest. Ne contacte personne. Montre le récapitulatif avant toute création.')!;
+  const draft = parseSchoolDraft('Ajoute un élève de test synthétique : prénom QAÉlève, nom HniaTest, né le 01/01/2018, garçon, classe 1A, parent QA HniaTest. Ne contacte personne. Montre le récapitulatif avant toute création.')!;
   const { guardianQuery, ...explicit } = draft.args;
   const proposal = buildActionCardMetadata('test', draft.name, { ...explicit, parentNameOrPhone: 'synthetic', parentName: guardianQuery,
     enrollmentTerms: { tuition: 182, level: 1, registration: { amount: 135, dueNow: true, academicYear: '2026-2027' } } }, 'Vérifiez');

@@ -24,7 +24,7 @@ export function getDefaultAvatar(
     case "admin":
       return `/avatars/staff_${normalizedSex}.jpg`;
     case "parent":
-      return `/avatars/parent_${normalizedSex}.jpg`;
+      return /^(MALE|FEMALE)$/i.test(sex || "") ? `/avatars/parent_${normalizedSex}.jpg` : "/noAvatar.png";
     default:
       return `/avatars/student_${normalizedSex}.jpg`;
   }

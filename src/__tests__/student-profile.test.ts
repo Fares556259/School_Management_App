@@ -159,6 +159,13 @@ async function main() {
     '@/lib/translations/LanguageContext':language,'./ProofViewerModal':{ProofViewerModal:()=>null},'@/lib/imageCompression':{},
   },{FormData:class {values:Record<string,string>;constructor(target:any){this.values=target.values;}get(key:string){return this.values[key]??null;}getAll(key:string){return this.values[key]?[this.values[key]]:[];}}}).default;
   const render=(data:any,mode='update')=>{stateIndex=0;changes.length=0;return renderToStaticMarkup(React.createElement(modal,{entity:'student',mode,id:'student-a',data,registration:{amount:87.125, academicYear:'2025-2026',dueNow:true},relatedData:{classId:[{value:'6',label:'Demo class'}]}}));};
+  for (const img of [null, '/avatars/parent_female.jpg', '/avatars/parent_male.jpg']) {
+    stateIndex=0;
+    const html = renderToStaticMarkup(React.createElement(modal,{entity:'parent',mode:'update',id:'fixture',
+      data:{name:'QA',surname:'Fixture',img},relatedData:{}}));
+    assert.match(html,/name="phone"/);
+    assert.doesNotMatch(html,/name="sex"|Père \/ Homme|Mère \/ Femme/);
+  }
   let markup=render({...base,nationalId:'0012345678'});
   assert.match(markup,/Identifiant unique/);assert.match(markup,/value="0012345678"/);
   assert.match(markup,/name="nationalId"/);assert.match(markup,/Identité de l’élève/);

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, forwardRef } from "react";
+import { classScheduleSummary, durationLabel } from "@/lib/timetableDuration";
 import { useLanguage } from "@/lib/translations/LanguageContext";
 import ScheduleSlot from "./ScheduleSlot";
 import { Day } from "@prisma/client";
@@ -75,9 +76,8 @@ const ScheduleGrid = forwardRef<HTMLDivElement, ScheduleGridProps>(({
   const conflictWorld = [...(allActiveSlots || []).filter(s => s.classId !== classId), ...displaySlots.map(s => ({ ...s, class: s.class || { name: classNameStr } }))];
   const existingConflicts = type === "timetable" ? displaySlots.flatMap(slot => findTimetableConflicts([slot], conflictWorld, [slot.id])) : [];
   const conflictDescriptions = Array.from(new Set(existingConflicts.map(c => `${(t.timetable as any)[c.day.toLowerCase()]} · ${describeTimetableConflict(c, t.timetable)}`)));
-  const blocks = new Map<string, number>();
-  displaySlots.forEach(s => blocks.set(`${s.day}:${s.slotNumber}`, Math.max(blocks.get(`${s.day}:${s.slotNumber}`) || 0, s.duration || 120)));
-  const totalMinutes = Array.from(blocks.values()).reduce((sum, minutes) => sum + minutes, 0);
+  const summary = classScheduleSummary(displaySlots);
+  const weeklyDuration = durationLabel(summary.minutes, locale);
   const missingTeachers = displaySlots.filter(s => s.subjectId && !s.teacherId).length;
 
   useEffect(() => {
@@ -242,7 +242,7 @@ const ScheduleGrid = forwardRef<HTMLDivElement, ScheduleGridProps>(({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 print:hidden">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
           <span className="font-semibold text-slate-800">{classNameStr}</span>
-          <span>{blocks.size} {t.timetable.sessions} · {totalMinutes / 60} {t.timetable.weeklyHours}</span>
+          <span>{summary.sessions} {t.timetable.sessions} · {weeklyDuration}{summary.minutes != null && (locale === "ar" ? " / أسبوع" : locale === "en" ? " / week" : " / semaine")}</span>
           <span dir="ltr" className="tabular-nums">{dayStartTime}–{dayEndTime}</span>
         </div>
         {type === "timetable" && <div className="flex flex-wrap items-center gap-2 text-xs">

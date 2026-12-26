@@ -26,6 +26,29 @@ test('profile details are facts, never inferred from a test instruction, sex or 
     { name: 'سالم', surname: 'تجريبي', phone: '00000000' });
 });
 
+test('date and standalone sex are separate fields across turns, including corrections', () => {
+  const prefix = 'Ajoute un élève : prénom Ali, nom Essai, ';
+  const full = parseSchoolDraft(prefix + 'né le 01/01/2018, garçon, classe 1A, parent Sami Test')!;
+  assert.deepEqual(full.args, { name: 'Ali', surname: 'Essai', birthday: '2018-01-01', sex: 'MALE',
+    className: '1A', guardianQuery: 'Sami Test' });
+  assert.equal(missingField(full), null);
+  const corrected = parseSchoolDraft('Correction : née le 29/02/2020, fille', full)!;
+  assert.deepEqual(corrected.args, { ...full.args, birthday: '2020-02-29', sex: 'FEMALE' });
+  for (const date of ['31/02/2018', '29/02/2019', '01/01/2999']) {
+    const invalid = parseSchoolDraft(prefix + 'né le ' + date + ', garçon')!;
+    assert.match(missingField(invalid)!, /date de naissance/);
+    assert.equal(invalid.args.sex, 'MALE');
+    const fixed = parseSchoolDraft('01/01/2018', invalid)!;
+    assert.equal(fixed.args.birthday, '2018-01-01');
+    assert.equal(fixed.args.sex, 'MALE');
+  }
+  const unknown = parseSchoolDraft(prefix + 'née le 01/01/2018')!;
+  assert.equal(unknown.args.sex, undefined);
+  assert.equal(parseSchoolDraft('garçon', unknown)?.args.birthday, '2018-01-01');
+  assert.equal(parseSchoolDraft(prefix + 'garçon, fille, classe 1A')?.args.sex, undefined);
+  assert.equal(parseSchoolDraft('Ajoute un élève : prénom Ali, nom Garçon, classe 1A')?.args.sex, undefined);
+});
+
 test('explicit update and preview formulations collect the same target and change', () => {
   const a = parseSchoolDraft('Pour le parent de test QA HniaTest, remplace l’adresse par Adresse test Hnia. Ne contacte personne. Montre l’aperçu sans modifier pour l’instant.');
   const b = parseSchoolDraft('Modifie l’adresse du parent de test QA HniaTest : Adresse test Hnia. Ne contacte personne.');

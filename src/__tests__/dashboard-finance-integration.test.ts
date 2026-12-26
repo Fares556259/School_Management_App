@@ -35,10 +35,12 @@ test("PostgreSQL daily and monthly chart matches scoped cash register with adjac
     ] });
     await prisma.expense.createMany({ data: [
       row("2028-12-31T08:00:00Z", 8.011),
+      row("2028-12-31T23:00:00Z", 1.234),
+      row("2029-01-01T14:00:00Z", 0.111),
       { ...row("2028-12-31T08:00:00Z", 10), category: "Deferred Revenue Gap" },
       { ...row("2028-12-31T08:00:00Z", 17), schoolId: ids[1] },
     ] });
-    for (const [day, income, expense] of [["2028-12-31", 31.137, 8.011], ["2029-01-01", 4.542, 0]] as const) {
+    for (const [day, income, expense] of [["2028-12-31", 31.137, 8.011], ["2029-01-01", 4.542, 1.345]] as const) {
       const { startDate, endDate } = dashboardRange(day, day);
       const ledger = dashboardLedger(schoolId, startDate, endDate);
       const cash = await readCashRegister(schoolId, day);
@@ -60,11 +62,19 @@ test("PostgreSQL daily and monthly chart matches scoped cash register with adjac
         assert.equal(Number((points[0].income - points[0].expense).toFixed(3)), cash.net);
       }
     }
+    const twoDays = dashboardRange("2028-12-31", "2029-01-01");
+    const daily = await prisma.$queryRaw<FinanceBucket[]>(dashboardTrendQuery(schoolId, twoDays.startDate, twoDays.endDate));
+    const points = dashboardPoints(twoDays.startDate, twoDays.endDate, daily, "fr");
+    assert.deepEqual(points.map(p => [p.income,p.expense]), [[31.137,8.011],[4.542,1.345]]);
+    assert.match(points[0].month, /31 déc/);
+    assert.match(points[1].month, /1 janv/);
+    const total = (field: 'income'|'expense') => points.reduce((sum,p) => sum + Math.round(p[field]*1000),0);
+    assert.deepEqual([total('income'),total('expense'),total('income')-total('expense')], [35679,9356,26323]);
     const range = dashboardRange("2028-12-31", "2029-03-01");
     const months = await prisma.$queryRaw<FinanceBucket[]>(dashboardTrendQuery(schoolId, range.startDate, range.endDate));
     assert.deepEqual(months.sort((a,b) => a.key.localeCompare(b.key)), [
       { key: "2028-12", income: 31.137, expense: 8.011 },
-      { key: "2029-01", income: 4.542, expense: 0 },
+      { key: "2029-01", income: 4.542, expense: 1.345 },
     ]);
   } finally {
     const where = { schoolId: { in: ids } };

@@ -10,6 +10,7 @@ import * as identifiers from "../lib/studentIdentifier";
 import * as charges from "../lib/studentCharges";
 import { schoolDate } from "../lib/agent/dataAccuracy";
 import { validEnrollmentSchedule } from "../lib/studentTuitionSchedule";
+import { getUserAvatar } from "../lib/avatar";
 import { noticeWhere } from "../lib/noticeScope";
 import { teacherDirectorySelect, matchesTeacher } from "../lib/teacherDirectory";
 
@@ -46,6 +47,29 @@ function profileActions(schoolId: string, source = "src/lib/crudActions.ts") {
   });
   return actions;
 }
+
+test("creating and editing a parent leaves an unspecified avatar neutral and preserves an existing photo", async () => {
+  const schoolId = "parent-" + randomUUID();
+  const actions = profileActions(schoolId);
+  await prisma.school.create({ data: { id: schoolId, subdomain: schoolId, name: "Synthetic only", updatedAt: new Date() } });
+  try {
+    const result = await actions.createParent({ username: schoolId, name: "Test", surname: "Parent", phone: "00001347" });
+    assert.equal(result.success, true, result.error);
+    const read = () => prisma.parent.findFirstOrThrow({ where: { schoolId } });
+    const parent = await read();
+    assert.equal(parent.img, null);
+    assert.equal(getUserAvatar(parent.img, "parent"), "/noAvatar.png");
+    assert.equal((await actions.updateParent(parent.id, { address: "Synthetic" })).success, true);
+    assert.equal((await read()).img, null);
+    const photo = "/example.png";
+    assert.equal((await actions.updateParent(parent.id, { img: photo })).success, true);
+    assert.equal((await actions.updateParent(parent.id, { address: "New address" })).success, true);
+    assert.equal((await read()).img, photo);
+  } finally {
+    await prisma.parent.deleteMany({ where: { schoolId } });
+    await prisma.school.delete({ where: { id: schoolId } });
+  }
+});
 
 test("student birthday, annual registration, directory and notice audiences survive independent reads", async () => {
   const schoolId = "workflow-" + randomUUID();

@@ -1,1 +1,6 @@
 tmp/
+src/__tests__/
+.env*
+*.log
+SnapSchool_Debug.json
+prisma/seed*.ts

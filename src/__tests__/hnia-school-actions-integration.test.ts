@@ -74,6 +74,10 @@ test('Hnia operator actions are scoped, editable and idempotent in an isolated s
   assert.equal(saved.actionStatus, 'EXECUTED', saved.message);
   const parent = await prisma.parent.findFirstOrThrow({ where: { schoolId, phone } });
   assert.equal(parent.address, '');
+  assert.equal(parent.img, null);
+  assert.equal('sex' in parent, false);
+  assert.equal(parentCard.arguments?.sex, undefined);
+  assert.deepEqual(parentCard.fields.slice(0,3).map(f => f.value), ['QA','HniaTest',phone]);
   assert.equal('result' in saved && saved.result.data.parentId, parent.id);
   assert.equal((await decide(parentCard)).actionStatus, 'EXECUTED');
   assert.equal(await prisma.parent.count({ where: { schoolId } }), 1);
@@ -123,7 +127,14 @@ test('Hnia operator actions are scoped, editable and idempotent in an isolated s
   const fixedGroup = card(await ask('1A', invalidGroup.conversationId));
   assert.equal(fixedGroup.arguments?.parentNameOrPhone, parent.id);
   await ask('annule', invalidGroup.conversationId);
-  const initial = card(await ask(openingStudent));
+  const shorthand = openingStudent.replace('sexe garçon, né le 01/01/2018', 'né le 01/01/2018, garçon');
+  const invalidDate = await ask(shorthand.replace('01/01/2018', '31/02/2018'));
+  assert(!invalidDate.pendingConfirmation);
+  assert.match(invalidDate.message, /date de naissance/i);
+  const correctedDate = card(await ask('01/01/2018', invalidDate.conversationId));
+  assert.deepEqual(correctedDate.arguments, complete.arguments);
+  await ask('annule', invalidDate.conversationId);
+  const initial = card(await ask(shorthand));
   assert.deepEqual(initial.arguments, complete.arguments);
   const fields = Object.fromEntries(initial.fields.map(f => [f.label, f.value]));
   assert.deepEqual([fields['Prénom'], fields['Nom de famille'], fields.Sexe, fields.Classe, fields.Parent, fields['Date de naissance']],

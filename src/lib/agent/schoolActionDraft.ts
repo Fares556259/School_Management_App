@@ -36,9 +36,18 @@ function parentAddress(text: string) {
   return { name: 'update_parent' as const, args: { guardianQuery: clean(match[1]), address: match[2].trim() } };
 }
 
+// Only standalone values in a student field list are sex markers. "née" alone,
+// a surname like "Garçon", or the text of a parent address is not a marker.
+function studentFields(text: string) {
+  return text.replace(/(^|[,;،\n]\s*|\d{2}\/\d{2}\/\d{4}\s+)(gar[çc]on|fille|masculin|f[ée]minin|male|female|weld|bent|ولد|بنت|ذكر|أنثى)(?=\s*(?:[,;،\n]|$))/giu,
+    (_, separator, sex) => separator + 'sexe ' + sex);
+}
+
 const profileLabel = /(?:^|[,;،\n]\s*|\s+(?:et\s+)?)(pr[ée]nom|nom(?: de famille)?|esm(?:ou|ha)?|laqab|الاسم|اللقب|t[ée]l(?:[ée]phone)?|هاتف|adresse|عنوان|sexe|جنس|date de naissance|n[ée]e?(?: le)?|classe?|قسم|parent|weli|ولي|identifiant(?: unique)?|frais mensuels?)\s*(?:[:=]\s*|\s+)(?=\S)/giu;
 function profile(name: DraftName, args: SchoolDraft['args'], details: string, opening: boolean): SchoolDraft | null {
+  if (name === 'create_student') details = studentFields(details);
   const matches = Array.from(details.matchAll(profileLabel));
+  const sexLabels = matches.filter(match => /^(?:sexe|جنس)$/iu.test(match[1]));
   if (!matches.length && !opening) {
     if (name === 'create_parent' && /^\+?\d[\d .-]+$/.test(details)) args.phone = details;
     else if (name === 'create_parent' && !args.name && looksLikePersonReply(details) && details.includes(' ')) {
@@ -67,7 +76,7 @@ function profile(name: DraftName, args: SchoolDraft['args'], details: string, op
       delete args.parentName;
       args.guardianQuery = value;
     } else if (/^(?:sexe|جنس)/u.test(label)) {
-      args.sex = /^(?:gar[çc]on|masculin|male|weld|ولد|ذكر)$/iu.test(value) ? 'MALE' :
+      args.sex = sexLabels.length > 1 ? undefined : /^(?:gar[çc]on|masculin|male|weld|ولد|ذكر)$/iu.test(value) ? 'MALE' :
         /^(?:fille|f[ée]minin|female|bent|بنت|أنثى)$/iu.test(value) ? 'FEMALE' : undefined;
     } else if (/^(?:date|n[ée])/u.test(label)) args.birthday = parseDate(value) || value;
     else if (/^identifiant/u.test(label)) args.nationalId = value;
@@ -144,7 +153,11 @@ export function parseSchoolDraft(message: string, current?: SchoolDraft): School
     return expense({}, clean(text.slice(purchase[0].length)), true);
   }
   if (!current || !text || /[?؟]$/u.test(text)) return null;
-  const details = text.replace(correction, '');
+  let details = text.replace(correction, '');
+  if (current.name === 'create_student') {
+    details = studentFields(details);
+    if (/^(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})(?:$|[,;،\s])/u.test(details)) details = 'date de naissance ' + details;
+  }
   if (current.name === 'add_expense') {
     if (!correction.test(text) && !/^(?:[-+\d]|le montant|montant|cat[ée]gorie|date|intitul[ée]|autre|transport|factures?|fournitures|maintenance|loyer|restauration|g[ée]n[ée]ral|صنف|أخرى)/iu.test(details)) return null;
     return expense({ ...current.args }, details, false);
