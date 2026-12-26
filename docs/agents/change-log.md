@@ -444,3 +444,9 @@ Backend accuracy and confirmation checks, 87 offline scenarios, 115 mobile tests
 - Web model output in `mobileAgent.ts` bypasses Telegram string rewriting. `webText.ts`, `SnapAssistant.tsx` and `HniaMarkdown.tsx` keep code literal and contain wide content. Raw HTML and Markdown images remain disabled.
 - Added web action regressions under `src/__tests__` and a mocked provider check in `scripts/benchmarkHniaReliability.ts`. Passed 157 offline tests, 11 isolated PostgreSQL integrations, 88 mocked reliability cases, four import checks, all four Chromium scripts, typecheck, lint and the standard production build. Supabase Edge, browser data and image warnings remain.
 - Local verification only. No live model, production access, migrations, messages to people, push or deployment. Next verify these conversations on an authorized isolated model-backed test environment before considering a release.
+
+## 2026-12-26 — Separate local CI runner correction
+
+- The web workflow invoked Jest directly on the test directory. The repository uses TypeScript with Node tests and standalone assertions, without a Jest TypeScript transformer. The earlier parsing failures prevented test execution.
+- Updated `.github/workflows/ci.yml`, `package.json` and `scripts/runUnitTests.mjs` to use Node with tsx for the offline suite. Browser scripts, helpers and isolated PostgreSQL tests are outside the unit command.
+- The new command passed 157 tests locally on Node 25. Type checking, lint and the standard build passed. All 11 database checks and four browser scripts passed separately. No changes to CI credentials, live data, deployment settings or schema. No push. Verify the Node 22 workflow on GitHub after a future authorized push.

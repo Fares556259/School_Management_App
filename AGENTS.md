@@ -42,6 +42,7 @@ Never run database resets, blanket schema pushes, seeds or historical repair scr
 
 - `npm run typecheck`: TypeScript.
 - `npm run lint`: lint.
+- `npm run test:unit` runs the offline TypeScript suite via Node and tsx. PostgreSQL and Chromium checks require separate runs.
 - `npm run test:imports`: offline import, family, class-roster and parent-code checks.
 - Other checks: inspect the relevant test and `scripts/README.md` before running. `npm test` is payroll-only; `test:all` includes integration/database operations.
 
@@ -158,3 +159,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-26 — [Horizon release checks](docs/agents/change-log.md) cover enrollment details, neutral parent profiles, elapsed timetable minutes and nonzero dashboard graphs. Use the Vercel deployment and both domain aliases to verify live status.
 
 2026-12-26 — [Local Hnia conversation fixes](docs/agents/change-log.md) cover Derja payment filters, class-first recovery, parent and enrollment previews, and safe web Markdown. Verified with synthetic data only. No push or deployment.
+
+2026-12-26 — [Local web CI fix](docs/agents/change-log.md) uses the project's TypeScript test runner. GitHub Actions has not run this change.

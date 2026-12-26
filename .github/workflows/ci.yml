@@ -34,7 +34,7 @@ jobs:
         run: npm run lint --if-present
 
       - name: Run unit tests
-        run: npx jest src/__tests__/ --runInBand
+        run: npm run test:unit
 
       - name: Build application
         run: npm run build
