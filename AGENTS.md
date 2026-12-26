@@ -150,3 +150,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — The [Hnia status fix](docs/agents/change-log.md) is live on both SnapSchool domains. The four-turn Horizon replay passed without a model call or payment proposal.
 
 2026-12-26 — [Hnia enrollment](docs/agents/change-log.md) keeps pasted names, class and sex in either order, and explicit rates on the pending form. Check the release entry before assuming live availability.
+
+2026-12-26 — [Hnia enrollment verified on Horizon](docs/agents/change-log.md). Both domains serve the updated workflow. A separate intermittent /admin rendering issue is documented in the release entry.

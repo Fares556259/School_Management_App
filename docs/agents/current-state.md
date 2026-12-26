@@ -153,3 +153,5 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 2026-12-25 — Both web domains serve the verified attendance and tuition fix. The authenticated Horizon replay matched the school and class attendance counts, the subject in another class and the current tuition status on a fresh pronoun follow-up. All four turns used deterministic reads.
 
 2026-12-26 — Enrollment now accepts pasted list replies, compound surnames, sex before class, monthly tuition and specific-month overrides. The web thread shows the latest enrollment card when the server supersedes an earlier draft. Only the currently reviewed card can create a student.
+
+2026-12-26 — The Hnia enrollment fix is live on both web domains. Horizon accepted a pasted name, sex before class, a monthly fee and a free month in one reviewable form. Cancellation closed it without changing student or payment counts. An intermittent React 418 on /admin did not reproduce on three direct Hnia reloads.
