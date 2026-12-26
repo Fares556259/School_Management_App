@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { enrollmentQuestion, startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft';
+import { enrollmentFeeUpdate, enrollmentQuestion, startEnrollment, updateEnrollment } from '../lib/agent/enrollmentDraft';
 import { birthdayIssue, birthdayMessage, validTuition } from '../lib/agent/enrollmentValidation';
 import { enrollmentPeriods, parseTuition, validEnrollmentSchedule } from '../lib/studentTuitionSchedule';
 import { enrollmentFields } from '../lib/agent/enrollmentFields';
@@ -30,11 +30,44 @@ test('opening a new enrollment in Derja never guesses a student name', () => {
   for (const phrase of ['bech n9Ayed eleve jdid', 'nheb nqayyed une élève jdida', 'Bch n9ayed tlmid jdid']) {
     assert.deepEqual(startEnrollment(phrase), {});
   }
-  assert.equal(enrollmentQuestion({}, 'en'), 'What is the student’s first name?');
+  assert.equal(enrollmentQuestion({}, 'en'), 'What are the student’s first and last names?');
   const student = updateEnrollment({ name: 'Test', surname: 'Synthetic' }, 'Class 1B')!;
   assert.equal(updateEnrollment(student, 'Boy')?.sex, 'MALE');
   assert.equal(updateEnrollment(student, 'Girl')?.sex, 'FEMALE');
   assert.equal(updateEnrollment(student, 'القسم 1A')?.className, '1A');
+});
+
+test('pasted bullets keep compound surnames and allow gender before the class', () => {
+  for (const marker of ['- ', '– ', '— ', '• ', '* ', '2. ', '2) ', '']) {
+    const initial = startEnrollment(marker + 'famma eleve jdid bech n9aydou');
+    assert.deepEqual(initial, {});
+    const identity = updateEnrollment(initial!, marker + 'Sami Ben Ali');
+    assert.deepEqual(identity, { name: 'Sami', surname: 'Ben Ali' });
+    const boy = updateEnrollment(identity!, marker + 'ولد');
+    assert.deepEqual(boy, { ...identity, sex: 'MALE' });
+    assert.deepEqual(updateEnrollment(boy!, marker + '1a'), { ...boy, className: '1A' });
+  }
+  assert.deepEqual(updateEnrollment({}, '• Anne-Marie Ben-Salem'), { name: 'Anne-Marie', surname: 'Ben-Salem' });
+  assert.deepEqual(updateEnrollment({}, '- بنت'), { sex: 'FEMALE' });
+  assert.equal(updateEnrollment({}, '- liste des classes'), null);
+  assert.equal(updateEnrollment({}, '-100 DT'), null);
+});
+
+test('tuition replies keep the school calendar, zero and millimes separate from payments', () => {
+  const [september, october] = enrollmentPeriods();
+  const draft = { tuitionOverrides: [{ period: september, amount: 0 }] };
+  assert.deepEqual(enrollmentFeeUpdate({}, 'Frais mensuels : 100,125 DT')?.changes, { customTuition: 100.125 });
+  assert.deepEqual(enrollmentFeeUpdate(draft, '• octobre offert')?.changes, {
+    tuitionOverrides: [...draft.tuitionOverrides, { period: october, amount: 0 }],
+  });
+  assert.deepEqual(enrollmentFeeUpdate(draft, 'septembre 45,5 DT')?.changes, {
+    tuitionOverrides: [{ period: september, amount: 45.5 }],
+  });
+  for (const msg of ['frais mensuels -50 dt', 'frais mensuels 0.0001', 'août gratuit', 'septembre 1999 gratuit']) {
+    assert.equal(enrollmentFeeUpdate(draft, msg)?.invalid, true, msg);
+  }
+  assert.equal(enrollmentFeeUpdate(draft, 'Sami a payé 120 DT'), null);
+  assert.equal(enrollmentFeeUpdate(draft, 'Sami 120 DT'), null);
 });
 
 test('enrollment uses Tunis calendar days, optional birthday, valid tuition and localized details', () => {

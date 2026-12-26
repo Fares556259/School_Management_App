@@ -280,15 +280,21 @@ export default function SnapAssistant({
         const rows = data?.kind === "get_students" ? data.rows?.filter((row: { studentId?: string }) => row.studentId) : undefined;
         const incoming = result.pendingConfirmation;
         const newIds = new Set((Array.isArray(incoming) ? incoming : incoming ? [incoming] : []).map(card => card.toolCallId));
+        const enrollment = !Array.isArray(incoming) && incoming?.toolName === "create_student" ? incoming.arguments : undefined;
         const history = result.closed.length || newIds.size ? messages.map(message => {
           if (!message.reviewedAction) return message;
-          return { ...message, reviewedAction: actions(message).filter(card => !newIds.has(card.toolCallId)).map(card => {
+          return { ...message, reviewedAction: actions(message).filter(card => {
+            if (newIds.has(card.toolCallId)) return false;
+            // The server retires the previous draft on each field edit. Show
+            // one current form, keeping a real cancellation in the history.
+            return !(enrollment && card.toolName === "create_student" && card.status === "PENDING" &&
+              result.closed.some(item => item.id === card.toolCallId && item.status === "REJECTED"));
+          }).map(card => {
             const closed = result.closed.find(item => item.id === card.toolCallId);
             return closed ? { ...card, status: closed.status as ActionCardData["status"] } : card;
           }) };
         }) : messages;
         const report = incoming ? undefined : result.webReport;
-        const enrollment = !Array.isArray(incoming) && incoming?.toolName === "create_student" ? incoming.arguments : undefined;
         let suggestions: Message["suggestions"];
         if (enrollment?.name && !enrollment.className && result.followUpSuggestions?.length) {
           suggestions = suggestionsFor(result.followUpSuggestions.map(text => text.replace(/^Classe /, tr("Classe ", "Class ", "القسم "))));

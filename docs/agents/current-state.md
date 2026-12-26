@@ -151,3 +151,5 @@ Hnia chat (2026-12-15, local only) preserves decisions in web history, rejects u
 2026-12-25 — Web attendance handles short Derja requests, defaults to the current Tunis day and preserves it on a class reply. A new named tuition question starts a separate lookup from the attendance filter. Status questions use fresh billing data, including pronouns after a verified read or a cancelled student payment card. Missing context prompts for a full name. See the change log for verification.
 
 2026-12-25 — Both web domains serve the verified attendance and tuition fix. The authenticated Horizon replay matched the school and class attendance counts, the subject in another class and the current tuition status on a fresh pronoun follow-up. All four turns used deterministic reads.
+
+2026-12-26 — Enrollment now accepts pasted list replies, compound surnames, sex before class, monthly tuition and specific-month overrides. The web thread shows the latest enrollment card when the server supersedes an earlier draft. Only the currently reviewed card can create a student.

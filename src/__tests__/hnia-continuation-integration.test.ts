@@ -7,6 +7,7 @@ import { runMobileAgent } from '../lib/agent/mobileAgent';
 import { loadContinuation } from '../lib/agent/continuation';
 import { selectStudent } from '../lib/agent/studentSelection';
 import { confirmMobileAction } from '../lib/agent/mobileConfirmation';
+import { enrollmentPeriods } from '../lib/studentTuitionSchedule';
 import { schoolDate } from '../lib/agent/dataAccuracy';
 
 const url = new URL(process.env.DATABASE_URL ?? 'postgresql://invalid/invalid');
@@ -125,6 +126,46 @@ test('roster selection resumes typed payment across turns and prevents stale wri
   }
   assert.equal((await prisma.studentCharge.findUniqueOrThrow({ where: { id: transport.id } })).paidAmount, 0);
   await prisma.studentCharge.delete({ where: { id: transport.id } });
+
+  // Pasted test steps must update a single reviewable enrollment. No student
+  // is created by a name, a fee correction, a stale card or a cancellation.
+  for (const source of ['web', 'mobile'] as const) {
+    const start = await runMobileAgent({ ...context, source, newConversation: true, userMessage: 'famma eleve jdid bech n9aydou' });
+    const { conversationId } = start;
+    const next = (userMessage: string) => runMobileAgent({ ...context, source, conversationId, userMessage });
+    const currentDraft = () => loadContinuation(conversationId, context);
+    const pending = () => prisma.aIToolCall.count({ where: { conversationId, requiresConfirm: true, status: 'PENDING' } });
+    const initial = await currentDraft();
+    assert.equal(initial?.phase, 'awaiting_enrollment');
+    const reply = await next('- Sami Ben Ali');
+    assert.match(reply.message, /classe/);
+    assert.deepEqual((await currentDraft())?.operation?.args, { name: 'Sami', surname: 'Ben Ali' });
+    assert.equal(await pending(), 1);
+    await next('ولد');
+    const unassigned = await currentDraft();
+    assert.equal(unassigned?.phase, 'awaiting_confirmation');
+    assert.equal(unassigned?.operation?.args.sex, 'MALE');
+    await next('1A');
+    await next('frais mensuel 180 dt');
+    await next('septembre gratuit');
+    const ready = await currentDraft();
+    assert.equal(ready?.phase, 'awaiting_confirmation');
+    assert.deepEqual(ready?.operation?.args, { name: 'Sami', surname: 'Ben Ali', sex: 'MALE', className: '1A',
+      customTuition: 180, tuitionOverrides: [{ period: enrollmentPeriods()[0], amount: 0 }] });
+    assert.equal(await pending(), 1);
+    assert.equal((await confirmMobileAction({ ...context, toolCallId: unassigned!.proposalId!,
+      reviewFingerprint: unassigned!.proposalFingerprint, action: 'confirm' })).actionStatus, 'REJECTED');
+    for (const invalid of ['99Z', 'frais mensuels -30 DT', 'septembre 1999 gratuit']) {
+      assert.equal((await next(invalid)).widget?.type, 'action_card', invalid);
+      assert.equal((await currentDraft())?.proposalId, ready?.proposalId);
+    }
+    await next('- septembre 95,500 DT');
+    assert.deepEqual((await currentDraft())?.operation?.args.tuitionOverrides, [{ period: enrollmentPeriods()[0], amount: 95.5 }]);
+    assert.match((await next('- annule')).message, /annulée/);
+    assert.equal((await currentDraft())?.phase, 'cancelled');
+    assert.equal(await pending(), 0);
+    assert.equal(await prisma.student.count({ where: { schoolId: context.schoolId, name: 'Sami' } }), 0);
+  }
 
   const enrollment = await runMobileAgent({ ...context, newConversation: true, userMessage: 'Bch n9ayed tlmid jdid esmou Sami ya9ra 1a' });
   const enroll = (userMessage: string) => runMobileAgent({ ...context, conversationId: enrollment.conversationId, userMessage });

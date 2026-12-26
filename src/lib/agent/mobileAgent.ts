@@ -3,7 +3,7 @@ import { calendarClarification, schoolFollowup, type WebRead } from "./webReadQu
 import { looksLikeRoster } from './rosterQuery';
 import { buildWebReport, type WebReport } from "./webReports";
 import { webAttendanceTurn } from "./webAttendance";
-import { enrollmentContactReply, enrollmentQuestion, startEnrollment, updateEnrollment } from './enrollmentDraft';
+import { type EnrollmentDraft, enrollmentContactReply, enrollmentFeeUpdate, enrollmentQuestion, enrollmentReplyText, startEnrollment, updateEnrollment } from './enrollmentDraft';
 import { resolveClassByName } from '@/lib/telegram/tools/classResolver';
 import { planContextualRead } from './structuredIntent';
 import { boundedHistory, contextualToolHints, contextTypes, focusedPrompt, focusTools } from './decisionRouter';
@@ -673,33 +673,52 @@ async function runConversationTurn(input: MobileAgentInput): Promise<MobileAgent
       return respond('Impossible de mettre à jour la fiche. Vérifiez les renseignements.');
     }
   }
-  const enrollment = (plainTurn || explicitReview) && activeState?.phase === 'awaiting_enrollment' &&
-    activeState.operation?.name === 'create_student' ? activeState.operation.args : null;
+  const collecting = activeState?.phase === 'awaiting_enrollment';
+  const enrollment: EnrollmentDraft | null = (plainTurn || explicitReview) && activeState?.proposalFingerprint &&
+    (collecting || activeState.phase === 'awaiting_confirmation') && activeState.operation?.name === 'create_student'
+    ? activeState.operation.args : null;
   const newEnrollment = plainTurn ? startEnrollment(intentMessage) : null;
   if (enrollment || newEnrollment) {
-    const cancelled = Boolean(enrollment && reference?.kind === 'cancel');
-    const draft = newEnrollment ?? (enrollment && reference?.kind === 'other'
-      ? updateEnrollment(enrollment, intentMessage) : null);
-    if (cancelled || draft || reference?.kind === 'review' || reference?.kind === 'resume' || /^\S+$/u.test(intentMessage.trim())) {
-      const details = draft ?? enrollment ?? {};
-      const group = typeof details.className === 'string' ? await resolveClassByName(context.schoolId, details.className) : null;
-      const verified = { ...details, className: group?.name };
-      const question = enrollmentQuestion(verified, context.language);
-      if (!cancelled && draft) {
-        return prepareReviewedAction(conversationId, context, state, 'create_student', verified)
-          .catch(() => ({ success: false, conversationId, message: 'Impossible de préparer l’inscription. Vérifiez les renseignements.' }));
-      }
-      if (!cancelled && activeState?.proposalId) {
-        const review = await reviewPendingAction(conversationId, activeState);
-        if (review) return { ...review, message: question ?? review.message };
-      }
-      const message = cancelled ? 'Brouillon d’inscription annulé.' : question ?? 'Complétez la fiche d’inscription.';
-      if (!cancelled) return { success: true, conversationId, message };
+    const answer = enrollmentReplyText(intentMessage);
+    const reply = enrollment ? continuationReply(answer) : reference;
+    if (enrollment && reply?.kind === 'cancel') {
+      const message = outputText(context.language, 'Inscription annulée. Aucun élève créé.',
+        'Enrollment cancelled. No student was created.', 'أُلغي التسجيل. لم تتم إضافة أي تلميذ.');
       const saved = await transitionContinuation(conversationId, context, state, async tx => {
         await tx.aIMessage.create({ data: { conversationId, role: 'assistant', content: message } });
         return { state: { intent: 'action', phase: 'cancelled' }, value: true };
-      }, Boolean(activeState?.proposalFingerprint));
+      }, true);
       return { success: Boolean(saved), conversationId, message: saved ? message : 'La discussion a changé. Réessayez.' };
+    }
+
+    // A reviewable card still accepts explicit edits. Do not consume unrelated
+    // requests as field values or reopen a cancelled or expired proposal.
+    const fee = enrollment && plainTurn ? enrollmentFeeUpdate(enrollment, intentMessage) : null;
+    const draft = newEnrollment ?? (enrollment && fee?.changes ? { ...enrollment, ...fee.changes }
+      : enrollment && !fee && reply?.kind === 'other' ? updateEnrollment(enrollment, intentMessage) : null);
+    const showDraft = async (message: string) => {
+      const review = activeState?.proposalId ? await reviewPendingAction(conversationId, activeState) : null;
+      return review ? { ...review, message } : { success: false, conversationId, message };
+    };
+    if (fee?.invalid) return showDraft(outputText(context.language,
+      'Tarif inchangé. Vérifiez le mois de l’année scolaire et le montant, par exemple « septembre 0 DT ».',
+      'Tuition unchanged. Check the school month and amount, for example “September 0 TND”.',
+      'لم يتغيّر المعلوم. تحقّق من الشهر والمبلغ، مثلاً «سبتمبر 0 دينار».'));
+    if (draft) {
+      const group = draft.className ? await resolveClassByName(context.schoolId, draft.className) : null;
+      if (enrollment && draft.className && !group) return showDraft(outputText(context.language,
+        'Classe introuvable ou ambiguë. Vérifiez son nom dans la fiche.',
+        'Class not found or ambiguous. Check its name on the form.', 'تحقّق من اسم القسم في الاستمارة.'));
+      const verified = { ...draft, className: group?.name };
+      const note = verified.name && verified.surname && verified.sex && !verified.className
+        ? outputText(context.language, 'Vous pouvez encore préciser la classe.', 'You can still choose a class.', 'يمكنك اختيار القسم الآن.')
+        : undefined;
+      return prepareReviewedAction(conversationId, context, state, 'create_student', verified, note)
+        .catch(() => ({ success: false, conversationId, message: 'Impossible de préparer l’inscription. Vérifiez les renseignements.' }));
+    }
+    if (enrollment && collecting && (reply?.kind === 'review' || reply?.kind === 'resume' ||
+        /^\S+$/u.test(answer) || answer !== intentMessage.trim())) {
+      return showDraft(enrollmentQuestion(enrollment, context.language) ?? 'Complétez la fiche d’inscription.');
     }
   }
   const guardianRead = activeState?.intent === 'read' && activeState.parentId && reference?.kind === 'guardian'

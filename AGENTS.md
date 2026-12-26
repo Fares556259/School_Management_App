@@ -148,3 +148,5 @@ These instructions govern this web repository. They do not automatically update 
 2026-12-25 — [Hnia attendance and tuition questions](docs/agents/change-log.md) use scoped reads even with informal French or Derja. Keep the model trial restricted to Horizon.
 
 2026-12-25 — The [Hnia status fix](docs/agents/change-log.md) is live on both SnapSchool domains. The four-turn Horizon replay passed without a model call or payment proposal.
+
+2026-12-26 — [Hnia enrollment](docs/agents/change-log.md) keeps pasted names, class and sex in either order, and explicit rates on the pending form. Check the release entry before assuming live availability.
